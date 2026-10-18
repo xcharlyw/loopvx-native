@@ -23,7 +23,7 @@ export interface VocalRequest {
   style?: 'rap' | 'spoken' | 'sing';
   language?: 'de' | 'es' | 'en' | 'pt';
   genre?: string;
-  /** Knobs for the spoken voice: expression 0..1, speed 0.7..1.2. "Ruhe" 0..3: stability up to 1, the rest is silence between the lines (vocalCalm.ts). */
+  /** Knobs for the spoken voice: expression 0..1, speed 0.7..1.2. "Ruhe" 0..3: stability up to 1, the rest = a bit slower and a rest after every line (vocalCalm.ts). */
   stability?: number;
   expression?: number;
   speed?: number;
@@ -44,13 +44,13 @@ export async function generateVocal(req: VocalRequest): Promise<{ sample: Sample
   const spoken = (req.lyrics.trim() || req.prompt.trim()).length;
   if (req.voiceId && spoken > MAX_SPEAK_CHARS) throw new Error(`Der Text ist zu lang: ${spoken} von höchstens ${MAX_SPEAK_CHARS} Zeichen. Teile ihn in zwei Teile.`);
 
-  // Ruhe above 100 %: ElevenLabs gets full stability and the server leaves a pause after every line (the voice itself is not slowed down)
-  const calm = req.voiceId ? calmSplit(req.stability) : { stability: req.stability, pauseBeats: 0 };
+  // Ruhe above 100 %: ElevenLabs gets full stability, the voice speaks a little slower and the server leaves a pause after every line (no stretched take)
+  const calm = req.voiceId ? calmSplit(req.stability) : { stability: req.stability, pauseBeats: 0, slow: 1 };
 
   const res = await fetch(VOCALS_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-    body: JSON.stringify({ prompt: req.prompt, lyrics: req.lyrics, bars: req.bars, vocalsOnly: req.vocalsOnly, voiceId: req.voiceId, speak: !!req.voiceId, gender: req.gender, style: req.style, language: req.language, genre: req.genre, stability: calm.stability, pause: pauseSeconds(calm.pauseBeats, project.bpm), expression: req.expression, speed: req.speed, similarity: req.similarity, seed: req.seed, bpm: project.bpm, key: project.key }),
+    body: JSON.stringify({ prompt: req.prompt, lyrics: req.lyrics, bars: req.bars, vocalsOnly: req.vocalsOnly, voiceId: req.voiceId, speak: !!req.voiceId, gender: req.gender, style: req.style, language: req.language, genre: req.genre, stability: calm.stability, pause: pauseSeconds(calm.pauseBeats, project.bpm), expression: req.expression, speed: req.speed === undefined ? (calm.slow < 1 ? calm.slow : undefined) : req.speed * calm.slow, similarity: req.similarity, seed: req.seed, bpm: project.bpm, key: project.key }),
   });
   if (!res.ok) {
     const msg = await res.text().catch(() => '');

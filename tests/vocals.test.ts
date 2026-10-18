@@ -1,5 +1,5 @@
 import { zipSync } from 'fflate';
-import { MAX_SPEAK_CHARS, POST, buildPrompt, lengthMs, speakableText, speechSeed, speechSettings, traitsText } from '../api/vocals';
+import { MAX_SPEAK_CHARS, POST, buildPrompt, lengthMs, speakableText, speechSeed, speechSettings, traitsText, withPauses } from '../api/vocals';
 
 describe('vocal request building', () => {
   it('puts tempo, key and lyrics into the prompt', () => {
@@ -165,5 +165,27 @@ describe('speakableText', () => {
     expect(speakableText('Bassline', 'de')).toBe('Bassline');
     expect(speakableText('Bassline')).toBe('Bassline');
     expect(speakableText('The embassy is a classic', 'en')).toBe('The embassy is a classic');
+  });
+});
+
+describe('withPauses', () => {
+  it('puts a break after every line, not after the last', () => {
+    expect(withPauses('one\ntwo\nthree', 0.8)).toBe('one <break time="0.8s" /> two <break time="0.8s" /> three');
+  });
+  it('doubles the pause after a blank line (capped at 3 seconds)', () => {
+    expect(withPauses('a\n\nb', 1)).toBe('a <break time="2.0s" /> b');
+    expect(withPauses('a\n\nb', 2.5)).toBe('a <break time="3.0s" /> b');
+  });
+  it('leaves the text alone without a pause', () => {
+    expect(withPauses('one\ntwo', 0)).toBe('one\ntwo');
+    expect(withPauses('one\ntwo', undefined)).toBe('one\ntwo');
+  });
+  it('stops adding tags before the request gets too long', () => {
+    const text = Array.from({ length: 800 }, () => 'ab').join('\n');
+    expect(text.length).toBeLessThanOrEqual(MAX_SPEAK_CHARS);
+    const out = withPauses(text, 1);
+    expect(out.length).toBeLessThanOrEqual(9000);
+    expect(out).toContain('<break');
+    expect(out.replace(/ <break[^>]*\/> /g, '').replace(/ /g, '')).toBe('ab'.repeat(800));
   });
 });

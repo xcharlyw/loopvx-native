@@ -29,10 +29,17 @@ interface Body {
   similarity?: number;
   /** Fixed take for the spoken voice: the same text, voice and settings with the same seed give the same read (ElevenLabs seed, best effort). */
   seed?: number;
+  /** Seconds of silence after every line of the text (Ruhe above 100 %), 0..MAX_PAUSE_S. */
+  pause?: number;
 }
 
 /** Longest text one spoken request takes (the app mirrors this in src/lib/vocals.ts); a longer text is refused, never cut. */
 export const MAX_SPEAK_CHARS = 2500;
+
+/** ElevenLabs takes <break time="Xs" /> up to 3 seconds. */
+export const MAX_PAUSE_S = 3;
+/** Text length where adding more break tags stops (the TTS request takes 10000 characters). */
+const MAX_TTS_CHARS = 9000;
 
 const LANGUAGE_NAME = { de: 'German', es: 'Spanish', en: 'English', pt: 'Portuguese' } as const;
 export const GENRE_TEXT = { techno: 'techno', 'hard-techno': 'hard techno', 'melodic-techno': 'melodic techno', 'tech-house': 'tech house', house: 'house', trance: 'trance' } as const;
@@ -56,6 +63,38 @@ export function traitsText(b: Body): string {
 export function speakableText(text: string, language?: Body['language']): string {
   if (language !== 'en') return text;
   return text.replace(/\b(sub[\s-]?)?bass(?=line|lines|y|\b)/gi, (m, sub) => `${sub ?? ''}${/^[A-Z]/.test(m.trim()) && !sub ? 'Base' : 'base'}`);
+}
+
+/**
+ * Silence between the lines (the "Ruhe" knob above 100 %): a break tag after every line, twice as long after a blank line
+ * (a new verse), so the voice rests between the lines instead of speaking slowly. Stops adding tags when the request would get too long.
+ */
+export function withPauses(text: string, seconds: number | undefined): string {
+  const s = typeof seconds === 'number' && Number.isFinite(seconds) ? Math.min(MAX_PAUSE_S, Math.max(0, seconds)) : 0;
+  if (s < 0.05) return text;
+  const tag = (t: number) => ` <break time="${(Math.round(Math.min(MAX_PAUSE_S, t) * 10) / 10).toFixed(1)}s" /> `;
+  const lines = text.split(/\r?\n/);
+  let rest = lines.reduce((n, l) => n + l.trim().length + 1, 0);
+  let out = '';
+  let blank = false;
+  let pending = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    rest -= line.length + 1;
+    if (!line) {
+      blank = true;
+      continue;
+    }
+    if (pending) {
+      const gap = tag(blank ? s * 2 : s);
+      if (out.length + gap.length + line.length + rest > MAX_TTS_CHARS) out += ' ';
+      else out += gap;
+    }
+    out += line;
+    pending = true;
+    blank = false;
+  }
+  return out;
 }
 
 const clamp = (n: unknown, lo: number, hi: number, fallback: number) => (typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback);
@@ -125,7 +164,7 @@ export async function POST(req: Request): Promise<Response> {
       method: 'POST',
       headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        text: speakableText(words, body.language),
+        text: withPauses(speakableText(words, body.language), body.pause),
         model_id: model,
         voice_settings: speechSettings(body),
         ...(seed !== undefined ? { seed } : {}),

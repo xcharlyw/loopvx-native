@@ -4,7 +4,7 @@ import { engine } from '../audio/engine';
 import { sampleLengthBars } from '../audio/timing';
 import { BEATS_PER_BAR } from '../config';
 import { C, font, mono } from '../constants/theme';
-import { openSlicePanel, toggleMuteSelectedClips, consolidateSelectedClip, copySelectedClips, loopSelection, pasteClipsAtCursor, detectSampleTempo, exportMidiClip, scaleSelectedClip, setSampleBpm, setSampleWarp } from '../lib/actions';
+import { openSlicePanel, toggleMuteSelectedClips, consolidateSelectedClip, copySelectedClips, loopSelection, pasteClipsAtCursor, detectSampleTempo, exportMidiClip, scaleSelectedClip, setSampleBpm, setSampleWarp, stretchClipToBars } from '../lib/actions';
 import { findClip, updateClip } from '../lib/project';
 import { errorText, setState, toast, updateProject, useStore } from '../lib/store';
 import type { Clip } from '../types';
@@ -12,7 +12,7 @@ import { Fader } from './Fader';
 import { Btn, Chip, Section, Txt } from './kit';
 import { Sheet } from './Sheet';
 
-const STRETCH_BARS = [1, 2, 4, 8, 16];
+const STRETCH_BARS = [1, 2, 4, 8, 16, 24, 32];
 const FADES = [0, 0.25, 0.5, 1, 2, 4];
 
 const fmtBars = (bars: number) => (bars === 0.25 ? '¼' : bars === 0.5 ? '½' : String(bars));
@@ -67,12 +67,14 @@ export function ClipPanel() {
   };
   const bpmFor = (bars: number) => Math.round(((bars * BEATS_PER_BAR * 60) / (duration ?? 1)) * 100) / 100;
   const stretchTo = (bars: number) => {
-    if (duration) void setSampleBpm(sample, bpmFor(bars));
+    if (duration) void stretchClipToBars(sample, found.clip.id, bars, bpmFor(bars), loopBars);
   };
-  // At most an octave either way (half to double speed): beyond that re-pitching only sounds broken.
+  // Re-pitch: at most an octave either way (half to double speed), beyond that it only sounds broken.
+  // "Tonhöhe halten" keeps the pitch, so a loop may be stretched to 4x as long (8 -> 32 bars) or squeezed to a quarter.
+  const [slowest, fastest] = stretch ? [0.25, 4] : [0.5, 2];
   const sensible = STRETCH_BARS.filter((bars) => {
     const rate = project.bpm / bpmFor(bars);
-    return rate >= 0.5 && rate <= 2;
+    return rate >= slowest - 1e-3 && rate <= fastest + 1e-3;
   });
   const choices = sensible.length ? sensible : STRETCH_BARS;
 

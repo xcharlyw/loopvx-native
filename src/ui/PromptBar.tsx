@@ -12,6 +12,7 @@ import { listSongTextFiles, readSongTextFile, saveSongTextToDrive } from '../lib
 import type { DriveFile } from '../lib/drive';
 import { transcribeSample } from '../lib/transcribe';
 import { getSession } from '../lib/supabase';
+import { MAX_CALM } from '../lib/vocalCalm';
 import { MAX_SPEAK_CHARS, generateVocal } from '../lib/vocals';
 import { SamplePicker } from './SamplePicker';
 import { FACTORY_PRESETS, presetVoice, removePreset, upsertPreset, type VocalPreset } from '../lib/vocalPresets';
@@ -669,7 +670,7 @@ export function PromptBar() {
         )}
         {voiceId !== null && (
           <View style={s.row}>
-            <Txt style={s.small}>Die Stimme spricht den Text (sie singt nicht): schreib ihn unten in der gewünschten Sprache. Die Regler stellen Tempo, Ausdruck und Ruhe der Stimme ein.</Txt>
+            <Txt style={s.small}>Die Stimme spricht den Text (sie singt nicht): schreib ihn unten in der gewünschten Sprache. Die Regler stellen Tempo, Ausdruck und Ruhe der Stimme ein. Ruhe über 100 % dehnt den Take (Tonhöhe bleibt): 200 % = doppelt so lang, 300 % = dreimal so lang, derselbe Text füllt dann z. B. 16 statt 8 Takte.</Txt>
             <Chip onPress={() => void dropVoice(voices.find((v) => v.id === voiceId)!)}>{voices.find((v) => v.id === voiceId)?.kind === 'stock' ? 'Stimme entfernen' : 'Stimme löschen'}</Chip>
           </View>
         )}
@@ -678,7 +679,7 @@ export function PromptBar() {
             <Knob label="Tempo" value={speed} min={0.7} max={1.2} step={0.05} reset={1} format={(v) => `${v.toFixed(2)}x`} onChange={setSpeed} />
             <Knob label="Ausdruck" value={expression} min={0} max={1} step={0.05} reset={0} format={(v) => `${Math.round(v * 100)} %`} onChange={setExpression} />
             <Knob label="Ähnlichkeit" value={similarity} min={0} max={1} step={0.05} reset={0.9} format={(v) => `${Math.round(v * 100)} %`} onChange={setSimilarity} />
-            <Knob label="Ruhe" value={stability} min={0} max={1} step={0.05} reset={0.5} format={(v) => `${Math.round(v * 100)} %`} onChange={setStability} />
+            <Knob label="Ruhe" value={stability} min={0} max={MAX_CALM} step={0.05} reset={0.5} format={(v) => `${Math.round(v * 100)} %`} onChange={setStability} />
           </KnobRow>
         )}
         {voiceId !== null && (

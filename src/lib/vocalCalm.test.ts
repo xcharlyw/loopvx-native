@@ -6,10 +6,10 @@ describe('calmSplit', () => {
     expect(calmSplit(1)).toEqual({ stability: 1, pauseBeats: 0, slow: 1 });
   });
 
-  it('beyond 100 % speaks a bit slower and rests one beat per 100 %', () => {
-    expect(calmSplit(2)).toEqual({ stability: 1, pauseBeats: 1, slow: 0.9 });
-    expect(calmSplit(3)).toEqual({ stability: 1, pauseBeats: 2, slow: 0.8 });
-    expect(calmSplit(1.5)).toEqual({ stability: 1, pauseBeats: 0.5, slow: 0.95 });
+  it('beyond 100 % speaks slower and rests two beats per 100 %', () => {
+    expect(calmSplit(2)).toEqual({ stability: 1, pauseBeats: 2, slow: 0.88 });
+    expect(calmSplit(3)).toEqual({ stability: 1, pauseBeats: 4, slow: 0.76 });
+    expect(calmSplit(1.5)).toEqual({ stability: 1, pauseBeats: 1, slow: 0.94 });
   });
 
   it('clamps and falls back', () => {

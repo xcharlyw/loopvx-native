@@ -3,6 +3,7 @@ import { encodeWav } from '../audio/wav';
 import { VOICE_ENDPOINT } from '../config';
 import { db } from '../storage/db';
 import { getSession } from './supabase';
+import { withStockVoice } from './stockVoices';
 import { voiceClip } from './voiceClip';
 
 /** A voice cloned with ElevenLabs; only its id and name are kept on the device (the audio stays in the library). */
@@ -10,6 +11,16 @@ export interface Voice {
   id: string;
   name: string;
   addedAt: number;
+  /** 'stock' = one of ElevenLabs' own voices: removing it only forgets it here, nothing is deleted at ElevenLabs. */
+  kind?: 'clone' | 'stock';
+}
+
+/** One of the voices ElevenLabs offers (api/voice.ts `list`). */
+export interface StockVoice {
+  id: string;
+  name: string;
+  category: string;
+  info: string;
 }
 
 export const loadVoices = async (): Promise<Voice[]> => (await db.getKv<Voice[]>('voices')) ?? [];
@@ -42,9 +53,29 @@ export async function cloneVoice(sampleId: string, name: string, consent: boolea
   return voice;
 }
 
-/** Remove a cloned voice at ElevenLabs and on the device. */
-export async function removeVoice(id: string): Promise<void> {
+/** The voices ElevenLabs offers on the account: its ready-made voices and anything added from the voice library. */
+export async function listStockVoices(): Promise<StockVoice[]> {
   const session = await getSession();
+  if (!session) throw new Error('Bitte zuerst anmelden (Projekte → Mit Google anmelden).');
+  const res = await fetch(VOICE_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify({ action: 'list' }),
+  });
+  if (!res.ok) throw new Error((await res.text().catch(() => '')) || `Stimmen laden fehlgeschlagen (${res.status})`);
+  return ((await res.json()) as { voices: StockVoice[] }).voices;
+}
+
+/** Add an ElevenLabs voice to the device's voices. */
+export async function addStockVoice(v: StockVoice): Promise<Voice[]> {
+  const next = withStockVoice(await loadVoices(), v);
+  await saveVoices(next);
+  return next;
+}
+
+/** Remove a cloned voice at ElevenLabs and on the device; an ElevenLabs voice is only forgotten here. */
+export async function removeVoice(id: string): Promise<void> {
+  const session = (await loadVoices()).find((v) => v.id === id)?.kind === 'stock' ? null : await getSession();
   if (session) {
     const res = await fetch(VOICE_ENDPOINT, {
       method: 'POST',

@@ -66,14 +66,16 @@ export function speakableText(text: string, language?: Body['language']): string
 }
 
 /**
- * Silence between the lines (the "Ruhe" knob above 100 %): a break tag after every line, twice as long after a blank line
+ * Silence between the lines (the "Ruhe" knob above 100 %): a break tag after every line (every sentence when the text has no line breaks), twice as long after a blank line
  * (a new verse), so the voice rests between the lines instead of speaking slowly. Stops adding tags when the request would get too long.
  */
 export function withPauses(text: string, seconds: number | undefined): string {
   const s = typeof seconds === 'number' && Number.isFinite(seconds) ? Math.min(MAX_PAUSE_S, Math.max(0, seconds)) : 0;
   if (s < 0.05) return text;
   const tag = (t: number) => ` <break time="${(Math.round(Math.min(MAX_PAUSE_S, t) * 10) / 10).toFixed(1)}s" /> `;
-  const lines = text.split(/\r?\n/);
+  // a text without line breaks (one paragraph) rests after every sentence instead
+  const broken = /\r?\n/.test(text) ? text : text.replace(/([.!?…])\s+/g, '$1\n');
+  const lines = broken.split(/\r?\n/);
   let rest = lines.reduce((n, l) => n + l.trim().length + 1, 0);
   let out = '';
   let blank = false;

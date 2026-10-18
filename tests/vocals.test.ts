@@ -189,3 +189,9 @@ describe('withPauses', () => {
     expect(out.replace(/ <break[^>]*\/> /g, '').replace(/ /g, '')).toBe('ab'.repeat(800));
   });
 });
+
+describe('withPauses without line breaks', () => {
+  it('rests after every sentence', () => {
+    expect(withPauses('One two. Three four! Five?', 1)).toBe('One two. <break time="1.0s" /> Three four! <break time="1.0s" /> Five?');
+  });
+});

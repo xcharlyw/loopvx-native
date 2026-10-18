@@ -61,6 +61,28 @@ describe('POST /api/voice', () => {
     expect(calls.find((c) => c.url.endsWith('/v1/voices/voice_new123'))!.init!.method).toBe('DELETE');
   });
 
+  it('lists the voices of the account with a short description', async () => {
+    setup();
+    (globalThis.fetch as jest.Mock).mockImplementation(async (url: string) => {
+      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'k@x.com' }));
+      if (url.endsWith('/v1/voices')) {
+        return new Response(
+          JSON.stringify({
+            voices: [
+              { voice_id: 'voice_rachel1', name: 'Rachel', category: 'premade', labels: { gender: 'female', accent: 'american', use_case: 'narration' } },
+              { voice_id: '../x', name: 'Bad' },
+              { voice_id: 'voice_noname1', name: ' ' },
+            ],
+          }),
+        );
+      }
+      return new Response('nope', { status: 404 });
+    });
+    const res = await POST(new Request('http://x/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok' }, body: JSON.stringify({ action: 'list' }) }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ voices: [{ id: 'voice_rachel1', name: 'Rachel', category: 'premade', info: 'female · american · narration' }] });
+  });
+
   it('explains a missing voices_write permission', async () => {
     setup();
     (globalThis.fetch as jest.Mock).mockImplementation(async (url: string) => {

@@ -15,7 +15,8 @@ import { getSession } from '../lib/supabase';
 import { MAX_SPEAK_CHARS, generateVocal } from '../lib/vocals';
 import { SamplePicker } from './SamplePicker';
 import { FACTORY_PRESETS, presetVoice, removePreset, upsertPreset, type VocalPreset } from '../lib/vocalPresets';
-import { cloneVoice, loadVoices, removeVoice, type Voice } from '../lib/voices';
+import { stockChoices } from '../lib/stockVoices';
+import { addStockVoice, cloneVoice, listStockVoices, loadVoices, removeVoice, type StockVoice, type Voice } from '../lib/voices';
 import { useAppDims, useSmall } from './hooks';
 import { ArrowUp, Close, Sparkle, Wave } from './icons';
 import { Btn, Chip, IconBtn, Spacer, Txt } from './kit';
@@ -43,6 +44,8 @@ export function PromptBar() {
   const samples = useStore((st) => st.samples);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voiceId, setVoiceId] = useState<string | null>(null);
+  const [stock, setStock] = useState<StockVoice[] | null>(null);
+  const [stockBusy, setStockBusy] = useState(false);
   const [gender, setGender] = useState<'male' | 'female' | null>(null);
   const [style, setStyle] = useState<'rap' | 'spoken' | 'sing' | null>(null);
   const [language, setLanguage] = useState<'de' | 'es' | 'en' | 'pt' | null>(null);
@@ -331,12 +334,32 @@ export function PromptBar() {
       setCloneBusy(false);
     }
   };
+  const loadStock = async () => {
+    if (stockBusy) return;
+    setStockBusy(true);
+    try {
+      setStock(await listStockVoices());
+    } catch (e) {
+      toast(errorText(e), 'error');
+    } finally {
+      setStockBusy(false);
+    }
+  };
+  const useStock = async (v: StockVoice) => {
+    try {
+      setVoices(await addStockVoice(v));
+      pickVoice(v.id);
+      toast(`ElevenLabs-Stimme „${v.name}“ ist für die nächsten Vocals ausgewählt.`);
+    } catch (e) {
+      toast(errorText(e), 'error');
+    }
+  };
   const dropVoice = async (v: Voice) => {
     try {
       await removeVoice(v.id);
       setVoices((x) => x.filter((y) => y.id !== v.id));
       if (voiceId === v.id) pickVoice(null);
-      toast(`Stimme „${v.name}“ gelöscht.`);
+      toast(v.kind === 'stock' ? `Stimme „${v.name}“ entfernt (bei ElevenLabs bleibt sie).` : `Stimme „${v.name}“ gelöscht.`);
     } catch (e) {
       toast(errorText(e), 'error');
     }
@@ -630,11 +653,24 @@ export function PromptBar() {
           <Chip variant={cloning ? 'on' : 'ghost'} onPress={() => setCloning(!cloning)}>
             ＋ Stimme klonen
           </Chip>
+          <Chip variant={stock ? 'on' : 'ghost'} onPress={() => (stock ? setStock(null) : void loadStock())}>
+            {stockBusy ? 'lädt …' : 'ElevenLabs-Stimmen'}
+          </Chip>
         </View>
+        {stock && (
+          <View style={s.row}>
+            {stockChoices(stock, voices).length === 0 && <Txt style={s.small}>Keine weiteren ElevenLabs-Stimmen gefunden.</Txt>}
+            {stockChoices(stock, voices).map((v) => (
+              <Chip key={v.id} onPress={() => void useStock(v)}>
+                {v.info ? `${v.name} · ${v.info}` : v.name}
+              </Chip>
+            ))}
+          </View>
+        )}
         {voiceId !== null && (
           <View style={s.row}>
-            <Txt style={s.small}>Deine Stimme spricht den Text (sie singt nicht): schreib ihn unten in der gewünschten Sprache. Die Regler stellen Tempo, Ausdruck und Ruhe der Stimme ein.</Txt>
-            <Chip onPress={() => void dropVoice(voices.find((v) => v.id === voiceId)!)}>Stimme löschen</Chip>
+            <Txt style={s.small}>Die Stimme spricht den Text (sie singt nicht): schreib ihn unten in der gewünschten Sprache. Die Regler stellen Tempo, Ausdruck und Ruhe der Stimme ein.</Txt>
+            <Chip onPress={() => void dropVoice(voices.find((v) => v.id === voiceId)!)}>{voices.find((v) => v.id === voiceId)?.kind === 'stock' ? 'Stimme entfernen' : 'Stimme löschen'}</Chip>
           </View>
         )}
         {voiceId !== null && (

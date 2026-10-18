@@ -1,6 +1,6 @@
 // Vercel Function: voice cloning with ElevenLabs Instant Voice Cloning.
 // POST multipart (name, file, consent=1) creates a voice from the uploaded recording and returns { voiceId, name };
-// POST JSON { action: 'delete', voiceId } removes it. The API key stays on the server; callers need a Supabase session.
+// POST JSON { action: 'delete', voiceId } removes it, { action: 'list' } lists the voices of the account (ready-made ones too). The API key stays on the server; callers need a Supabase session.
 import { authorize, text } from './_lib/auth';
 
 const ELEVEN = 'https://api.elevenlabs.io/v1';
@@ -8,6 +8,30 @@ const ELEVEN = 'https://api.elevenlabs.io/v1';
 const MAX_BYTES = 4_400_000;
 
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+export interface StockVoice {
+  id: string;
+  name: string;
+  category: string;
+  /** Short description for the chip's tooltip line, e.g. "female · american · narration". */
+  info: string;
+}
+
+/** The voices ElevenLabs offers on this account (`GET /v1/voices`): its ready-made voices, added library voices and clones. */
+export function stockVoicesOf(data: unknown): StockVoice[] {
+  const list = (data as { voices?: unknown })?.voices;
+  if (!Array.isArray(list)) return [];
+  const out: StockVoice[] = [];
+  for (const v of list as Array<Record<string, unknown>>) {
+    const id = typeof v?.voice_id === 'string' ? v.voice_id : '';
+    const name = typeof v?.name === 'string' ? v.name.trim().slice(0, 60) : '';
+    if (!/^[\w-]{6,64}$/.test(id) || !name) continue;
+    const labels = (v.labels && typeof v.labels === 'object' ? v.labels : {}) as Record<string, unknown>;
+    const info = ['gender', 'accent', 'use_case', 'descriptive'].map((k) => labels[k]).filter((x): x is string => typeof x === 'string' && !!x).join(' · ');
+    out.push({ id, name, category: typeof v.category === 'string' ? v.category : 'premade', info });
+  }
+  return out;
+}
 
 export async function POST(req: Request): Promise<Response> {
   const apiKey = process.env.ELEVENLABS_API_KEY;
@@ -17,6 +41,11 @@ export async function POST(req: Request): Promise<Response> {
 
   if ((req.headers.get('content-type') ?? '').includes('application/json')) {
     const body = (await req.json().catch(() => ({}))) as { action?: string; voiceId?: string };
+    if (body.action === 'list') {
+      const res = await fetch(`${ELEVEN}/voices`, { headers: { 'xi-api-key': apiKey } });
+      if (!res.ok) return text(res.status, `ElevenLabs: ${await res.text()}`);
+      return json(200, { voices: stockVoicesOf(await res.json().catch(() => null)) });
+    }
     if (body.action !== 'delete' || !body.voiceId || !/^[\w-]{6,64}$/.test(body.voiceId)) return text(400, 'Ungültige Anfrage');
     const res = await fetch(`${ELEVEN}/voices/${body.voiceId}`, { method: 'DELETE', headers: { 'xi-api-key': apiKey } });
     if (!res.ok && res.status !== 404) return text(res.status, `ElevenLabs: ${await res.text()}`);

@@ -4,7 +4,7 @@ import { sampleLengthBars } from '../audio/timing';
 import { VOCALS_ENDPOINT } from '../config';
 import type { Sample } from '../types';
 import { addClip, createTrack, trackKind, uid } from './project';
-import { calmSplit, stretchedBpm } from './vocalCalm';
+import { calmSplit, pauseSeconds } from './vocalCalm';
 import { storeSampleAudio } from './samples';
 import { getState, setSamples, setState, updateProject } from './store';
 import { getSession } from './supabase';
@@ -23,7 +23,7 @@ export interface VocalRequest {
   style?: 'rap' | 'spoken' | 'sing';
   language?: 'de' | 'es' | 'en' | 'pt';
   genre?: string;
-  /** Knobs for the spoken voice: expression 0..1, speed 0.7..1.2. "Ruhe" 0..3: stability up to 1, the rest stretches the take (vocalCalm.ts). */
+  /** Knobs for the spoken voice: expression 0..1, speed 0.7..1.2. "Ruhe" 0..3: stability up to 1, the rest = a bit slower and a rest after every line (vocalCalm.ts). */
   stability?: number;
   expression?: number;
   speed?: number;
@@ -44,13 +44,13 @@ export async function generateVocal(req: VocalRequest): Promise<{ sample: Sample
   const spoken = (req.lyrics.trim() || req.prompt.trim()).length;
   if (req.voiceId && spoken > MAX_SPEAK_CHARS) throw new Error(`Der Text ist zu lang: ${spoken} von höchstens ${MAX_SPEAK_CHARS} Zeichen. Teile ihn in zwei Teile.`);
 
-  // Ruhe above 100 %: ElevenLabs gets full stability, the take is time-stretched afterwards (pitch kept)
-  const calm = req.voiceId ? calmSplit(req.stability) : { stability: req.stability, stretch: 1 };
+  // Ruhe above 100 %: ElevenLabs gets full stability, the voice speaks a little slower and the server leaves a pause after every line (no stretched take)
+  const calm = req.voiceId ? calmSplit(req.stability) : { stability: req.stability, pauseBeats: 0, slow: 1 };
 
   const res = await fetch(VOCALS_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-    body: JSON.stringify({ prompt: req.prompt, lyrics: req.lyrics, bars: req.bars, vocalsOnly: req.vocalsOnly, voiceId: req.voiceId, speak: !!req.voiceId, gender: req.gender, style: req.style, language: req.language, genre: req.genre, stability: calm.stability, expression: req.expression, speed: req.speed, similarity: req.similarity, seed: req.seed, bpm: project.bpm, key: project.key }),
+    body: JSON.stringify({ prompt: req.prompt, lyrics: req.lyrics, bars: req.bars, vocalsOnly: req.vocalsOnly, voiceId: req.voiceId, speak: !!req.voiceId, gender: req.gender, style: req.style, language: req.language, genre: req.genre, stability: calm.stability, pause: pauseSeconds(calm.pauseBeats, project.bpm), expression: req.expression, speed: req.speed === undefined ? (calm.slow < 1 ? calm.slow : undefined) : req.speed * calm.slow, similarity: req.similarity, seed: req.seed, bpm: project.bpm, key: project.key }),
   });
   if (!res.ok) {
     const msg = await res.text().catch(() => '');
@@ -65,7 +65,7 @@ export async function generateVocal(req: VocalRequest): Promise<{ sample: Sample
   const id = `vocal:${uid()}`;
   const short = req.prompt.slice(0, 32).replace(/[^\w\s-]/g, '').trim() || 'vocal';
   const sample = await storeSampleAudio(
-    { id, name: `${req.voiceId ? `Stimme ${req.voiceName ?? ''} – ` : 'AI Vocal – '}${short}.${ext}`, category: 'vocal', ...(req.voiceId ? (calm.stretch > 1 ? { bpm: stretchedBpm(project.bpm, calm.stretch), warp: 'stretch' as const } : {}) : { bpm: project.bpm, key: project.key }), folder: 'AI Vocals', addedAt: Date.now() },
+    { id, name: `${req.voiceId ? `Stimme ${req.voiceName ?? ''} – ` : 'AI Vocal – '}${short}.${ext}`, category: 'vocal', ...(req.voiceId ? {} : { bpm: project.bpm, key: project.key }), folder: 'AI Vocals', addedAt: Date.now() },
     data,
     ext,
   );

@@ -670,7 +670,7 @@ export function PromptBar() {
         )}
         {voiceId !== null && (
           <View style={s.row}>
-            <Txt style={s.small}>Die Stimme spricht den Text (sie singt nicht): schreib ihn unten in der gewünschten Sprache. Die Regler stellen Tempo, Ausdruck und Ruhe der Stimme ein. Ruhe über 100 % dehnt den Take (Tonhöhe bleibt): 200 % = doppelt so lang, 300 % = dreimal so lang, derselbe Text füllt dann z. B. 16 statt 8 Takte.</Txt>
+            <Txt style={s.small}>Die Stimme spricht den Text (sie singt nicht): schreib ihn unten in der gewünschten Sprache. Die Regler stellen Tempo, Ausdruck und Ruhe der Stimme ein. Ruhe über 100 % macht die Stimme noch ruhiger: sie spricht etwas langsamer (300 % = 0,8x, kein gedehnter Take) und macht nach jeder Zeile eine Pause (200 % = 1 Schlag, 300 % = 2 Schläge; nach einer Leerzeile doppelt so lang).</Txt>
             <Chip onPress={() => void dropVoice(voices.find((v) => v.id === voiceId)!)}>{voices.find((v) => v.id === voiceId)?.kind === 'stock' ? 'Stimme entfernen' : 'Stimme löschen'}</Chip>
           </View>
         )}

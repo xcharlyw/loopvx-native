@@ -27,7 +27,12 @@ interface Body {
   speed?: number;
   /** How close the voice stays to the cloned original, 0..1 (ElevenLabs similarity_boost). */
   similarity?: number;
+  /** Fixed take for the spoken voice: the same text, voice and settings with the same seed give the same read (ElevenLabs seed, best effort). */
+  seed?: number;
 }
+
+/** Longest text one spoken request takes (the app mirrors this in src/lib/vocals.ts); a longer text is refused, never cut. */
+export const MAX_SPEAK_CHARS = 2500;
 
 const LANGUAGE_NAME = { de: 'German', es: 'Spanish', en: 'English', pt: 'Portuguese' } as const;
 export const GENRE_TEXT = { techno: 'techno', 'hard-techno': 'hard techno', 'melodic-techno': 'melodic techno', 'tech-house': 'tech house', house: 'house', trance: 'trance' } as const;
@@ -68,6 +73,11 @@ export function speechSettings(b: Body) {
   };
 }
 
+/** The ElevenLabs seed (an integer 0..4294967295), or undefined for a fresh take every time. */
+export function speechSeed(b: Body): number | undefined {
+  return typeof b.seed === 'number' && Number.isInteger(b.seed) && b.seed >= 0 && b.seed <= 4_294_967_295 ? b.seed : undefined;
+}
+
 export function buildPrompt(b: Body): string {
   const parts = [b.prompt?.trim() || 'Powerful female vocal hook for a hard techno track'];
   const traits = traitsText(b);
@@ -106,8 +116,10 @@ export async function POST(req: Request): Promise<Response> {
 
   if (body.speak) {
     if (!body.voiceId || !/^[\w-]{6,64}$/.test(body.voiceId)) return text(400, 'Ungültige Stimmen-ID');
-    const words = (body.lyrics?.trim() || body.prompt?.trim() || '').slice(0, 2500);
+    const words = body.lyrics?.trim() || body.prompt?.trim() || '';
     if (!words) return text(400, 'Bitte gib den Text ein, den deine Stimme sprechen soll');
+    if (words.length > MAX_SPEAK_CHARS) return text(400, `Der Text ist zu lang (${words.length} von höchstens ${MAX_SPEAK_CHARS} Zeichen). Teile ihn in zwei Teile.`);
+    const seed = speechSeed(body);
     const model = process.env.ELEVENLABS_TTS_MODEL ?? 'eleven_multilingual_v2';
     const tts = await fetch(`${ELEVEN}/text-to-speech/${body.voiceId}?output_format=mp3_44100_128`, {
       method: 'POST',
@@ -116,6 +128,7 @@ export async function POST(req: Request): Promise<Response> {
         text: speakableText(words, body.language),
         model_id: model,
         voice_settings: speechSettings(body),
+        ...(seed !== undefined ? { seed } : {}),
         // the multilingual model finds the language in the text; the faster models take it explicitly
         ...(body.language && /turbo|flash/.test(model) ? { language_code: body.language } : {}),
       }),

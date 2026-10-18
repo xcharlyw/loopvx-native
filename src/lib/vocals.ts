@@ -28,18 +28,25 @@ export interface VocalRequest {
   speed?: number;
   /** Closeness to the cloned original, 0..1. */
   similarity?: number;
+  /** Fixed take: the same text and settings with the same seed give the same read. */
+  seed?: number;
 }
+
+/** Longest text one spoken request takes (mirrors MAX_SPEAK_CHARS in api/vocals.ts). */
+export const MAX_SPEAK_CHARS = 2500;
 
 /** Generate a vocal with the ElevenLabs Music API (via api/vocals) and drop it on the vocal track at the playhead. */
 export async function generateVocal(req: VocalRequest): Promise<{ sample: Sample; trackName: string; bar: number }> {
   const { project, cursor } = getState();
   const session = await getSession();
   if (!session) throw new Error('Bitte zuerst anmelden (Projekte → Mit Google anmelden).');
+  const spoken = (req.lyrics.trim() || req.prompt.trim()).length;
+  if (req.voiceId && spoken > MAX_SPEAK_CHARS) throw new Error(`Der Text ist zu lang: ${spoken} von höchstens ${MAX_SPEAK_CHARS} Zeichen. Teile ihn in zwei Teile.`);
 
   const res = await fetch(VOCALS_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-    body: JSON.stringify({ prompt: req.prompt, lyrics: req.lyrics, bars: req.bars, vocalsOnly: req.vocalsOnly, voiceId: req.voiceId, speak: !!req.voiceId, gender: req.gender, style: req.style, language: req.language, genre: req.genre, stability: req.stability, expression: req.expression, speed: req.speed, similarity: req.similarity, bpm: project.bpm, key: project.key }),
+    body: JSON.stringify({ prompt: req.prompt, lyrics: req.lyrics, bars: req.bars, vocalsOnly: req.vocalsOnly, voiceId: req.voiceId, speak: !!req.voiceId, gender: req.gender, style: req.style, language: req.language, genre: req.genre, stability: req.stability, expression: req.expression, speed: req.speed, similarity: req.similarity, seed: req.seed, bpm: project.bpm, key: project.key }),
   });
   if (!res.ok) {
     const msg = await res.text().catch(() => '');

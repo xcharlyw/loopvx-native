@@ -12,7 +12,7 @@ import { listSongTextFiles, readSongTextFile, saveSongTextToDrive } from '../lib
 import type { DriveFile } from '../lib/drive';
 import { transcribeSample } from '../lib/transcribe';
 import { getSession } from '../lib/supabase';
-import { generateVocal } from '../lib/vocals';
+import { MAX_SPEAK_CHARS, generateVocal } from '../lib/vocals';
 import { SamplePicker } from './SamplePicker';
 import { FACTORY_PRESETS, presetVoice, removePreset, upsertPreset, type VocalPreset } from '../lib/vocalPresets';
 import { cloneVoice, loadVoices, removeVoice, type Voice } from '../lib/voices';
@@ -61,6 +61,7 @@ export function PromptBar() {
   const [expression, setExpression] = useState(0);
   const [stability, setStability] = useState(0.5);
   const [similarity, setSimilarity] = useState(0.9);
+  const [seed, setSeed] = useState<number | null>(null);
   const [denoise, setDenoise] = useState(false);
   const [theme, setTheme] = useState('');
   const [ideas, setIdeas] = useState<LyricIdea[]>([]);
@@ -302,7 +303,7 @@ export function PromptBar() {
         ...(language ? { language } : {}),
         ...(genre ? { genre } : {}),
         ...(voiceId
-          ? { voiceId, voiceName: voices.find((v) => v.id === voiceId)?.name, ...(style && style !== 'sing' ? { style } : {}), speed, expression, stability, similarity }
+          ? { voiceId, voiceName: voices.find((v) => v.id === voiceId)?.name, ...(style && style !== 'sing' ? { style } : {}), speed, expression, stability, similarity, ...(seed !== null ? { seed } : {}) }
           : { ...(gender ? { gender } : {}), ...(style ? { style } : {}) }),
       });
       toast(`${voiceId ? `In der Stimme „${voices.find((v) => v.id === voiceId)?.name}“ gesprochen: ` : ''}„${made.sample.name}“ liegt auf der Spur „${made.trackName}“ bei Takt ${made.bar}`);
@@ -382,6 +383,13 @@ export function PromptBar() {
             value={lyrics}
             onChangeText={setLyrics}
           />
+          {voiceId !== null && (lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS * 0.8 && (
+            <Txt style={[s.small, (lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS && { color: C.danger }]}>
+              {(lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS
+                ? `Zu lang: ${(lyrics.trim() || prompt.trim()).length} von höchstens ${MAX_SPEAK_CHARS} Zeichen. Teile den Text in zwei Teile (die Stimme bleibt dieselbe).`
+                : `${(lyrics.trim() || prompt.trim()).length} von ${MAX_SPEAK_CHARS} Zeichen`}
+            </Txt>
+          )}
         </View>
         <View style={s.row}>
           {LENGTHS.map((l) => (
@@ -636,6 +644,15 @@ export function PromptBar() {
             <Knob label="Ähnlichkeit" value={similarity} min={0} max={1} step={0.05} reset={0.9} format={(v) => `${Math.round(v * 100)} %`} onChange={setSimilarity} />
             <Knob label="Ruhe" value={stability} min={0} max={1} step={0.05} reset={0.5} format={(v) => `${Math.round(v * 100)} %`} onChange={setStability} />
           </KnobRow>
+        )}
+        {voiceId !== null && (
+          <View style={s.row}>
+            <Chip variant={seed !== null ? 'on' : 'ghost'} onPress={() => setSeed(seed === null ? Math.floor(Math.random() * 1_000_000) : null)}>
+              {seed !== null ? `Take fixiert (#${seed})` : 'Take fixieren'}
+            </Chip>
+            {seed !== null && <Chip onPress={() => setSeed(Math.floor(Math.random() * 1_000_000))}>Neuer Take</Chip>}
+            <Txt style={s.small}>Gleicher Text und gleiche Regler ergeben mit fixiertem Take dieselbe Sprechweise.</Txt>
+          </View>
         )}
         {cloning && (
           <View style={s.lyrics}>

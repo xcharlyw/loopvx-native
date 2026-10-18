@@ -1,5 +1,5 @@
 import { zipSync } from 'fflate';
-import { POST, buildPrompt, lengthMs, speakableText, speechSettings, traitsText } from '../api/vocals';
+import { MAX_SPEAK_CHARS, POST, buildPrompt, lengthMs, speakableText, speechSeed, speechSettings, traitsText } from '../api/vocals';
 
 describe('vocal request building', () => {
   it('puts tempo, key and lyrics into the prompt', () => {
@@ -109,6 +109,23 @@ describe('POST /api/vocals', () => {
     const body = JSON.parse(tts.init!.body as string);
     expect(body.text).toBe('Hallo Welt');
     expect(body.voice_settings.speed).toBe(1.15);
+  });
+
+  it('passes a fixed take (seed) on to the voice and ignores a bad one', async () => {
+    const calls = setup();
+    await POST(request({ speak: true, voiceId: 'voice_abc123', lyrics: 'Hallo', seed: 4242 }));
+    expect(JSON.parse(calls.find((c) => c.url.includes('/text-to-speech/'))!.init!.body as string).seed).toBe(4242);
+    expect(speechSeed({ seed: 1.5 })).toBeUndefined();
+    expect(speechSeed({ seed: -1 })).toBeUndefined();
+    expect(speechSeed({})).toBeUndefined();
+  });
+
+  it('refuses a text that is too long instead of cutting it', async () => {
+    const calls = setup();
+    const res = await POST(request({ speak: true, voiceId: 'voice_abc123', lyrics: 'a'.repeat(MAX_SPEAK_CHARS + 1) }));
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain('zu lang');
+    expect(calls.some((c) => c.url.includes('/text-to-speech/'))).toBe(false);
   });
 
   it('needs a text to speak', async () => {

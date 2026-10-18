@@ -368,6 +368,18 @@ export async function setSampleBpm(sample: Sample, bpm: number | undefined) {
   updateProject((p) => p); // no project change: only reschedules the audio
 }
 
+/**
+ * Stretch a sample so one cycle takes `bars` bars (its tempo is set to fit; pitch stays in the "Tonhöhe halten" mode).
+ * A clip that plays exactly one cycle of the old loop (8 bars -> 16 bars) grows with it, so the whole loop stays in it.
+ */
+export async function stretchClipToBars(sample: Sample, clipId: string, bars: number, bpm: number, oldBars: number | undefined) {
+  const clip = findClip(getState().project, clipId)?.clip;
+  await setSampleBpm(sample, bpm);
+  if (clip && oldBars && !clip.notes && Math.abs(clip.length - oldBars) < 0.01 && clip.offset === 0) {
+    updateProject((p) => updateClip(p, clipId, { length: bars }), { record: false });
+  }
+}
+
 /** Estimate a sample's tempo from its audio; undefined when nothing repeats clearly (speech, pads). */
 export async function detectSampleTempo(sample: Sample): Promise<TempoGuess | undefined> {
   const buffer = await engine.loadBuffer(sample.id);

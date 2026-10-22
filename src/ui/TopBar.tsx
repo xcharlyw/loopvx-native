@@ -121,17 +121,16 @@ export function TopBar() {
           <Pill style={sm.pill} accessibilityLabel="Menü" onPress={() => setState({ panel: 'menu' })}>
             <Txt style={{ fontSize: 16, lineHeight: 18 }}>☰</Txt>
           </Pill>
+          {/* Icon only: on a wide phone the first row then still fits (a labelled pill opened a row of its own). */}
+          <Pill style={sm.pill} accessibilityLabel="Community" onPress={() => setState({ panel: 'community' })}>
+            <Users size={16} />
+            {unread > 0 && <Badge n={unread} />}
+          </Pill>
           <Pill style={sm.pill} accessibilityLabel="Exportieren" onPress={() => setState({ panel: 'export' })}>
             <Export size={16} />
           </Pill>
           <Pill style={sm.pill} accessibilityLabel="Sample-Library" onPress={() => setState({ panel: 'library' })}>
             <LibraryIcon size={16} />
-          </Pill>
-          {/* The first row is full on a phone, so Library already wraps; Community sits next to it. */}
-          <Pill style={sm.pill} accessibilityLabel="Community" onPress={() => setState({ panel: 'community' })}>
-            <Users size={16} />
-            <Txt style={{ fontSize: 13 }}>Community</Txt>
-            {unread > 0 && <Badge n={unread} />}
           </Pill>
           <View style={s.break} />
         </>
@@ -242,5 +241,5 @@ const s = StyleSheet.create({
 
 const sm = StyleSheet.create({
   bar: { paddingVertical: 8, paddingHorizontal: 8, gap: 6 },
-  pill: { paddingHorizontal: 10, gap: 4 },
+  pill: { paddingHorizontal: 8, gap: 4 },
 });

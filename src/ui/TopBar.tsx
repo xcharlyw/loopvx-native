@@ -120,13 +120,18 @@ export function TopBar() {
           <Spacer />
           <Pill style={sm.pill} accessibilityLabel="Menü" onPress={() => setState({ panel: 'menu' })}>
             <Txt style={{ fontSize: 16, lineHeight: 18 }}>☰</Txt>
-            {unread > 0 && <Badge n={unread} />}
           </Pill>
           <Pill style={sm.pill} accessibilityLabel="Exportieren" onPress={() => setState({ panel: 'export' })}>
             <Export size={16} />
           </Pill>
           <Pill style={sm.pill} accessibilityLabel="Sample-Library" onPress={() => setState({ panel: 'library' })}>
             <LibraryIcon size={16} />
+          </Pill>
+          {/* The first row is full on a phone, so Library already wraps; Community sits next to it. */}
+          <Pill style={sm.pill} accessibilityLabel="Community" onPress={() => setState({ panel: 'community' })}>
+            <Users size={16} />
+            <Txt style={{ fontSize: 13 }}>Community</Txt>
+            {unread > 0 && <Badge n={unread} />}
           </Pill>
           <View style={s.break} />
         </>

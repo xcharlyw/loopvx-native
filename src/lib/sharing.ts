@@ -1,0 +1,143 @@
+// Pure helpers for sharing samples and the social features (unit tested).
+import type { CommunitySample, Profile, Room, Sample, SampleCategory, SampleVisibility } from '../types';
+
+export const MAX_SHARE_BYTES = 25 * 1024 * 1024;
+/** Must match create_collab/add_collab_member in supabase/schema.sql. */
+export const MAX_ROOM_MEMBERS = 6;
+
+export const VISIBILITY_LABELS: Record<SampleVisibility, string> = {
+  private: 'Nur im Chat',
+  friends: 'Freunde',
+  public: 'Alle',
+};
+
+const MIME_BY_EXT: Record<string, string> = {
+  wav: 'audio/wav',
+  mp3: 'audio/mpeg',
+  aif: 'audio/aiff',
+  aiff: 'audio/aiff',
+  flac: 'audio/flac',
+  ogg: 'audio/ogg',
+};
+
+export function fileExtension(name: string): string {
+  return /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? '';
+}
+
+/** Storage buckets reject empty/unknown content types, so derive one from the file name. */
+export function audioMimeType(name: string, fallback = ''): string {
+  return MIME_BY_EXT[fileExtension(name)] ?? (fallback.startsWith('audio/') ? fallback : 'audio/wav');
+}
+
+/** `<userId>/<fileId>.<ext>`: the first folder must be the uploader's id (storage policy). */
+export function communityStoragePath(userId: string, fileId: string, name: string): string {
+  return `${userId}/${fileId}.${fileExtension(name) || 'wav'}`;
+}
+
+export interface CommunityRow {
+  id: string;
+  user_id: string;
+  name: string;
+  category: SampleCategory;
+  bpm: number | null;
+  key: string | null;
+  size: number;
+  storage_path: string;
+  visibility: SampleVisibility;
+  created_at: string;
+}
+
+export function rowToCommunitySample(r: CommunityRow): CommunitySample {
+  return {
+    id: r.id,
+    userId: r.user_id,
+    name: r.name,
+    category: r.category,
+    bpm: r.bpm ?? undefined,
+    key: r.key ?? undefined,
+    size: Number(r.size),
+    storagePath: r.storage_path,
+    visibility: r.visibility,
+    createdAt: Date.parse(r.created_at),
+  };
+}
+
+/** Library entry for a downloaded shared sample (folder "Geteilt/<author>"). */
+export function communityToSample(c: CommunitySample, author: string, now = Date.now()): Sample {
+  return {
+    id: communitySampleId(c.id),
+    name: `${c.name}.${fileExtension(c.storagePath) || 'wav'}`,
+    category: c.category,
+    bpm: c.bpm,
+    key: c.key,
+    folder: `Geteilt/${author.replace(/\//g, '-')}`,
+    size: c.size,
+    addedAt: now,
+  };
+}
+
+export const communitySampleId = (id: string) => `community:${id}`;
+
+/** Samples that came from someone else's share are not shared on again. */
+export function isShareable(s: Sample): boolean {
+  return !s.id.startsWith('community:');
+}
+
+// ---------------- profiles & follows ----------------
+
+export function normalizeHandle(input: string): string {
+  return input.trim().toLowerCase().replace(/^@/, '').replace(/[^a-z0-9_]/g, '_').slice(0, 20);
+}
+
+export function isValidHandle(handle: string): boolean {
+  return /^[a-z0-9_]{3,20}$/.test(handle);
+}
+
+/** Friends are people you follow who follow you back. */
+export function friendIds(following: string[], followers: string[]): string[] {
+  const back = new Set(followers);
+  return following.filter((id) => back.has(id));
+}
+
+export type Relation = 'self' | 'friend' | 'following' | 'follower' | 'none';
+
+export function relationTo(id: string, me: string, following: string[], followers: string[]): Relation {
+  if (id === me) return 'self';
+  const out = following.includes(id);
+  const back = followers.includes(id);
+  if (out && back) return 'friend';
+  if (out) return 'following';
+  if (back) return 'follower';
+  return 'none';
+}
+
+export function profileName(p: Profile | undefined): string {
+  return p ? p.displayName || `@${p.handle}` : 'Unbekannt';
+}
+
+// ---------------- rooms ----------------
+
+/** DM rooms are named after the other person, collabs carry their own name. */
+export function roomTitle(room: Room, me: string, profiles: Map<string, Profile>): string {
+  if (room.kind === 'collab') return room.name || 'Collab';
+  const other = room.memberIds.find((id) => id !== me);
+  return profileName(other ? profiles.get(other) : undefined);
+}
+
+/** Most recent activity first. */
+export function sortRooms(rooms: Room[]): Room[] {
+  return [...rooms].sort((a, b) => (b.lastMessageAt ?? b.createdAt) - (a.lastMessageAt ?? a.createdAt));
+}
+
+/** Turn database error text into a message for the user. */
+export function socialErrorMessage(raw: string): string {
+  if (raw.includes('not_friends')) return 'Ihr müsst euch gegenseitig folgen, um das zu tun';
+  if (raw.includes('room_full')) return `Ein Collab-Raum hat maximal ${MAX_ROOM_MEMBERS} Leute`;
+  if (raw.includes('not_authenticated')) return 'Bitte zuerst anmelden';
+  if (raw.includes('not_found')) return 'Existiert nicht mehr';
+  if (raw.includes('profiles_handle_key') || (raw.includes('duplicate key') && raw.includes('handle'))) return 'Dieser Name ist schon vergeben';
+  if (/(function|relation|table) .*(does not exist|not found)|schema cache/i.test(raw)) {
+    return 'Social-Funktionen nicht eingerichtet: supabase/schema.sql in Supabase ausführen';
+  }
+  return raw;
+}

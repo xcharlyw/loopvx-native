@@ -167,6 +167,7 @@ export const COMMANDS: Command[] = [
 
   // Ansicht
   { id: 'view', label: 'Session / Arrangement umschalten', group: 'Ansicht', keys: [{ keys: ['Tab'], shift: false }], run: () => { engine.stop(); setState((st) => ({ view: st.view === 'arrange' ? 'session' : 'arrange', armedSampleId: null })); } },
+  { id: 'community', label: 'Community: Freunde & Chats', group: 'Ansicht', keys: [], run: () => setState({ panel: 'community' }) },
   { id: 'browser', label: 'Browser (Library)', group: 'Ansicht', separator: true, keys: [{ letter: 'b', mod: true, alt: true }], run: toggleBrowser },
   { id: 'browserSearch', label: 'Im Browser suchen', group: 'Ansicht', keys: [{ letter: 'f', mod: true }], run: searchBrowser },
   { id: 'mixer', label: 'Mixer', group: 'Ansicht', keys: [{ letter: 'm', mod: true, alt: true }], run: () => toggle('mixer') },

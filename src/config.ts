@@ -36,3 +36,11 @@ export const DRIVE_SCOPE = `${DRIVE_FILE_SCOPE} ${DRIVE_READ_SCOPE}`;
 export const LYRICS_ENDPOINT = `${API_BASE}/lyrics`;
 /** Vocals to text (Gemini). */
 export const TRANSCRIBE_ENDPOINT = `${API_BASE}/transcribe`;
+
+/**
+ * Optional TURN relay for video calls (STUN alone fails behind some mobile/corporate NATs).
+ * Browser-visible: use a service with short-lived or limited credentials.
+ */
+export const TURN: { urls: string; username?: string; credential?: string } | null = process.env.EXPO_PUBLIC_TURN_URL
+  ? { urls: process.env.EXPO_PUBLIC_TURN_URL, username: process.env.EXPO_PUBLIC_TURN_USERNAME, credential: process.env.EXPO_PUBLIC_TURN_CREDENTIAL }
+  : null;

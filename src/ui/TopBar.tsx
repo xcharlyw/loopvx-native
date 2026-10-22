@@ -10,8 +10,9 @@ import { KEYS } from '../lib/project';
 import { setMetronome, setState, updateProject, useStore } from '../lib/store';
 import { toggleBrowser } from './commands';
 import { useEngine, usePlayhead, useSmall } from './hooks';
-import { Export, LibraryIcon, LoopIcon, Metronome, More, Play, Rewind, SelectArrow, Stop } from './icons';
-import { IconBtn, Mono, Pill, PillGroup, Spacer, Txt, iconColor } from './kit';
+import { totalUnread, useSocial } from '../lib/social';
+import { Export, LibraryIcon, LoopIcon, Metronome, More, Play, Rewind, SelectArrow, Stop, Users } from './icons';
+import { Badge, IconBtn, Mono, Pill, PillGroup, Spacer, Txt, iconColor } from './kit';
 
 function Position({ small }: { small: boolean }) {
   const bpm = useStore((s) => s.project.bpm);
@@ -90,6 +91,7 @@ export function TopBar() {
   const metronome = useStore((s) => s.metronome);
   const playing = useEngine(() => engine.playing);
   const small = useSmall();
+  const unread = useSocial((st) => totalUnread(st));
   const [bpmText, setBpmText] = useState<string | null>(null);
 
   const commitBpm = () => {
@@ -118,6 +120,7 @@ export function TopBar() {
           <Spacer />
           <Pill style={sm.pill} accessibilityLabel="Menü" onPress={() => setState({ panel: 'menu' })}>
             <Txt style={{ fontSize: 16, lineHeight: 18 }}>☰</Txt>
+            {unread > 0 && <Badge n={unread} />}
           </Pill>
           <Pill style={sm.pill} accessibilityLabel="Exportieren" onPress={() => setState({ panel: 'export' })}>
             <Export size={16} />
@@ -173,6 +176,11 @@ export function TopBar() {
           <Pill accessibilityLabel="Exportieren" onPress={() => setState({ panel: 'export' })}>
             <Export size={16} />
             <Txt>Export</Txt>
+          </Pill>
+          <Pill accessibilityLabel="Community" onPress={() => setState({ panel: 'community' })}>
+            <Users size={16} />
+            <Txt>Community</Txt>
+            {unread > 0 && <Badge n={unread} />}
           </Pill>
           <Pill accessibilityLabel="Sample-Library" onPress={toggleBrowser}>
             <LibraryIcon size={16} />

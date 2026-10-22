@@ -212,3 +212,39 @@ export const SelectArrow = ({ color = C.text }: { color?: string }) => (
     <Path d="M10.6 5.2 15 8.8l4.4-3.6" fill="none" stroke={color} strokeWidth={2.2} />
   </Svg>
 );
+export const Users = (p: P) => (
+  <Icon {...p}>
+    <Circle cx="9" cy="8" r="3.5" />
+    <Path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+    <Path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.2A6.5 6.5 0 0 1 21.5 20" />
+  </Icon>
+);
+export const Video = (p: P) => (
+  <Icon {...p}>
+    <Rect x="2.5" y="6" width="13" height="12" rx="2.5" />
+    <Path d="m15.5 10.5 6-3.5v10l-6-3.5" />
+  </Icon>
+);
+export const VideoOff = (p: P) => (
+  <Icon {...p}>
+    <Path d="M15.5 10.5 21.5 7v10l-3-1.7M15.5 15.5V16a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2H10" />
+    <Path d="m3 3 18 18" />
+  </Icon>
+);
+export const Mic = (p: P) => (
+  <Icon {...p}>
+    <Rect x="9" y="3" width="6" height="11" rx="3" />
+    <Path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+  </Icon>
+);
+export const MicOff = (p: P) => (
+  <Icon {...p}>
+    <Path d="M9 9V6a3 3 0 0 1 5.5-1.7M15 10v1a3 3 0 0 1-4.7 2.5M5 11a7 7 0 0 0 11.2 5.6M19 11a7 7 0 0 1-.6 2.8M12 18v3" />
+    <Path d="m3 3 18 18" />
+  </Icon>
+);
+export const Download = (p: P) => (
+  <Icon {...p}>
+    <Path d="M12 3v12m0 0-4-4m4 4 4-4M4 20h16" />
+  </Icon>
+);

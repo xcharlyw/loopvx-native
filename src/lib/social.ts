@@ -1,6 +1,6 @@
 // Profiles, follows (mutual follow = friends), chat rooms and messages, backed by Supabase.
 // New messages arrive live through Realtime (postgres_changes, filtered by RLS).
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { Message, Profile, Room } from '../types';
 import { friendIds, profileName, socialErrorMessage } from './sharing';
@@ -40,6 +40,11 @@ function set(patch: Partial<SocialState>) {
   listeners.forEach((l) => l());
 }
 
+/** Patch the state directly (tests; the app changes it through the functions below). */
+export function patchSocial(patch: Partial<SocialState>) {
+  set(patch);
+}
+
 export function getSocial(): SocialState {
   return state;
 }
@@ -56,6 +61,16 @@ export function useSocial<T>(selector: (s: SocialState) => T): T {
 
 export function friends(s: SocialState = state): string[] {
   return friendIds(s.following, s.followers);
+}
+
+/**
+ * Friend ids for a component. Never `useSocial((st) => friends(st))`: that selector returns a new array on every
+ * call, which useSyncExternalStore treats as a change and re-renders forever (React error #185).
+ */
+export function useFriends(): string[] {
+  const following = useSocial((st) => st.following);
+  const followers = useSocial((st) => st.followers);
+  return useMemo(() => friendIds(following, followers), [following, followers]);
 }
 
 const client = supabase;

@@ -709,7 +709,8 @@ Same database as the original web app (`xcharlyw/loopvx`), in the "Loopvx" Supab
   (`create_collab`, any member adds own friends with `add_collab_member`, `leave_collab` deletes an empty room), unread via
   `room_activity` / `mark_room_read`. `lib/social.ts` holds the state (`useSocial`), loads profiles lazily (`nameOf`) and listens to
   `postgres_changes` INSERTs on `messages` (RLS decides who receives them; toast + unread when the room is not open).
-  `watchSocialAuth` (App) resets everything on sign-out and ends a call.
+  `watchSocialAuth` (App) resets everything on sign-out and ends a call. Friend ids in a component: `useFriends()` only; `useSocial((st) => friends(st))`
+  returns a new array per call and crashed the panel with React #185 (render loop; `social.test.ts`).
 - **All permissions live in RLS + security-definer functions** (only friends DM / join collabs, messages only as yourself in your
   rooms with your own samples attached, storage reads follow the sample visibility). Checked against Postgres 16 with stubbed
   auth/storage; never decide access in the client.

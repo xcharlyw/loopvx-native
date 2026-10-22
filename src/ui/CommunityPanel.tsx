@@ -17,7 +17,7 @@ import {
   sortRooms,
   type Relation,
 } from '../lib/sharing';
-import { createCollab, follow, friends, initSocial, nameOf, openDm, openRoom, saveProfile, searchProfiles, unfollow, useSocial } from '../lib/social';
+import { createCollab, follow, useFriends, initSocial, nameOf, openDm, openRoom, saveProfile, searchProfiles, unfollow, useSocial } from '../lib/social';
 import { errorText, getState, setState, toast, useStore, type CommunityTab } from '../lib/store';
 import { signIn, useSession } from '../lib/supabase';
 import type { CommunitySample, Profile, SampleCategory, SampleVisibility } from '../types';
@@ -194,7 +194,7 @@ function ChatsTab() {
 }
 
 function NewCollab({ onDone }: { onDone: () => void }) {
-  const friendList = useSocial((st) => friends(st));
+  const friendList = useFriends();
   const [name, setName] = useState(getState().project.name);
   const [picked, setPicked] = useState<string[]>([]);
   const { busy, run } = useRunner();

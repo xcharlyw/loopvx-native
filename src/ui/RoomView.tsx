@@ -6,7 +6,7 @@ import { MAX_PARTICIPANTS } from '../lib/callMath';
 import { getSharedSamples, importSharedSample, shareSample } from '../lib/community';
 import { uid } from '../lib/project';
 import { MAX_ROOM_MEMBERS, communitySampleId, isShareable, roomTitle } from '../lib/sharing';
-import { addCollabMember, friends, leaveCollab, nameOf, openRoom, sendMessage, useSocial } from '../lib/social';
+import { addCollabMember, useFriends, leaveCollab, nameOf, openRoom, sendMessage, useSocial } from '../lib/social';
 import { errorText, toast, useStore } from '../lib/store';
 import type { CommunitySample } from '../types';
 import { s } from './communityStyles';
@@ -22,7 +22,7 @@ export function RoomView({ roomId }: { roomId: string }) {
   const room = useSocial((st) => st.rooms.find((r) => r.id === roomId));
   const profiles = useSocial((st) => st.profiles);
   const messages = useSocial((st) => st.messages[roomId]);
-  const friendList = useSocial((st) => friends(st));
+  const friendList = useFriends();
   const librarySamples = useStore((st) => st.samples);
   const libraryIds = useMemo(() => new Set(librarySamples.map((x) => x.id)), [librarySamples]);
   const shareable = useMemo(() => librarySamples.filter(isShareable), [librarySamples]);

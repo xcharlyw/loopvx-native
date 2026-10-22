@@ -307,3 +307,45 @@ export interface Project {
   markers?: Marker[];
   updatedAt: number;
 }
+
+export type SampleVisibility = 'private' | 'friends' | 'public';
+
+/** A sample a producer shared (with friends, everyone, or only inside a chat). Lives in Supabase (`community_samples`). */
+export interface CommunitySample {
+  id: string;
+  userId: string;
+  name: string;
+  category: SampleCategory;
+  bpm?: number;
+  key?: string;
+  size: number;
+  storagePath: string;
+  visibility: SampleVisibility;
+  createdAt: number;
+}
+
+export interface Profile {
+  userId: string;
+  /** Unique @name, lowercase a-z 0-9 _ */
+  handle: string;
+  displayName: string;
+}
+
+/** Chat room: a direct message between two friends or a collab room. */
+export interface Room {
+  id: string;
+  kind: 'dm' | 'collab';
+  name: string | null;
+  memberIds: string[];
+  createdAt: number;
+  lastMessageAt?: number;
+}
+
+export interface Message {
+  id: number;
+  roomId: string;
+  userId: string;
+  body: string;
+  sampleId: string | null;
+  createdAt: number;
+}

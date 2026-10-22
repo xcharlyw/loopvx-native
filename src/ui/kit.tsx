@@ -150,11 +150,22 @@ export function MsButton({ label, on, onPress }: { label: 'M' | 'S'; on: boolean
   );
 }
 
+/** Count of unread things (lime pill), e.g. new chat messages. */
+export function Badge({ n }: { n: number }) {
+  return (
+    <View style={s.badge}>
+      <Txt style={s.badgeText}>{n > 99 ? '99+' : n}</Txt>
+    </View>
+  );
+}
+
 export function Spacer() {
   return <View style={{ flex: 1 }} />;
 }
 
 const s = StyleSheet.create({
+  badge: { minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: 9, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { ...font(700), fontSize: 11, color: C.accentInk, lineHeight: 14 },
   txt: { ...font(400), fontSize: 14, color: C.text },
   mono: { ...mono(), fontSize: 13, letterSpacing: 0.26 },
   pill: {

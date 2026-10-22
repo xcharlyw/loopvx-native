@@ -47,6 +47,10 @@ import { NoteFxPanel } from './NoteFxPanel';
 import { openWindow, refitWindows } from '../lib/windowActions';
 import { isFloatPanel, type WinId } from '../lib/windows';
 import type { ReactNode } from 'react';
+import { leaveChat } from '../lib/call';
+import { initSocial, watchSocialAuth } from '../lib/social';
+import { CallDock } from './CallDock';
+import { CommunityPanel } from './CommunityPanel';
 
 const getStateBrowserW = () => getState().browserW;
 
@@ -174,6 +178,7 @@ function Shell() {
               {panel === 'slice' && <SlicePanel />}
               {panel === 'record' && <RecordPanel />}
               {panel === 'midi' && <MidiPanel />}
+              {panel === 'community' && <CommunityPanel />}
             </View>
           </View>
         </View>
@@ -193,6 +198,7 @@ function Shell() {
           </View>
         ))}
       </View>
+      <CallDock />
       <ExportProgressCard bottom={96 + insets.bottom} />
       <SampleDragGhost />
     </View>
@@ -266,6 +272,11 @@ export function App() {
     // getSession restores the login (on web it also finishes a Google sign-in that just redirected
     // back with ?code=), then Drive sync starts.
     void Promise.all([boot(), getSession()]).then(startSync);
+    // Friends, chats and unread messages (a quiet no-op when signed out or the community tables are missing).
+    watchSocialAuth(() => void leaveChat());
+    void getSession()
+      .then(() => initSocial())
+      .catch((e) => console.warn('Community nicht verfügbar', e));
     void bootMidi();
   }, []);
 

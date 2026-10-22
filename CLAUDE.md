@@ -694,3 +694,28 @@ metronome) live in `mixgraph.ts`, which also holds the master soft limiter (`cre
 offline, transparent below 0.8 FS) that replaces hard clipping on hot mixes.
 Effects (`track.fx`) change through `updateProject(…, { reschedule: false })`: `syncMixer` applies
 them to the running graph, rescheduling would restart every voice.
+
+## Community (friends, shared samples, chats, collab rooms, video calls)
+
+Same database as the original web app (`xcharlyw/loopvx`), in the "Loopvx" Supabase project; the SQL is `supabase/community.sql`
+(already applied; idempotent, run it again after changes). Panel `community` (desktop TopBar pill "Community", phone ☰ → Ansicht →
+"Community: Freunde & Chats"; unread count as a `Badge` on both), tabs `state.communityTab` = Chats / Samples / Freunde.
+- **Profiles** (`profiles`: unique `@handle` a-z0-9_ 3-20, display name; e-mail never shown) are created on the first visit.
+  **Follows** are one-way; a mutual follow makes **friends** (`friendIds`, `relationTo` in pure `lib/sharing.ts`, tested).
+- **Shared samples** (`community_samples`, private bucket `community`, files under `<user id>/`): visibility `friends`, `public` or
+  `private` (only the rooms it was sent to). `lib/community.ts` uploads `readSampleData` bytes and imports with `storeSampleAudio`
+  as `community:<id>` in folder "Geteilt/<author>" (then Drive sync carries it like any sample). Such samples are not shared on (`isShareable`).
+- **Rooms** (`rooms`, `room_members`, `messages`): one DM per pair of friends (`open_dm`), collab rooms with max 6 members
+  (`create_collab`, any member adds own friends with `add_collab_member`, `leave_collab` deletes an empty room), unread via
+  `room_activity` / `mark_room_read`. `lib/social.ts` holds the state (`useSocial`), loads profiles lazily (`nameOf`) and listens to
+  `postgres_changes` INSERTs on `messages` (RLS decides who receives them; toast + unread when the room is not open).
+  `watchSocialAuth` (App) resets everything on sign-out and ends a call.
+- **All permissions live in RLS + security-definer functions** (only friends DM / join collabs, messages only as yourself in your
+  rooms with your own samples attached, storage reads follow the sample visibility). Checked against Postgres 16 with stubbed
+  auth/storage; never decide access in the client.
+- **Video calls** (`lib/call.ts`, pure `callMath.ts`): WebRTC mesh, max 4, inside a room; signaling over the Realtime channel
+  `loopvx-call-<room id>` (presence + broadcast), STUN built in, optional TURN via `EXPO_PUBLIC_TURN_URL/_USERNAME/_CREDENTIAL`.
+  **Web only** (`callsSupported`): native would need `react-native-webrtc` in a dev build; `VideoTile.tsx` (native) only shows the
+  initial, `VideoTile.web.tsx` renders a DOM `<video>`. `CallDock` keeps the call visible while producing. Checked with two Chromium
+  tabs and fake media in the original web app (same code); not yet tried on a phone or with real accounts.
+

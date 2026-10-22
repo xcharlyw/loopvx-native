@@ -15,7 +15,9 @@ import { cleanUserPresets, type UserDevicePreset } from './userPresets';
 export type View = 'arrange' | 'session';
 /** Size of the open panel: full, half (docked below, the arrangement stays usable) or only its title bar. */
 export type SheetSize = 'full' | 'half' | 'bar';
-export type Panel = 'none' | 'library' | 'mixer' | 'projects' | 'clip' | 'track' | 'export' | 'piano' | 'instrument' | 'devices' | 'notefx' | 'automation' | 'arranger' | 'markers' | 'shortcuts' | 'menu' | 'slice' | 'record' | 'midi';
+export type Panel = 'none' | 'library' | 'mixer' | 'projects' | 'clip' | 'track' | 'export' | 'piano' | 'instrument' | 'devices' | 'notefx' | 'automation' | 'arranger' | 'markers' | 'shortcuts' | 'menu' | 'slice' | 'record' | 'midi' | 'community';
+/** Tabs of the Community panel. */
+export type CommunityTab = 'chats' | 'samples' | 'people';
 
 export interface Toast {
   id: number;
@@ -50,6 +52,7 @@ export interface AppState {
   libraryJump: string | null;
   /** Wide screens: the Library as Live's browser column on the left (independent of the open panel). */
   browserOpen: boolean;
+  communityTab: CommunityTab;
   /** The browser's category or place (sidebar of the Library). */
   browserCat: BrowserCat;
   /** Wide screens: the browser column's width as the user dragged it (null = the default for the window), a per-device preference. */
@@ -115,6 +118,7 @@ let state: AppState = {
   exportProgress: null,
   libraryJump: null,
   browserOpen: false,
+  communityTab: 'chats',
   browserCat: 'samples',
   browserW: null,
   devicePresets: [],

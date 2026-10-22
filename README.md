@@ -8,6 +8,7 @@ codebase for web, iOS and Android. Live web build: https://loopvx-native.vercel.
 - AI vocals via the ElevenLabs Music API (server-side key, `api/vocals.ts`)
 - Google sign-in (Supabase) and sync of projects and samples through the user's Google Drive
 - `.loopvx` project files as an offline backup
+- Community: follow producers (mutual follow = friends), share samples, direct chats and collab rooms with video calls (web)
 
 Developer notes, architecture and verification steps: [CLAUDE.md](CLAUDE.md).
 

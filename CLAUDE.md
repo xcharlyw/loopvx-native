@@ -108,6 +108,17 @@ M/S hardware buttons, FX button, number) and the master strip at the right end (
 (docked at the bottom, 62 % high). **Device cards** use `PluginFrame`, accent titles and an LCD preset name; with more than 760 px they line up left to right after the
 source card (Live's device chain), otherwise they stack.
 
+## Phone layout (iPhone, 430 pt and below)
+
+Karl works on a wide iPhone (Pro Max, 430 pt). Checked with Playwright `devices['iPhone 14 Pro Max']`:
+- **BottomBar**: Mixer, Arrangement/Session and Undo/Redo stay fixed; the tools of the moment (multi-select/automation/draw, clip or track tools incl. delete, zoom) sit in a
+  horizontal `ScrollView` with an SVG fade on its right edge, so nothing is cut off at the screen edge (it used to overflow by ~60 pt).
+- **FABs** (`PromptBar` closed, `small`): a round ✦ button (Arrangement) and a compact "✦ Vocals" pill (44 pt high) instead of two wide pills; the session grid has 76 px bottom padding.
+- **AI Vocals sheet**: essentials always visible (prompt, text, length, Nur Vocals, preset); the rest is behind three tabs "Text-Ideen" / "Stil & Sprache" (count of active picks) /
+  the voice name, one open at a time (`section`); the body scrolls inside 66 % of the screen height.
+- **Library**: the sidebar starts at 460 px panel width (`SIDEBAR_FROM`), so phones get the tab row and the full list width.
+- **Track headers**: 132 px wide on a phone (`layout(small).headerW`), M/S/FX/A get `ROW_SLOP` (10 pt above and below, ~44 pt touch height).
+
 ## Panel sizes (Sheet)
 
 The panels are no longer in a `Modal` but in an overlay inside `Shell` (`App.tsx`), so they can dock. `state.sheetSize` (`full` | `half` | `bar`, kept while the app runs, shared by all panels):

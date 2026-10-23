@@ -17,7 +17,7 @@ import { AutomationCurve } from './AutomationCurve';
 import { Fader } from './Fader';
 import { usePlayhead, useSmall } from './hooks';
 import { Plus } from './icons';
-import { Mono, MsButton, Txt } from './kit';
+import { Mono, MsButton, ROW_SLOP, Txt } from './kit';
 import { tapX } from './events';
 import { useDrag, web, type DragPhase, type DragPoint } from './drag';
 import { cancelSampleDrag, endSampleDrag, overDropTarget, startSampleDrag, useDropTarget } from './dnd';
@@ -406,7 +406,7 @@ export function ArrangeView() {
                   onPress={() => setState({ selectedTrackId: track.id })}
                   onLongPress={() => setState({ selectedTrackId: track.id, selectedClipId: null, panel: 'track' })}
                 >
-                  <View style={s.trackTitle}>
+                  <View style={[s.trackTitle, small && { gap: 6 }]}>
                     <TrackGrip name={track.name} onDrag={(dy, phase) => dragTrack(track.id, dy, phase)} />
                     <View style={[s.dot, trackKind(track) === 'midi' && s.dotMidi, trackKind(track) === 'group' && s.dotGroup, { backgroundColor: track.color, opacity: anySolo && !track.solo ? 0.3 : 1 }]} />
                     <Txt numberOfLines={1} style={s.trackName}>
@@ -426,6 +426,7 @@ export function ArrangeView() {
                     />
                     <Pressable
                       accessibilityLabel={`Geräte von ${track.name}`}
+                      hitSlop={ROW_SLOP}
                       onPress={() => setState({ selectedTrackId: track.id, selectedClipId: null, devicesFor: 'track', panel: 'devices' })}
                       style={[s.fxBtn, !!track.devices?.length && s.fxBtnOn]}
                     >
@@ -434,6 +435,7 @@ export function ArrangeView() {
                     <Pressable
                       accessibilityLabel={`Automation von ${track.name}`}
                       accessibilityState={{ selected: !!laneParam }}
+                      hitSlop={ROW_SLOP}
                       onPress={() => (autoMode ? cycleLane(track) : toggleLane(track))}
                       style={[s.fxBtn, (!!laneParam || !!track.automation?.length) && s.fxBtnOn]}
                     >

@@ -27,6 +27,13 @@ import { Knob, KnobRow } from './synth/Knob';
 const LENGTHS = [4, 8, 16, 32];
 
 /** Suno-style floating prompt box for AI vocals, same layout as the original web app. */
+type Section = 'text' | 'style' | 'voice';
+const SECTIONS: { id: Section; label: string }[] = [
+  { id: 'text', label: 'Text-Ideen' },
+  { id: 'style', label: 'Stil & Sprache' },
+  { id: 'voice', label: 'AI-Stimme' },
+];
+
 export function PromptBar() {
   const project = useStore((st) => st.project);
   const cursor = useStore((st) => st.cursor);
@@ -34,9 +41,11 @@ export function PromptBar() {
   const selectedTrack = project.tracks.find((t) => t.id === selectedTrackId);
   // where the vocal lands: the selected audio track, else a vocal track
   const targetName = selectedTrack && selectedTrack.kind !== 'midi' && !selectedTrack.synth ? selectedTrack.name : 'neue Vocal-Spur';
-  const { width } = useAppDims();
+  const { width, height } = useAppDims();
   const small = useSmall();
   const [open, setOpen] = useState(false);
+  // One extra section at a time below the essentials (prompt, text, length, preset): a phone sees no chip wall.
+  const [section, setSection] = useState<Section | null>(null);
   const [prompt, setPrompt] = useState('');
   const [lyrics, setLyrics] = useState('');
   const [bars, setBars] = useState(8);
@@ -275,7 +284,18 @@ export function PromptBar() {
   };
 
   if (!open) {
-    return (
+    // On a phone the buttons stay round and small: wide pills covered the tracks and the session rows.
+    return small ? (
+      <View style={[s.fab, s.fabSm]}>
+        <Pressable accessibilityLabel="Arrangement-Generator" onPress={() => setState({ panel: 'arranger' })} style={s.fabRound}>
+          <Sparkle size={18} />
+        </Pressable>
+        <Pressable accessibilityLabel="AI Vocals" onPress={() => setOpen(true)} style={[s.fabRound, s.fabMain]}>
+          <Sparkle size={16} color={C.accentInk} />
+          <Txt style={[font(700), { color: C.accentInk, fontSize: 13 }]}>Vocals</Txt>
+        </Pressable>
+      </View>
+    ) : (
       <View style={[s.fab, { flexDirection: 'row', gap: 8 }]}>
         <Btn accessibilityLabel="Arrangement-Generator" onPress={() => setState({ panel: 'arranger' })}>
           <Sparkle size={16} />
@@ -366,6 +386,7 @@ export function PromptBar() {
     }
   };
 
+  const styleCount = [genre, voiceId === null ? gender : null, style, language].filter(Boolean).length;
   const boxW = Math.min(600, width - 24);
 
   return (
@@ -385,6 +406,7 @@ export function PromptBar() {
             <Close size={16} />
           </IconBtn>
         </View>
+        <ScrollView style={{ maxHeight: Math.round(height * 0.66) }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
         <View style={s.promptRow}>
           <TextInput
             style={[s.input, s.textarea]}
@@ -425,115 +447,6 @@ export function PromptBar() {
             Nur Vocals
           </Chip>
         </View>
-        <View style={s.row}>
-          <TextInput style={[s.input, s.textInput]} placeholder="Thema für Text-Ideen (optional), z. B. Hitze, Nacht, Kontrolle" placeholderTextColor={C.dim} value={theme} onChangeText={setTheme} />
-          <Btn onPress={() => void moreIdeas(true)} disabled={ideasBusy}>
-            {ideasBusy ? 'denkt …' : 'Text-Ideen'}
-          </Btn>
-          {ideas.length > 0 && (
-            <Btn onPress={() => void moreIdeas(false)} disabled={ideasBusy}>
-              Mehr Ideen
-            </Btn>
-          )}
-        </View>
-        <View style={s.row}>
-          <Txt style={s.small}>Textlänge:</Txt>
-          {([4, 8, 16] as const).map((n) => (
-            <Chip key={n} variant={lineCount === n ? 'on' : 'ghost'} onPress={() => setLineCount(n)}>
-              {`${n} Zeilen`}
-            </Chip>
-          ))}
-        </View>
-        <View style={s.row}>
-          <Txt style={s.small}>Songtexte:</Txt>
-          <Chip variant={tOpen && tMode === 'vocals' ? 'on' : 'ghost'} onPress={() => openTexts('vocals')}>
-            Text aus Vocals
-          </Chip>
-          <Chip variant={tOpen && tMode === 'load' ? 'on' : 'ghost'} onPress={() => openTexts('load')}>
-            Lyrics laden
-          </Chip>
-          {songTexts.length > 0 && <Txt style={s.small}>{`${songTexts.length} gespeichert, ${inspo.length} als Inspiration an`}</Txt>}
-        </View>
-        {tOpen && (
-          <View style={s.lyrics}>
-            {tMode === 'vocals' ? (
-                <View>
-                <Txt style={s.small}>Wandelt Gesang oder Rap in Text um. Wähle ein Sample oder nimm direkt auf. Den Text kannst du prüfen, als Songtext speichern und als Inspiration für die Text-Ideen verwenden (die KI übernimmt nur den Stil, keine Zeilen).</Txt>
-                <View style={s.row}>
-                  <RecordButton hidePlace onSaved={(x) => setTSource(x.id)} />
-                </View>
-                <SamplePicker samples={samples} value={tSource} onChange={setTSource} />
-                <View style={s.row}>
-                  <Btn kind="primary" onPress={() => void toText()} disabled={!tSource || tBusy}>
-                    {tBusy ? 'hört zu …' : 'In Text umwandeln'}
-                  </Btn>
-              </View>
-              </View>
-            ) : (
-              <View>
-                <Txt style={s.small}>Lade einen Songtext als Datei (.txt, .lrc mit Zeitstempeln geht auch) oder füg ihn unten ein. Dann kannst du ihn als Songtext speichern, als Inspiration für die Text-Ideen nutzen oder direkt ins Textfeld übernehmen.</Txt>
-                <View style={s.row}>
-                  <Btn kind="primary" onPress={() => void loadLyrics()}>
-                    Textdatei wählen
-                  </Btn>
-                  <Btn onPress={() => void showDriveTexts()} disabled={driveBusy}>
-                    Aus Google Drive
-                  </Btn>
-                </View>
-                {driveTexts && (
-                  <View>
-                    <Txt style={s.small}>{driveTexts.length ? 'Google Drive › LOOPVX › Songtexte:' : 'In LOOPVX / Songtexte liegt noch keine Datei. Wandle Vocals in Text um und speichere sie in Drive.'}</Txt>
-                    {driveTexts.map((f) => (
-                      <Chip key={f.id} onPress={() => void loadDriveText(f)}>
-                        {f.name}
-                      </Chip>
-                    ))}
-                  </View>
-                )}
-              </View>
-            )}
-            {(tText !== '' || tMode === 'load') && (
-              <View>
-                <TextInput style={[s.input, s.textInput, { minHeight: Math.max(90, textHeight(tText)), maxHeight: 320, textAlignVertical: 'top' }]} multiline placeholder={tMode === 'load' ? 'Songtext hier einfügen' : 'Erkannter Text'} placeholderTextColor={C.dim} value={tText} onChangeText={setTText} />
-                <TextInput style={[s.input, s.textInput, { marginTop: 6 }]} placeholder="Titel" placeholderTextColor={C.dim} value={tTitle} onChangeText={setTTitle} />
-                <View style={s.row}>
-                  <Chip variant="solid" onPress={saveText}>
-                    Als Songtext speichern
-                  </Chip>
-                  <Chip onPress={() => setLyrics(tText)}>Ins Textfeld</Chip>
-                  <Chip onPress={() => void saveToDrive()}>{driveBusy ? 'speichert …' : 'Als Textdatei in Drive speichern'}</Chip>
-                </View>
-              </View>
-            )}
-            {songTexts.map((t) => (
-              <View key={t.id} style={s.idea}>
-                <Txt style={s.ideaTitle}>{t.title}</Txt>
-                <Txt style={s.ideaLines} numberOfLines={3}>
-                  {t.text}
-                </Txt>
-                <View style={s.row}>
-                  <Chip variant={inspo.includes(t.id) ? 'on' : 'ghost'} onPress={() => toggleInspo(t.id)}>
-                    {inspo.includes(t.id) ? '✓ Inspiration' : 'Als Inspiration'}
-                  </Chip>
-                  <Chip onPress={() => setLyrics(t.text)}>Ins Textfeld</Chip>
-                  <Chip onPress={() => storeTexts(removeSongText(songTexts, t.id), inspo.filter((x) => x !== t.id))}>Löschen</Chip>
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
-        {ideas.map((i) => (
-          <View key={i.title + i.lines[0]} style={s.idea}>
-            <Txt style={s.ideaTitle}>{`${i.title}${i.genre ? ` · ${i.genre}` : ''}`}</Txt>
-            <Txt style={s.ideaLines}>{i.lines.join('\n')}</Txt>
-            <View style={s.row}>
-              <Chip variant="solid" onPress={() => useIdea(i)}>
-                Übernehmen
-              </Chip>
-              <Chip onPress={() => setIdeas((old) => old.filter((x) => x !== i))}>Weg</Chip>
-            </View>
-          </View>
-        ))}
         <View style={s.row}>
           <Txt style={s.small}>Preset:</Txt>
           <Pressable style={s.drop} onPress={() => setMenu(!menu)} accessibilityLabel="Preset wählen">
@@ -597,132 +510,271 @@ export function PromptBar() {
             </Btn>
           </View>
         )}
-        <View style={s.row}>
-          <Txt style={s.small}>Genre:</Txt>
-          {GENRES.map((g) => (
-            <Chip key={g.id} variant={genre === g.id ? 'on' : 'ghost'} onPress={() => setGenre(genre === g.id ? null : g.id)}>
-              {g.label}
-            </Chip>
+        <View style={s.tabs}>
+          {SECTIONS.map((x) => (
+            <Pressable
+              key={x.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: section === x.id }}
+              onPress={() => setSection(section === x.id ? null : x.id)}
+              style={[s.tab, section === x.id && s.tabOn]}
+            >
+              <Txt numberOfLines={1} style={[s.tabText, section === x.id && { color: C.accentInk }]}>
+                {x.id === 'voice' ? (voiceId ? voices.find((v) => v.id === voiceId)?.name ?? x.label : x.label) : x.label}
+              </Txt>
+              {x.id === 'style' && styleCount > 0 && <Txt style={[s.tabCount, section === x.id && { color: C.accentInk }]}>{styleCount}</Txt>}
+              <Txt style={[s.tabText, section === x.id && { color: C.accentInk }]}>{section === x.id ? '▴' : '▾'}</Txt>
+            </Pressable>
           ))}
         </View>
-        <View style={s.row}>
-          <Txt style={s.small}>Schnellwahl:</Txt>
-          {voiceId === null && (
-            <>
-              <Chip variant={gender === 'male' ? 'on' : 'ghost'} onPress={() => setGender(gender === 'male' ? null : 'male')}>
-                Männlich
-              </Chip>
-              <Chip variant={gender === 'female' ? 'on' : 'ghost'} onPress={() => setGender(gender === 'female' ? null : 'female')}>
-                Weiblich
-              </Chip>
-            </>
-          )}
-          <Chip variant={style === 'rap' ? 'on' : 'ghost'} onPress={() => pickStyle('rap')}>
-            Rap
-          </Chip>
-          <Chip variant={style === 'spoken' ? 'on' : 'ghost'} onPress={() => pickStyle('spoken')}>
-            Sprechen
-          </Chip>
-          {voiceId === null && (
-            <Chip variant={style === 'sing' ? 'on' : 'ghost'} onPress={() => setStyle(style === 'sing' ? null : 'sing')}>
-              Gesang
-            </Chip>
-          )}
-          <Chip variant={language === 'de' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'de' ? null : 'de')}>
-            Deutsch
-          </Chip>
-          <Chip variant={language === 'es' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'es' ? null : 'es')}>
-            Spanisch
-          </Chip>
-          <Chip variant={language === 'en' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'en' ? null : 'en')}>
-            Englisch
-          </Chip>
-          <Chip variant={language === 'pt' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'pt' ? null : 'pt')}>
-            Portugiesisch
-          </Chip>
-        </View>
-        <View style={s.row}>
-          <Txt style={s.small}>Stimme:</Txt>
-          <Chip variant={voiceId === null ? 'on' : 'ghost'} onPress={() => pickVoice(null)}>
-            AI-Stimme
-          </Chip>
-          {voices.map((v) => (
-            <Chip key={v.id} variant={voiceId === v.id ? 'on' : 'ghost'} onPress={() => pickVoice(v.id)}>
-              {v.name}
-            </Chip>
-          ))}
-          <Chip variant={cloning ? 'on' : 'ghost'} onPress={() => setCloning(!cloning)}>
-            ＋ Stimme klonen
-          </Chip>
-          <Chip variant={stock ? 'on' : 'ghost'} onPress={() => (stock ? setStock(null) : void loadStock())}>
-            {stockBusy ? 'lädt …' : 'ElevenLabs-Stimmen'}
-          </Chip>
-        </View>
-        {stock && (
-          <View style={s.row}>
-            {stockChoices(stock, voices).length === 0 && <Txt style={s.small}>Keine weiteren ElevenLabs-Stimmen gefunden.</Txt>}
-            {stockChoices(stock, voices).map((v) => (
-              <Chip key={v.id} onPress={() => void useStock(v)}>
-                {v.info ? `${v.name} · ${v.info}` : v.name}
-              </Chip>
-            ))}
-          </View>
-        )}
-        {voiceId !== null && (
-          <View style={s.row}>
-            <Txt style={s.small}>Die Stimme spricht den Text (sie singt nicht): schreib ihn unten in der gewünschten Sprache. Die Regler stellen Tempo, Ausdruck und Ruhe der Stimme ein. Ruhe über 100 % macht die Stimme noch ruhiger: sie spricht langsamer (200 % = 0,88x, 300 % = 0,76x, kein gedehnter Take) und macht nach jeder Zeile (ohne Zeilenumbrüche nach jedem Satz) eine Pause: 200 % = 2 Schläge, 300 % = 4 Schläge; nach einer Leerzeile doppelt so lang.</Txt>
-            <Chip onPress={() => void dropVoice(voices.find((v) => v.id === voiceId)!)}>{voices.find((v) => v.id === voiceId)?.kind === 'stock' ? 'Stimme entfernen' : 'Stimme löschen'}</Chip>
-          </View>
-        )}
-        {voiceId !== null && (
-          <KnobRow>
-            <Knob label="Tempo" value={speed} min={0.7} max={1.2} step={0.05} reset={1} format={(v) => `${v.toFixed(2)}x`} onChange={setSpeed} />
-            <Knob label="Ausdruck" value={expression} min={0} max={1} step={0.05} reset={0} format={(v) => `${Math.round(v * 100)} %`} onChange={setExpression} />
-            <Knob label="Ähnlichkeit" value={similarity} min={0} max={1} step={0.05} reset={0.9} format={(v) => `${Math.round(v * 100)} %`} onChange={setSimilarity} />
-            <Knob label="Ruhe" value={stability} min={0} max={MAX_CALM} step={0.05} reset={0.5} format={(v) => `${Math.round(v * 100)} %`} onChange={setStability} />
-          </KnobRow>
-        )}
-        {voiceId !== null && (
-          <View style={s.row}>
-            <Chip variant={seed !== null ? 'on' : 'ghost'} onPress={() => setSeed(seed === null ? Math.floor(Math.random() * 1_000_000) : null)}>
-              {seed !== null ? `Take fixiert (#${seed})` : 'Take fixieren'}
-            </Chip>
-            {seed !== null && <Chip onPress={() => setSeed(Math.floor(Math.random() * 1_000_000))}>Neuer Take</Chip>}
-            <Txt style={s.small}>Gleicher Text und gleiche Regler ergeben mit fixiertem Take dieselbe Sprechweise.</Txt>
-          </View>
-        )}
-        {cloning && (
-          <View style={s.lyrics}>
-            <Txt style={s.small}>Wähle eine Aufnahme aus der Library: eine eigene Aufnahme, ein hochgeladenes iPhone-Sprachmemo oder eine mp3 (egal in welcher Kategorie, die neuesten stehen oben, mit dem Suchfeld findest du den Rest). Je mehr saubere Stimme, desto besser: am besten eine bis zwei Minuten, es werden höchstens die ersten 80 Sekunden verwendet.</Txt>
-            <Txt style={[s.small, { marginTop: 8 }]}>Oder jetzt direkt aufnehmen: sprich oder sing etwa eine Minute klar ins Mikrofon (ruhiger Raum, nicht zu nah, ohne Musik im Hintergrund). Die Aufnahme wird gleich als Quelle ausgewählt.</Txt>
+        {section === 'text' && (
+          <>
             <View style={s.row}>
-              <RecordButton
-                hidePlace
-                onSaved={(x) => {
-                  setCloneFrom(x.id);
-                  if (!cloneName.trim()) setCloneName('Meine Stimme');
-                }}
-              />
-            </View>
-            <SamplePicker samples={samples} value={cloneFrom} onChange={setCloneFrom} />
-            <TextInput style={[s.input, s.textInput, { marginTop: 8 }]} placeholder="Name der Stimme" placeholderTextColor={C.dim} value={cloneName} onChangeText={setCloneName} />
-            <View style={s.row}>
-              <Chip variant={consent ? 'on' : 'ghost'} onPress={() => setConsent(!consent)}>
-                {consent ? '✓ ' : ''}Ich darf diese Stimme verwenden (meine eigene oder mit Erlaubnis)
-              </Chip>
-            </View>
-            <View style={s.row}>
-              <Chip variant={denoise ? 'on' : 'ghost'} onPress={() => setDenoise(!denoise)}>
-                {denoise ? '✓ ' : ''}Hintergrundrauschen entfernen (nur bei verrauschter Aufnahme)
-              </Chip>
-            </View>
-            <View style={s.row}>
-              <Btn kind="primary" onPress={() => void clone()} disabled={!cloneFrom || !cloneName.trim() || !consent || cloneBusy}>
-                {cloneBusy ? 'klont …' : 'Stimme klonen'}
+              <TextInput style={[s.input, s.textInput]} placeholder="Thema für Text-Ideen (optional), z. B. Hitze, Nacht, Kontrolle" placeholderTextColor={C.dim} value={theme} onChangeText={setTheme} />
+              <Btn onPress={() => void moreIdeas(true)} disabled={ideasBusy}>
+                {ideasBusy ? 'denkt …' : 'Text-Ideen'}
               </Btn>
+              {ideas.length > 0 && (
+                <Btn onPress={() => void moreIdeas(false)} disabled={ideasBusy}>
+                  Mehr Ideen
+                </Btn>
+              )}
             </View>
-          </View>
+            <View style={s.row}>
+              <Txt style={s.small}>Textlänge:</Txt>
+              {([4, 8, 16] as const).map((n) => (
+                <Chip key={n} variant={lineCount === n ? 'on' : 'ghost'} onPress={() => setLineCount(n)}>
+                  {`${n} Zeilen`}
+                </Chip>
+              ))}
+            </View>
+            <View style={s.row}>
+              <Txt style={s.small}>Songtexte:</Txt>
+              <Chip variant={tOpen && tMode === 'vocals' ? 'on' : 'ghost'} onPress={() => openTexts('vocals')}>
+                Text aus Vocals
+              </Chip>
+              <Chip variant={tOpen && tMode === 'load' ? 'on' : 'ghost'} onPress={() => openTexts('load')}>
+                Lyrics laden
+              </Chip>
+              {songTexts.length > 0 && <Txt style={s.small}>{`${songTexts.length} gespeichert, ${inspo.length} als Inspiration an`}</Txt>}
+            </View>
+            {tOpen && (
+              <View style={s.lyrics}>
+                {tMode === 'vocals' ? (
+                    <View>
+                    <Txt style={s.small}>Wandelt Gesang oder Rap in Text um. Wähle ein Sample oder nimm direkt auf. Den Text kannst du prüfen, als Songtext speichern und als Inspiration für die Text-Ideen verwenden (die KI übernimmt nur den Stil, keine Zeilen).</Txt>
+                    <View style={s.row}>
+                      <RecordButton hidePlace onSaved={(x) => setTSource(x.id)} />
+                    </View>
+                    <SamplePicker samples={samples} value={tSource} onChange={setTSource} />
+                    <View style={s.row}>
+                      <Btn kind="primary" onPress={() => void toText()} disabled={!tSource || tBusy}>
+                        {tBusy ? 'hört zu …' : 'In Text umwandeln'}
+                      </Btn>
+                  </View>
+                  </View>
+                ) : (
+                  <View>
+                    <Txt style={s.small}>Lade einen Songtext als Datei (.txt, .lrc mit Zeitstempeln geht auch) oder füg ihn unten ein. Dann kannst du ihn als Songtext speichern, als Inspiration für die Text-Ideen nutzen oder direkt ins Textfeld übernehmen.</Txt>
+                    <View style={s.row}>
+                      <Btn kind="primary" onPress={() => void loadLyrics()}>
+                        Textdatei wählen
+                      </Btn>
+                      <Btn onPress={() => void showDriveTexts()} disabled={driveBusy}>
+                        Aus Google Drive
+                      </Btn>
+                    </View>
+                    {driveTexts && (
+                      <View>
+                        <Txt style={s.small}>{driveTexts.length ? 'Google Drive › LOOPVX › Songtexte:' : 'In LOOPVX / Songtexte liegt noch keine Datei. Wandle Vocals in Text um und speichere sie in Drive.'}</Txt>
+                        {driveTexts.map((f) => (
+                          <Chip key={f.id} onPress={() => void loadDriveText(f)}>
+                            {f.name}
+                          </Chip>
+                        ))}
+                      </View>
+                    )}
+                  </View>
+                )}
+                {(tText !== '' || tMode === 'load') && (
+                  <View>
+                    <TextInput style={[s.input, s.textInput, { minHeight: Math.max(90, textHeight(tText)), maxHeight: 320, textAlignVertical: 'top' }]} multiline placeholder={tMode === 'load' ? 'Songtext hier einfügen' : 'Erkannter Text'} placeholderTextColor={C.dim} value={tText} onChangeText={setTText} />
+                    <TextInput style={[s.input, s.textInput, { marginTop: 6 }]} placeholder="Titel" placeholderTextColor={C.dim} value={tTitle} onChangeText={setTTitle} />
+                    <View style={s.row}>
+                      <Chip variant="solid" onPress={saveText}>
+                        Als Songtext speichern
+                      </Chip>
+                      <Chip onPress={() => setLyrics(tText)}>Ins Textfeld</Chip>
+                      <Chip onPress={() => void saveToDrive()}>{driveBusy ? 'speichert …' : 'Als Textdatei in Drive speichern'}</Chip>
+                    </View>
+                  </View>
+                )}
+                {songTexts.map((t) => (
+                  <View key={t.id} style={s.idea}>
+                    <Txt style={s.ideaTitle}>{t.title}</Txt>
+                    <Txt style={s.ideaLines} numberOfLines={3}>
+                      {t.text}
+                    </Txt>
+                    <View style={s.row}>
+                      <Chip variant={inspo.includes(t.id) ? 'on' : 'ghost'} onPress={() => toggleInspo(t.id)}>
+                        {inspo.includes(t.id) ? '✓ Inspiration' : 'Als Inspiration'}
+                      </Chip>
+                      <Chip onPress={() => setLyrics(t.text)}>Ins Textfeld</Chip>
+                      <Chip onPress={() => storeTexts(removeSongText(songTexts, t.id), inspo.filter((x) => x !== t.id))}>Löschen</Chip>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+            {ideas.map((i) => (
+              <View key={i.title + i.lines[0]} style={s.idea}>
+                <Txt style={s.ideaTitle}>{`${i.title}${i.genre ? ` · ${i.genre}` : ''}`}</Txt>
+                <Txt style={s.ideaLines}>{i.lines.join('\n')}</Txt>
+                <View style={s.row}>
+                  <Chip variant="solid" onPress={() => useIdea(i)}>
+                    Übernehmen
+                  </Chip>
+                  <Chip onPress={() => setIdeas((old) => old.filter((x) => x !== i))}>Weg</Chip>
+                </View>
+              </View>
+            ))}
+          </>
         )}
+        {section === 'style' && (
+          <>
+            <View style={s.row}>
+              <Txt style={s.small}>Genre:</Txt>
+              {GENRES.map((g) => (
+                <Chip key={g.id} variant={genre === g.id ? 'on' : 'ghost'} onPress={() => setGenre(genre === g.id ? null : g.id)}>
+                  {g.label}
+                </Chip>
+              ))}
+            </View>
+            <View style={s.row}>
+              <Txt style={s.small}>Schnellwahl:</Txt>
+              {voiceId === null && (
+                <>
+                  <Chip variant={gender === 'male' ? 'on' : 'ghost'} onPress={() => setGender(gender === 'male' ? null : 'male')}>
+                    Männlich
+                  </Chip>
+                  <Chip variant={gender === 'female' ? 'on' : 'ghost'} onPress={() => setGender(gender === 'female' ? null : 'female')}>
+                    Weiblich
+                  </Chip>
+                </>
+              )}
+              <Chip variant={style === 'rap' ? 'on' : 'ghost'} onPress={() => pickStyle('rap')}>
+                Rap
+              </Chip>
+              <Chip variant={style === 'spoken' ? 'on' : 'ghost'} onPress={() => pickStyle('spoken')}>
+                Sprechen
+              </Chip>
+              {voiceId === null && (
+                <Chip variant={style === 'sing' ? 'on' : 'ghost'} onPress={() => setStyle(style === 'sing' ? null : 'sing')}>
+                  Gesang
+                </Chip>
+              )}
+              <Chip variant={language === 'de' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'de' ? null : 'de')}>
+                Deutsch
+              </Chip>
+              <Chip variant={language === 'es' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'es' ? null : 'es')}>
+                Spanisch
+              </Chip>
+              <Chip variant={language === 'en' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'en' ? null : 'en')}>
+                Englisch
+              </Chip>
+              <Chip variant={language === 'pt' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'pt' ? null : 'pt')}>
+                Portugiesisch
+              </Chip>
+            </View>
+          </>
+        )}
+        {section === 'voice' && (
+          <>
+            <View style={s.row}>
+              <Txt style={s.small}>Stimme:</Txt>
+              <Chip variant={voiceId === null ? 'on' : 'ghost'} onPress={() => pickVoice(null)}>
+                AI-Stimme
+              </Chip>
+              {voices.map((v) => (
+                <Chip key={v.id} variant={voiceId === v.id ? 'on' : 'ghost'} onPress={() => pickVoice(v.id)}>
+                  {v.name}
+                </Chip>
+              ))}
+              <Chip variant={cloning ? 'on' : 'ghost'} onPress={() => setCloning(!cloning)}>
+                ＋ Stimme klonen
+              </Chip>
+              <Chip variant={stock ? 'on' : 'ghost'} onPress={() => (stock ? setStock(null) : void loadStock())}>
+                {stockBusy ? 'lädt …' : 'ElevenLabs-Stimmen'}
+              </Chip>
+            </View>
+            {stock && (
+              <View style={s.row}>
+                {stockChoices(stock, voices).length === 0 && <Txt style={s.small}>Keine weiteren ElevenLabs-Stimmen gefunden.</Txt>}
+                {stockChoices(stock, voices).map((v) => (
+                  <Chip key={v.id} onPress={() => void useStock(v)}>
+                    {v.info ? `${v.name} · ${v.info}` : v.name}
+                  </Chip>
+                ))}
+              </View>
+            )}
+            {voiceId !== null && (
+              <View style={s.row}>
+                <Txt style={s.small}>Die Stimme spricht den Text (sie singt nicht): schreib ihn unten in der gewünschten Sprache. Die Regler stellen Tempo, Ausdruck und Ruhe der Stimme ein. Ruhe über 100 % macht die Stimme noch ruhiger: sie spricht langsamer (200 % = 0,88x, 300 % = 0,76x, kein gedehnter Take) und macht nach jeder Zeile (ohne Zeilenumbrüche nach jedem Satz) eine Pause: 200 % = 2 Schläge, 300 % = 4 Schläge; nach einer Leerzeile doppelt so lang.</Txt>
+                <Chip onPress={() => void dropVoice(voices.find((v) => v.id === voiceId)!)}>{voices.find((v) => v.id === voiceId)?.kind === 'stock' ? 'Stimme entfernen' : 'Stimme löschen'}</Chip>
+              </View>
+            )}
+            {voiceId !== null && (
+              <KnobRow>
+                <Knob label="Tempo" value={speed} min={0.7} max={1.2} step={0.05} reset={1} format={(v) => `${v.toFixed(2)}x`} onChange={setSpeed} />
+                <Knob label="Ausdruck" value={expression} min={0} max={1} step={0.05} reset={0} format={(v) => `${Math.round(v * 100)} %`} onChange={setExpression} />
+                <Knob label="Ähnlichkeit" value={similarity} min={0} max={1} step={0.05} reset={0.9} format={(v) => `${Math.round(v * 100)} %`} onChange={setSimilarity} />
+                <Knob label="Ruhe" value={stability} min={0} max={MAX_CALM} step={0.05} reset={0.5} format={(v) => `${Math.round(v * 100)} %`} onChange={setStability} />
+              </KnobRow>
+            )}
+            {voiceId !== null && (
+              <View style={s.row}>
+                <Chip variant={seed !== null ? 'on' : 'ghost'} onPress={() => setSeed(seed === null ? Math.floor(Math.random() * 1_000_000) : null)}>
+                  {seed !== null ? `Take fixiert (#${seed})` : 'Take fixieren'}
+                </Chip>
+                {seed !== null && <Chip onPress={() => setSeed(Math.floor(Math.random() * 1_000_000))}>Neuer Take</Chip>}
+                <Txt style={s.small}>Gleicher Text und gleiche Regler ergeben mit fixiertem Take dieselbe Sprechweise.</Txt>
+              </View>
+            )}
+            {cloning && (
+              <View style={s.lyrics}>
+                <Txt style={s.small}>Wähle eine Aufnahme aus der Library: eine eigene Aufnahme, ein hochgeladenes iPhone-Sprachmemo oder eine mp3 (egal in welcher Kategorie, die neuesten stehen oben, mit dem Suchfeld findest du den Rest). Je mehr saubere Stimme, desto besser: am besten eine bis zwei Minuten, es werden höchstens die ersten 80 Sekunden verwendet.</Txt>
+                <Txt style={[s.small, { marginTop: 8 }]}>Oder jetzt direkt aufnehmen: sprich oder sing etwa eine Minute klar ins Mikrofon (ruhiger Raum, nicht zu nah, ohne Musik im Hintergrund). Die Aufnahme wird gleich als Quelle ausgewählt.</Txt>
+                <View style={s.row}>
+                  <RecordButton
+                    hidePlace
+                    onSaved={(x) => {
+                      setCloneFrom(x.id);
+                      if (!cloneName.trim()) setCloneName('Meine Stimme');
+                    }}
+                  />
+                </View>
+                <SamplePicker samples={samples} value={cloneFrom} onChange={setCloneFrom} />
+                <TextInput style={[s.input, s.textInput, { marginTop: 8 }]} placeholder="Name der Stimme" placeholderTextColor={C.dim} value={cloneName} onChangeText={setCloneName} />
+                <View style={s.row}>
+                  <Chip variant={consent ? 'on' : 'ghost'} onPress={() => setConsent(!consent)}>
+                    {consent ? '✓ ' : ''}Ich darf diese Stimme verwenden (meine eigene oder mit Erlaubnis)
+                  </Chip>
+                </View>
+                <View style={s.row}>
+                  <Chip variant={denoise ? 'on' : 'ghost'} onPress={() => setDenoise(!denoise)}>
+                    {denoise ? '✓ ' : ''}Hintergrundrauschen entfernen (nur bei verrauschter Aufnahme)
+                  </Chip>
+                </View>
+                <View style={s.row}>
+                  <Btn kind="primary" onPress={() => void clone()} disabled={!cloneFrom || !cloneName.trim() || !consent || cloneBusy}>
+                    {cloneBusy ? 'klont …' : 'Stimme klonen'}
+                  </Btn>
+                </View>
+              </View>
+            )}
+          </>
+        )}
+        </ScrollView>
       </View>
     </View>
   );
@@ -733,6 +785,24 @@ const textHeight = (text: string) => Math.max(3, text.split('\n').length) * 20 +
 
 const s = StyleSheet.create({
   fab: { position: 'absolute', right: 14, bottom: 14, zIndex: 6 },
+  fabSm: { right: 10, bottom: 10, flexDirection: 'row', gap: 8, alignItems: 'center' },
+  fabRound: {
+    height: 44,
+    minWidth: 44,
+    borderRadius: 22,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(31,31,35,0.94)',
+    borderWidth: 1,
+    borderColor: '#34343a',
+    shadowColor: '#000',
+    shadowOpacity: 0.45,
+    shadowRadius: 12,
+  },
+  fabMain: { backgroundColor: C.accent, borderColor: C.accent },
   wrap: { position: 'absolute', zIndex: 6 },
   prompt: {
     backgroundColor: 'rgba(24,24,27,0.96)',
@@ -769,6 +839,11 @@ const s = StyleSheet.create({
   menuItem: { paddingHorizontal: 12, paddingVertical: 9 },
   menuItemOn: { backgroundColor: C.accent },
   menuText: { color: C.text, fontSize: 13 },
+  tabs: { flexDirection: 'row', gap: 6, marginTop: 10 },
+  tab: { flex: 1, minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 8, borderRadius: 10, backgroundColor: '#1d1d22', borderWidth: 1, borderColor: '#34343a' },
+  tabOn: { backgroundColor: C.accent, borderColor: C.accent },
+  tabText: { color: C.text, fontSize: 12, ...font(600), flexShrink: 1 },
+  tabCount: { color: C.accent, fontSize: 11, ...font(700) },
   small: { color: C.muted, fontSize: 11, lineHeight: 15 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 10 },
 });

@@ -22,7 +22,7 @@ export const RULER_H = 28;
 
 /** Breakpoint-dependent sizes (the original's `@media (max-width: 720px)`). */
 export const layout = (small: boolean) => ({
-  headerW: small ? 112 : 176,
+  headerW: small ? 132 : 176,
   rowH: small ? 60 : 68,
   slotW: small ? 118 : 150,
 });

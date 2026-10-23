@@ -141,10 +141,19 @@ export function Section({ title, children, style }: { title: string; children: R
 }
 
 /** `.ms.mute` / `.ms.solo`. */
+/** Extra touch area for the small buttons in a track header: a finger needs ~44 pt, the buttons are 24 high. */
+export const ROW_SLOP = { top: 10, bottom: 10, left: 1, right: 1 };
+
 export function MsButton({ label, on, onPress }: { label: 'M' | 'S'; on: boolean; onPress: () => void }) {
   const onColor = label === 'M' ? C.mute : C.accent;
   return (
-    <Pressable style={[s.ms, on && { backgroundColor: onColor, borderColor: onColor }]} onPress={onPress}>
+    <Pressable
+      accessibilityLabel={label === 'M' ? 'Stumm' : 'Solo'}
+      accessibilityState={{ selected: on }}
+      hitSlop={ROW_SLOP}
+      style={[s.ms, on && { backgroundColor: onColor, borderColor: onColor }]}
+      onPress={onPress}
+    >
       <Txt style={[s.msText, on && { color: '#111' }]}>{label}</Txt>
     </Pressable>
   );

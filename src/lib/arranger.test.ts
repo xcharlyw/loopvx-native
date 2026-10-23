@@ -1,6 +1,6 @@
 import type { Project, Sample, Track } from '../types';
 import { laneOf, laneValue } from './automation';
-import { arrange, candidates, findFxSample, roleOf, sectionsFor } from './arranger';
+import { arrange, candidates, findFxSample, materialKey, roleOf, sectionsFor } from './arranger';
 import { planSections, withUserWords } from './arrangePlan';
 import { createProject, createTrack, trackSynth } from './project';
 
@@ -327,5 +327,53 @@ describe('arranging the user\'s own material', () => {
     const drop = r.sections.find((x) => x.id === 'drop')!;
     expect(r.project.tracks[0].clips.some((c) => c.start >= brk.start && c.start < brk.start + brk.bars)).toBe(false);
     expect(r.project.tracks[3].clips.some((c) => c.start >= drop.start && c.start < drop.start + drop.bars)).toBe(true);
+  });
+});
+
+describe('one-shots and the key of the user\'s loops (Karl: "the kick does not hit on the one, it runs like 16ths, a clap instead of a hat, the MIDI is not in key")', () => {
+  const project = (): Project => {
+    const p = base();
+    const [kick, top, synth, vocal] = p.tracks;
+    return {
+      ...p,
+      key: 'E minor',
+      tracks: [
+        { ...kick, clips: [{ id: 'k', sampleId: 'punch', start: 0, length: 32, offset: 0 }] },
+        { ...top, clips: [] },
+        { ...synth, clips: [{ id: 's', sampleId: 'melodic', start: 0, length: 8, offset: 0 }] },
+        { ...vocal, clips: [] },
+      ],
+    };
+  };
+  const library = [
+    sample('punch', 'kick', { name: '003_PSP_PYREZ_HARD_TECHNO_PUNCH_KICK.wav', duration: 0.42 }),
+    sample('clap', 'top', { name: '001_PSP_PYREZ_CLAP_SHOT_155_BPM.wav', bpm: 150 }),
+    sample('melodic', 'synth', { name: '002_PSP_PYREZ_MELODIC_SYNTH_LOOP_150_F#min.wav', bpm: 150, key: 'F# minor' }),
+  ];
+
+  it('plays a one-shot kick on every beat from the one, each hit as long as the sample, never looping in itself', () => {
+    const r = arrange(project(), library, { ...opts, addMissingTracks: false, automation: false });
+    const drop = r.sections.find((s) => s.id === 'drop')!;
+    const hits = r.project.tracks[0].clips.filter((c) => c.start >= drop.start && c.start < drop.start + 1);
+    expect(hits.map((c) => c.start - drop.start)).toEqual([0, 0.25, 0.5, 0.75]);
+    expect(hits.every((c) => c.length <= 0.25 + 1e-9 && c.sampleId === 'punch')).toBe(true);
+  });
+
+  it('puts a clap one-shot from the library on 2 and 4 when there is no top loop', () => {
+    const r = arrange(project(), library, { ...opts, addMissingTracks: false, automation: false });
+    const drop = r.sections.find((s) => s.id === 'drop')!;
+    const top = r.project.tracks[1].clips.filter((c) => c.start >= drop.start && c.start < drop.start + 1);
+    expect(top.map((c) => c.start - drop.start)).toEqual([0.25, 0.75]);
+  });
+
+  it('takes a top loop before a one-shot', () => {
+    const loop = sample('toploop', 'top', { name: 'Hard Top Loop 150.wav', bpm: 150, duration: (240 / 150) * 2 });
+    const r = arrange(project(), [...library, loop], { ...opts, addMissingTracks: false, automation: false });
+    expect(r.project.tracks[1].clips.every((c) => c.sampleId === 'toploop')).toBe(true);
+  });
+
+  it('reads the key of the user\'s synth loop', () => {
+    expect(materialKey(project(), library)).toBe('F# minor');
+    expect(materialKey(project(), library.map((s) => ({ ...s, key: undefined })))).toBeUndefined();
   });
 });

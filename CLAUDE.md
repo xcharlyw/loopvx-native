@@ -604,7 +604,14 @@ tracks come only from `addRoles` and automation only when `plan.automation` is t
 first playing clip (`ownMaterial`) is now repeated (`tile`, copies at its own length, offset/gain kept) over the sections its role plays in; only empty tracks get a library sample
 or a generated pattern. Tracks without a category are read from their name; sampler / synth-kick / noise MIDI tracks with notes play as kickLoop or topLoop. The request tells
 Gemini what is on each track ("own loop \"<name>\"", "own MIDI pattern", "empty") and the prompt makes the plan about **when** each loop plays (mute per section, no extra
-roles the loops already cover). The confirm reads "Arrangement neu verteilen?". `arrange()` itself still works without `sections` (default `sectionsFor(128)`), tests rely on it. Offline renders: the three added tracks come out at peaks 0.5 / 0.2 / 0.3 and the drop at 0.55 on the master.
+roles the loops already cover). The confirm reads "Arrangement neu verteilen?". **One-shots and key** (Karl, with a screenshot: "the kick does not hit on the one, it runs like 16ths, it plays a clap instead of a hat, the MIDI melody is
+not in key"): an audio clip loops its sample over its whole length, so a one-shot (a "PUNCH" kick, a "CLAP_SHOT") on a 32-bar clip repeated at its own off-grid length. `lib/oneShots.ts`
+(tested): `isOneShot` (name: shot / one shot / hit / single, "loop" wins; else shorter than 3/4 bar), `drumHitOf` (kick / clap / hat from the name, else the track), `hitClips` = one clip per
+hit on `HIT_GRID` (kick every beat from the one, clap on 2 and 4, hat on the off-beats), each as long as the sample and never past the next hit. The arranger uses it for kickLoop/topLoop
+tracks (own material and library picks); library picks take loops first, a top track takes a hat one-shot before a clap. `prepareArrange` (`lib/arrangePrep.ts`, runs before the pure
+`arrange` in `ArrangerPanel`) decodes the own and candidate samples for their `duration`, and when the plan names no key it takes the key of the user's synth loop
+(`materialKey`: from its name; else `detectKey`, `audio/keyDetect.ts`, tested on synthetic chords: chromagram 60 Hz–2 kHz + Krumhansl-Kessler profiles, null for drums/noise or a tie)
+and sets the project key, so the generated MIDI parts play in it (the toast says where the key came from). Not run on Karl's real PYREZ samples (not in the sandbox). `arrange()` itself still works without `sections` (default `sectionsFor(128)`), tests rely on it. Offline renders: the three added tracks come out at peaks 0.5 / 0.2 / 0.3 and the drop at 0.55 on the master.
 
 ## Rebuild a tune's structure from its stems
 

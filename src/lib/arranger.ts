@@ -4,6 +4,7 @@ import type { AutoPoint, Clip, Note, Project, Sample, Track } from '../types';
 import { joinPoints, ramp, setLane, throwAt } from './automation';
 import { keyPitch, keysFit } from './libraryFilter';
 import { withMarkers } from './markers';
+import { drumHitOf, hitClips, isOneShot, sampleBars } from './oneShots';
 import { generatePattern, seededRandom, type PatternStyle } from './patterns';
 import { createMidiClip, createTrack, projectHarmony, trackKind, trackSynth, uid } from './project';
 
@@ -247,6 +248,31 @@ export function ownMaterial(track: Track): Clip | undefined {
   return playing.sort((a, b) => a.start - b.start)[0];
 }
 
+/**
+ * The key of the user's own melodic material (a synth loop, else any other own non-drum loop) when its name gave one: generated MIDI
+ * parts must play in it, or they clash with the loop ("the MIDI melody is not in key"). Undefined when no such loop has a known key.
+ */
+export function materialKey(project: Project, samples: Sample[]): string | undefined {
+  const rank = (t: Track) => (roleOf(t) === 'synthLoop' ? 0 : roleOf(t) === 'vocal' ? 1 : 2);
+  const melodic = project.tracks.filter((t) => trackKind(t) === 'audio' && ['synthLoop', 'vocal'].includes(roleOf(t) ?? '')).sort((a, b) => rank(a) - rank(b));
+  for (const t of melodic) {
+    const own = ownMaterial(t);
+    const key = own && samples.find((s) => s.id === own.sampleId)?.key;
+    if (key) return key;
+  }
+  return undefined;
+}
+
+/** The sample of the user's own synth loop (the first melodic audio track with material), for measuring its key. */
+export function materialSampleId(project: Project): string | undefined {
+  for (const t of project.tracks) {
+    if (trackKind(t) !== 'audio' || roleOf(t) !== 'synthLoop') continue;
+    const own = ownMaterial(t);
+    if (own?.sampleId) return own.sampleId;
+  }
+  return undefined;
+}
+
 /** Copies of `source` laid end to end from `start` over `length` bars; the last one is cut to fit. */
 export function tile(source: Clip, start: number, length: number): Clip[] {
   const unit = Math.max(0.25, source.length);
@@ -259,24 +285,35 @@ export function tile(source: Clip, start: number, length: number): Clip[] {
 function clipsFor(role: Role, track: Track, sections: Section[], project: Project, samples: Sample[], rand: () => number, seed: number, kickLoop: boolean, styles?: ArrangeStyles): { clips: Clip[]; missing: boolean } {
   const clips: Clip[] = [];
   const { root, scale, progression } = projectHarmony(project);
+  // A drum one-shot (a single kick, clap or hat) is played on the beat grid, one clip per hit: looped over a long clip it would repeat
+  // at its own short length, a roll instead of a groove.
+  const drumRole = role === 'kickLoop' || role === 'topLoop';
+  const hitOf = (s: Sample | undefined) => (drumRole && s && isOneShot(s, project.bpm) ? drumHitOf(s.name, role === 'kickLoop' ? 'kick' : 'hat') : undefined);
   const own = ownMaterial(track);
   if (own) {
+    const ownSample = own.notes ? undefined : samples.find((s) => s.id === own.sampleId);
+    const hit = hitOf(ownSample);
     for (const sec of sections) {
       const span = SPANS[role][sec.id];
       if (!span || sec.mute?.includes(role)) continue;
       const start = sec.start + Math.round(span[0] * sec.bars);
       const length = Math.round((span[1] - span[0]) * sec.bars);
-      if (length >= 1) clips.push(...tile(own, start, length));
+      if (length >= 1) clips.push(...(hit && ownSample ? hitClips(own, hit, start, length, sampleBars(ownSample, project.bpm)) : tile(own, start, length)));
     }
     return { clips, missing: false };
   }
   let sample: Sample | undefined;
   if (trackKind(track) === 'audio') {
     const pool = candidates(samples, track.category, project);
+    // Loops first; drum tracks take a one-shot only when there is no loop (a top track then prefers a hat to a clap).
+    const loops = pool.filter((s) => !isOneShot(s, project.bpm));
+    const shots = drumRole ? pool.filter((s) => isOneShot(s, project.bpm)).sort((a, b) => Number(drumHitOf(b.name, 'kick') === 'hat') - Number(drumHitOf(a.name, 'kick') === 'hat')) : [];
+    const usable = loops.length ? loops : shots;
     // The nearest few, so "Neu würfeln" changes the pick without leaving the tempo.
-    sample = pool.length ? pool[Math.floor(rand() * Math.min(3, pool.length))] : undefined;
+    sample = usable.length ? usable[Math.floor(rand() * Math.min(3, usable.length))] : undefined;
     if (!sample) return { clips, missing: true };
   }
+  const sampleHit = hitOf(sample);
   for (const sec of sections) {
     const span = SPANS[role][sec.id];
     if (!span || sec.mute?.includes(role)) continue;
@@ -284,7 +321,8 @@ function clipsFor(role: Role, track: Track, sections: Section[], project: Projec
     const length = Math.round((span[1] - span[0]) * sec.bars);
     if (length < 1) continue;
     if (sample) {
-      clips.push({ id: uid(), sampleId: sample.id, start, length, offset: 0 }); // the sample loops over the clip's whole length
+      if (sampleHit) clips.push(...hitClips({ sampleId: sample.id }, sampleHit, start, length, sampleBars(sample, project.bpm)));
+      else clips.push({ id: uid(), sampleId: sample.id, start, length, offset: 0 }); // the sample loops over the clip's whole length
       continue;
     }
     const style = styleFor(role, sec.id, track, styles);

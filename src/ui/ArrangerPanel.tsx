@@ -4,6 +4,7 @@ import { engine } from '../audio/engine';
 import { C, font } from '../constants/theme';
 import { setCursor, togglePlay } from '../lib/actions';
 import { requestPlan } from '../lib/aiArrange';
+import { prepareArrange } from '../lib/arrangePrep';
 import { arrange, type ArrangeResult } from '../lib/arranger';
 import { fetchMissingFx, type FxSources } from '../lib/fxDrive';
 import { spliceAvailable } from '../lib/splice';
@@ -44,10 +45,21 @@ export function ArrangerPanel() {
     const got = await fetchMissingFx(p.fx, getState().project, sources, (name) => confirmDestructive(`„${name}“ von Splice laden?`, 'Der erste Download eines Sounds kostet einen Splice-Credit, danach ist er kostenlos.', 'Laden'));
     setNotes(got.notes);
     const fromDrive = got.loaded;
-    const pool = sources.library ? getState().samples : got.pool;
-    // A full plan may set tempo and key; they change with the arrangement (one undo step).
+    let pool = sources.library ? getState().samples : got.pool;
+    // A full plan may set tempo and key; they change with the arrangement (one undo step). Without a key from the plan the generated
+    // MIDI parts take the key of the user's own synth loop (its name, else measured), so they do not clash with it.
     const current = getState().project;
-    const source = fxOnly ? current : { ...current, bpm: p.bpm ?? current.bpm, key: p.key ?? current.key, ...(p.key && p.key !== current.key ? { scale: undefined } : {}) };
+    let key = p.key;
+    let keyNote = '';
+    if (!fxOnly) {
+      const prep = await prepareArrange(current, pool, !p.key);
+      pool = prep.samples;
+      if (!key && prep.key && prep.key !== current.key) {
+        key = prep.key;
+        keyNote = ` Tonart ${prep.key} ${prep.keyFrom === 'name' ? 'aus dem Namen deines Synth-Loops' : 'aus deinem Synth-Loop erkannt'}.`;
+      }
+    }
+    const source = fxOnly ? current : { ...current, bpm: p.bpm ?? current.bpm, key: key ?? current.key, ...(key && key !== current.key ? { scale: undefined } : {}) };
     const result = arrange(source, pool, {
       seed: Math.floor(Math.random() * 2 ** 31),
       addMissingTracks: true,
@@ -62,7 +74,7 @@ export function ArrangerPanel() {
     setLast(result);
     if (!fxOnly) setCursor(0);
     const lacking = [...result.missingSamples, ...result.fxMissing];
-    toast(lacking.length ? `Fertig. Keine passenden Samples für: ${lacking.join(', ')}` : fromDrive.length ? `Fertig, neu geladen: ${fromDrive.map((x) => x.name).join(', ')}` : 'Fertig');
+    toast((lacking.length ? `Fertig. Keine passenden Samples für: ${lacking.join(', ')}.` : fromDrive.length ? `Fertig, neu geladen: ${fromDrive.map((x) => x.name).join(', ')}.` : 'Fertig.') + keyNote);
   };
 
   const go = async () => {

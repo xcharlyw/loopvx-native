@@ -5,6 +5,7 @@ import { pumpHits } from '../lib/sidechain';
 import type { AutoParam, Device, Project, Track } from '../types';
 import { DELAY_FEEDBACK, LIMITER_RANGE, delaySeconds, djFilter, driveCurve, driveGains, limiterCurve, pumpEvents, reverbImpulse, trackFx } from './fx';
 import { DeviceBay } from './devicebay';
+import type { MeterProbe } from './devicenodes';
 import type { RhythmEnv } from './devicenodes';
 import { secondsPerBar } from './timing';
 
@@ -187,6 +188,10 @@ class TrackChain {
     this.bay.resetRhythm();
   }
 
+  probe(deviceId: string) {
+    return this.bay.probe(deviceId);
+  }
+
   resetAutomation() {
     if (this.lastApply) this.bay.resetAutomation(this.lastApply.track.devices, this.lastApply.bpm);
     if (!this.automated.size) return;
@@ -224,6 +229,15 @@ export class MixGraph {
     this.bus = ctx.createGain();
     this.masterBay = new DeviceBay(ctx, this.bus, master);
     this.out = this.bus;
+  }
+
+  /** The analysers of a Meter device on any track or the master. */
+  probe(deviceId: string): MeterProbe | undefined {
+    for (const c of this.chains.values()) {
+      const p = c.probe(deviceId);
+      if (p) return p;
+    }
+    return this.masterBay.probe(deviceId);
   }
 
   /** A level probe on a track's output (after its fader), made on first use; live context only. */

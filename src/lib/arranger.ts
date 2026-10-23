@@ -53,11 +53,25 @@ export type Role = 'drums' | 'bass' | 'lead' | 'pad' | 'kickLoop' | 'topLoop' | 
 /** What a track does in the arrangement, judged from its kind, instrument and category; undefined for a track the arranger leaves alone. */
 export function roleOf(track: Track): Role | undefined {
   if (trackKind(track) === 'audio') {
-    return track.category === 'kick' ? 'kickLoop' : track.category === 'top' ? 'topLoop' : track.category === 'synth' ? 'synthLoop' : track.category === 'vocal' ? 'vocal' : undefined;
+    if (track.category === 'kick') return 'kickLoop';
+    if (track.category === 'top') return 'topLoop';
+    if (track.category === 'synth') return 'synthLoop';
+    if (track.category === 'vocal') return 'vocal';
+    // Tracks of no category (an upload, a stem, a new "Audio" track) are read from their name; an unnamed one with a loop on it plays like a synth loop.
+    if (/vocal|vox|voice|stimme|acapella/i.test(track.name)) return 'vocal';
+    if (/kick|bass|rumble/i.test(track.name)) return 'kickLoop';
+    if (/top|hat|perc|groove|drum|shaker|clap/i.test(track.name)) return 'topLoop';
+    if (/fx|impact|riser|crash|sweep/i.test(track.name)) return undefined; // effect tracks keep their single hits
+    return ownMaterial(track) ? 'synthLoop' : undefined;
   }
   const synth = trackSynth(track);
   if (synth.wave === 'kit909') return 'drums';
-  if (synth.wave === 'kick' || synth.wave === 'noise' || synth.wave === 'sample') return undefined; // single drum sounds: not ours
+  if (synth.wave === 'kick' || synth.wave === 'noise' || synth.wave === 'sample') {
+    // A single drum sound (synth kick, noise hat, a sampler with a kick or hat): arranged only with the notes the user wrote for it.
+    if (!ownMaterial(track)) return undefined;
+    if (synth.wave === 'kick' || /kick|bd|bass ?drum/i.test(track.name)) return 'kickLoop';
+    return /pad|chord|lead|synth|stab|vox|vocal/i.test(track.name) ? 'lead' : 'topLoop';
+  }
   const category = presetById(synth.preset)?.category;
   if (category === 'Bass' || /bass|rumble|reese/i.test(track.name)) return 'bass';
   if (category === 'Pad' || /pad|chord/i.test(track.name)) return 'pad';
@@ -73,7 +87,7 @@ const SPANS: Record<Role, Partial<Record<SectionId, [number, number]>>> = {
   synthLoop: { build: [0.5, 1], drop: [0, 1], break: [0, 1], build2: [0, 1], drop2: [0, 1], outro: [0, 0.5] },
   lead: { build: [0.5, 1], drop: [0, 1], break: [0, 1], build2: [0, 1], drop2: [0, 1] },
   pad: { build: [0.5, 1], break: [0, 1], build2: [0, 1], outro: [0, 0.5] },
-  vocal: { drop: [0.25, 0.75], drop2: [0, 0.5] },
+  vocal: { break: [0.25, 1], drop: [0.25, 0.75], drop2: [0, 0.5] },
 };
 
 /** The generator style for a MIDI role in a section (kit grooves for the drums). */
@@ -224,10 +238,38 @@ const MISSING: { role: Role; name: string; preset: string; category: Track['cate
   { role: 'pad', name: 'Pad', preset: 'warm-pad', category: 'synth', volume: 0.6 },
 ];
 
+/**
+ * The material the user put on a track: its first clip that plays (a loop, a vocal phrase, a MIDI pattern). The arranger repeats it over the
+ * sections instead of replacing it with a library sample or a generated pattern: Karl brings his own loops, the arrangement is about where they play.
+ */
+export function ownMaterial(track: Track): Clip | undefined {
+  const playing = track.clips.filter((c) => !c.muted && (c.notes ? c.notes.length > 0 : !!c.sampleId) && c.length > 0);
+  return playing.sort((a, b) => a.start - b.start)[0];
+}
+
+/** Copies of `source` laid end to end from `start` over `length` bars; the last one is cut to fit. */
+export function tile(source: Clip, start: number, length: number): Clip[] {
+  const unit = Math.max(0.25, source.length);
+  const out: Clip[] = [];
+  for (let at = 0; at < length - 1e-6; at += unit) out.push({ ...source, id: uid(), start: start + at, length: Math.min(unit, length - at) });
+  return out;
+}
+
 /** The clips of one track: a span per section it plays in. */
 function clipsFor(role: Role, track: Track, sections: Section[], project: Project, samples: Sample[], rand: () => number, seed: number, kickLoop: boolean, styles?: ArrangeStyles): { clips: Clip[]; missing: boolean } {
   const clips: Clip[] = [];
   const { root, scale, progression } = projectHarmony(project);
+  const own = ownMaterial(track);
+  if (own) {
+    for (const sec of sections) {
+      const span = SPANS[role][sec.id];
+      if (!span || sec.mute?.includes(role)) continue;
+      const start = sec.start + Math.round(span[0] * sec.bars);
+      const length = Math.round((span[1] - span[0]) * sec.bars);
+      if (length >= 1) clips.push(...tile(own, start, length));
+    }
+    return { clips, missing: false };
+  }
   let sample: Sample | undefined;
   if (trackKind(track) === 'audio') {
     const pool = candidates(samples, track.category, project);
@@ -322,7 +364,8 @@ function placeFx(tracksIn: Track[], project: Project, samples: Sample[], hits: F
 }
 
 /**
- * Lays out the arrangement on `project`. Existing clips are replaced; tracks keep their instruments and effects (a
+ * Lays out the arrangement on `project`. A track's own material (its first playing clip) is repeated over the sections its role plays in;
+ * empty tracks get a library sample (audio) or a generated pattern (MIDI). The old clips are replaced; tracks keep their instruments and effects (a
  * pump is added to bass, lead and pad when they have none). Missing roles can be added as new MIDI tracks.
  */
 export function arrange(project: Project, samples: Sample[], opts: ArrangeOptions): ArrangeResult {
@@ -350,7 +393,7 @@ export function arrange(project: Project, samples: Sample[], opts: ArrangeOption
   }
 
   // A kick loop from the library carries the kick: the 909 then leaves its kick pad out.
-  const kickLoop = tracks.some((t) => roleOf(t) === 'kickLoop' && candidates(samples, 'kick', project).length > 0);
+  const kickLoop = tracks.some((t) => roleOf(t) === 'kickLoop' && (!!ownMaterial(t) || candidates(samples, 'kick', project).length > 0));
   tracks = tracks.map((t) => {
     const role = roleOf(t);
     if (!role) return t;

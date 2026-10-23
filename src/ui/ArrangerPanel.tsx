@@ -73,7 +73,7 @@ export function ArrangerPanel() {
       setLast(null);
       // Only a whole new arrangement replaces clips: ask first (after the AI has said what it would do).
       if (next.scope === 'full' && getState().project.tracks.some((t) => t.clips.length > 0)) {
-        const ok = await confirmDestructive('Vorhandene Clips ersetzen?', `${next.summary ?? 'Die KI plant ein neues Arrangement.'}\n\nDas ersetzt die Clips der Spuren, die es belegt. Mit „Rückgängig“ (↩) bekommst du dein altes Arrangement zurück.`, 'Ersetzen');
+        const ok = await confirmDestructive('Arrangement neu verteilen?', `${next.summary ?? 'Die KI plant ein neues Arrangement.'}\n\nDeine eigenen Loops und Noten bleiben: sie werden über die Abschnitte verteilt. Nur leere Spuren bekommen Samples aus der Library oder generierte Muster. Mit „Rückgängig“ (↩) bekommst du dein altes Arrangement zurück.`, 'Arrangieren');
         if (!ok) return;
       }
       await apply(next);

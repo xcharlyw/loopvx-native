@@ -22,6 +22,7 @@ export const LIVE_DEVICE: Record<DeviceType, string> = {
   kickstart: 'Kickstart 2 (Plugin) oder Compressor mit Sidechain auf die Kick',
   shaper: 'ShaperBox (Plugin) oder Auto Pan / Auto Filter',
   splice: '(nichts: nur ein Platz für Splice-Sounds)',
+  meter: '(nichts: nur eine Anzeige, z. B. Youlean / MiniMeters)',
 };
 
 const fileSafe = (name: string, fallback: string) => name.replace(/[^\w\s+.-]/g, ' ').replace(/\s+/g, ' ').trim() || fallback;

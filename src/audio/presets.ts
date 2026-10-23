@@ -36,7 +36,7 @@ const synth = (patch: Partial<SynthSettings>): SynthSettings => ({ ...DEFAULT_SY
 const BASS = 36;
 const MID = 60;
 
-export const PRESETS: SoundPreset[] = [
+const RAW_PRESETS: SoundPreset[] = [
   // ---------------- Hard Techno (neo-rave: Reese, screeches, rave leads, hoovers) ----------------
   // Built like a Serum patch with its FX page: the synth makes the raw sound, the preset's own devices (saturation, EQ, glue, space) make
   // it hard. Levels were matched by offline renders (see presets.test.ts and CLAUDE.md), so switching sounds keeps the mix in place.
@@ -828,6 +828,29 @@ export const PRESETS: SoundPreset[] = [
   },
 
 ];
+
+/**
+ * Level trims in dB for the presets older than the Hard Techno set: they came out 6..9 dB quieter (peaks 0.11..0.35 against ~0.45..0.55) and sounded
+ * weak next to them. Measured by offline renders through the real engine (a held note plus a short phrase, 150 BPM): the trim is the smaller of
+ * "peak to 0.45" and "RMS to -21 dBFS" (so sustained subs are not pushed), 0..9 dB. Applied to the Level (`synth.gainDb`), so it is visible on the knob.
+ */
+const LEVEL_TRIM: Record<string, number> = { 'reese': 5, 'reese-hard': 5.5, 'rumble-saw': 9, 'sub': 1, 'acid': 8, 'pluck-bass': 6.5, 'supersaw': 4, 'trance-pluck': 7.5, 'screech': 5.5, 'hoover': 4, 'square-lead': 1.5, 'warm-pad': 5.5, 'dark-pad': 3, 'trance-pad': 3.5, 'arp-pluck': 6.5, 'rave-stab': 2.5, 'chord-stab': 5.5, 'bell': 9, 'wt-screech': 8, 'wt-vowel': 7, 'wt-morph-pad': 2, 'wt-fold-bass': 6.5, 'wt-acid': 6.5, 'wt-fm-bell': 9, 'reese-dark': 5, 'reese-wide': 5, 'reese-growl': 5.5, 'reese-neuro': 2.5, 'reese-sub': 3.5, 'reese-rave': 2, 'hoover-classic': 4.5, 'hoover-mentasm': 8.5, 'hoover-gabber': 2.5, 'hoover-soft': 3, 'screech-sync': 7, 'screech-fold': 5.5, 'screech-acid': 2.5, 'screech-high': 3.5, 'tl-classic': 3.5, 'tl-uplift': 1, 'tl-pluck-lead': 4.5, 'tl-hard': 3.5, 'tl-soft': 5, 'tl-vowel': 6.5, 'stab-hoover': 6, 'stab-minor': 3, 'stab-hard': 8, 'stab-fm': 9, 'stab-organ': 5.5, 'stab-detune': 3, 'pluck-sine': 9, 'pluck-saw': 5.5, 'pluck-square': 9, 'pluck-pizz': 9, 'pluck-kalimba': 9, 'pluck-glass': 9, 'bass-rumble-long': 9, 'bass-wobble': 6.5, 'bass-fm': 7.5, 'bass-808': 9, 'pad-glass': 4.5, 'pad-ocean': 3, 'pad-choir': 5 };
+
+/**
+ * Stereo unison for the older leads, pads and stabs (they were mono: correlation 1.0, the Hard Techno set 0.2..0.8). Only sounds with
+ * unison copies get it, and never the bass category: a club low end stays mono.
+ */
+const STEREO_WIDTH: Partial<Record<PresetCategory, number>> = { Lead: 0.5, Pad: 0.8, 'Pluck & Stab': 0.45 };
+
+function polished(p: SoundPreset): SoundPreset {
+  let synth = p.synth;
+  if (LEVEL_TRIM[p.id]) synth = { ...synth, gainDb: Math.round(((synth.gainDb ?? 0) + LEVEL_TRIM[p.id]) * 2) / 2 };
+  const width = STEREO_WIDTH[p.category];
+  if (width && synth.width === undefined && (synth.unison ?? 1) > 1) synth = { ...synth, width };
+  return synth === p.synth ? p : { ...p, synth };
+}
+
+export const PRESETS: SoundPreset[] = RAW_PRESETS.map(polished);
 
 export const presetById = (id: string | undefined): SoundPreset | undefined => PRESETS.find((p) => p.id === id);
 

@@ -23,6 +23,7 @@ import { SpliceSearch } from './SpliceSearch';
 import { ArpCard, CARD_W_FX, InstrumentCard, SeqCard } from './ChainCards';
 import { Card } from './synth/Tabs';
 import { Knob, KnobRow } from './synth/Knob';
+import { MeterView } from './synth/MeterView';
 import { CompScope, CycleScope, EchoScope, EqScope, LimiterScope, ReverbScope, SatScope, TransientScope } from './synth/DeviceScopes';
 import { KICKSTART_CURVES, RHYTHM_RATES, SHAPER_SHAPES, SHAPER_TARGETS, kickstartCurve, shaperShape } from '../audio/rhythmmath';
 import { FilterScope } from './synth/Scopes';
@@ -58,6 +59,9 @@ const SCOPE_FILTER: FilterKind[] = ['lowpass', 'highpass', 'bandpass'];
  * moved and removed; everything happens on the running mix without restarting playback.
  */
 const CARD_W = CARD_W_FX;
+/** The Meter needs room for its read-out and spectrum: it is wider in the chain than the knob devices. */
+const METER_W = 380;
+const cardWidth = (d: { type: string }) => (d.type === 'meter' ? METER_W : CARD_W_FX);
 /** A folded device in the chain is a slim strip with its name on its side (Live). */
 const FOLD_W = 34;
 const GAP = 8;
@@ -115,7 +119,7 @@ export function DevicePanel() {
     setCopying(false);
   };
   const allFolded = devices.length > 0 && devices.every((d) => folded.has(d.id));
-  const widths = devices.map((d) => (folded.has(d.id) ? FOLD_W : CARD_W_FX) + GAP);
+  const widths = devices.map((d) => (folded.has(d.id) ? FOLD_W : cardWidth(d)) + GAP);
   const movingFrom = moving ? devices.findIndex((d) => d.id === moving.id) : -1;
   const movingTo = moving && movingFrom >= 0 ? reorderTarget(widths, movingFrom, moving.dx) : -1;
   const drag = (id: string, dx: number, phase: 'move' | 'end' | 'cancel') => {
@@ -219,8 +223,8 @@ export function DevicePanel() {
             // The slot the dragged device would land in shows a lime edge on the side it would go to.
             const mark = moving && !isMoving && i === movingTo ? (movingTo > movingFrom ? s.markRight : s.markLeft) : null;
             return (
-              <View key={d.id} style={[chain ? { width: folded.has(d.id) ? FOLD_W : CARD_W_FX } : { alignSelf: 'stretch' }, isMoving && s.moving, isMoving && { transform: [{ translateX: moving.dx }] }, mark]}>
-                <DeviceCard compact={chain} track={track} device={d} folded={folded.has(d.id)} onToggle={() => toggle(d.id)} index={i} count={devices.length} bpm={bpm} width={inner} onChange={(patch) => change(d.id, patch)} onMove={(delta) => updateProject((p) => moveDevice(p, trackId, d.id, delta), { reschedule: false })} onDrag={(dx, phase) => drag(d.id, dx, phase)} onRemove={() => updateProject((p) => removeDevice(p, trackId, d.id), { reschedule: false })} />
+              <View key={d.id} style={[chain ? { width: folded.has(d.id) ? FOLD_W : cardWidth(d) } : { alignSelf: 'stretch' }, isMoving && s.moving, isMoving && { transform: [{ translateX: moving.dx }] }, mark]}>
+                <DeviceCard compact={chain} track={track} device={d} folded={folded.has(d.id)} onToggle={() => toggle(d.id)} index={i} count={devices.length} bpm={bpm} width={chain ? cardWidth(d) - 18 : inner} onChange={(patch) => change(d.id, patch)} onMove={(delta) => updateProject((p) => moveDevice(p, trackId, d.id, delta), { reschedule: false })} onDrag={(dx, phase) => drag(d.id, dx, phase)} onRemove={() => updateProject((p) => removeDevice(p, trackId, d.id), { reschedule: false })} />
               </View>
             );
           })}
@@ -545,6 +549,8 @@ function Scope({ device, p, bpm, width, compact }: { device: Device; p: Record<s
       return <CycleScope values={kickstartCurve(p.curve, p.mix, 64)} label={`${KICKSTART_CURVES[Math.round(p.curve)]} · ${RHYTHM_RATES[Math.round(p.rate)]}`} width={width} height={height} />;
     case 'shaper':
       return <CycleScope values={Array.from({ length: 128 }, (_, i) => 1 - p.depth * (1 - shaperShape(p.shape, i / 128)))} label={`${SHAPER_TARGETS[Math.round(p.target)]} · ${SHAPER_SHAPES[Math.round(p.shape)]} · ${RHYTHM_RATES[Math.round(p.rate)]}`} cycles={2} width={width} />;
+    case 'meter':
+      return <MeterView deviceId={device.id} target={p.target} width={width} compact={compact} />;
     default:
       return null;
   }

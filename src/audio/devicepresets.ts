@@ -14,13 +14,14 @@ const P = (id: string, name: string, params: Record<string, number> = {}): Devic
 
 export const DEVICE_PRESETS: Record<DeviceType, DevicePreset[]> = {
   splice: [P('default', 'Standard')],
+  meter: [P('default', 'Standard')], // only a target to pick, right on the card
   transient: [
     P('default', 'Standard'),
-    P('kick-punch', 'Kick Punch', { attack: 60, sustain: -20 }),
+    P('kick-punch', 'Kick Punch', { attack: 60, sustain: -20, out: -1.5 }),
     P('tight-drums', 'Tight Drums', { attack: 30, sustain: -60, speed: 0.7 }),
-    P('snare-crack', 'Snare Crack', { attack: 80, sustain: 0, speed: 0.8 }),
+    P('snare-crack', 'Snare Crack', { attack: 80, sustain: 0, speed: 0.8, out: -2 }),
     P('soften', 'Weich', { attack: -60, sustain: 20 }),
-    P('room', 'Mehr Raum', { attack: 0, sustain: 70, speed: 0.3 }),
+    P('room', 'Mehr Raum', { attack: 0, sustain: 70, speed: 0.3, out: -3.5 }),
   ],
   kickstart: [
     P('default', 'Standard'),
@@ -56,22 +57,22 @@ export const DEVICE_PRESETS: Record<DeviceType, DevicePreset[]> = {
   ],
   comp: [
     P('default', 'Standard'),
-    P('glue', 'Glue', { threshold: -20, ratio: 2, attack: 30, release: 200, knee: 8, makeup: 2 }),
-    P('punchy', 'Punchy', { threshold: -22, ratio: 4, attack: 25, release: 80, knee: 4, makeup: 3 }),
-    P('bass-tight', 'Bass Tight', { threshold: -24, ratio: 6, attack: 10, release: 120, knee: 3, makeup: 3 }),
-    P('vocal-leveler', 'Vocal Leveler', { threshold: -26, ratio: 3, attack: 8, release: 150, knee: 10, makeup: 4 }),
-    P('squash', 'Squash', { threshold: -30, ratio: 12, attack: 3, release: 60, knee: 0, makeup: 8 }),
-    P('parallel-crush', 'Parallel Crush', { threshold: -34, ratio: 10, attack: 5, release: 80, knee: 0, makeup: 6, mix: 0.4 }),
+    P('glue', 'Glue', { threshold: -20, ratio: 2, attack: 30, release: 200, knee: 8, makeup: 4 }),
+    P('punchy', 'Punchy', { threshold: -22, ratio: 4, attack: 25, release: 80, knee: 4, makeup: 5 }),
+    P('bass-tight', 'Bass Tight', { threshold: -24, ratio: 6, attack: 10, release: 120, knee: 3, makeup: 8 }),
+    P('vocal-leveler', 'Vocal Leveler', { threshold: -26, ratio: 3, attack: 8, release: 150, knee: 10, makeup: 8 }),
+    P('squash', 'Squash', { threshold: -30, ratio: 12, attack: 3, release: 60, knee: 0, makeup: 13 }),
+    P('parallel-crush', 'Parallel Crush', { threshold: -34, ratio: 10, attack: 5, release: 80, knee: 0, makeup: 9, mix: 0.4 }),
   ],
   sat: [
     P('default', 'Standard'),
     P('gentle-warmth', 'Gentle Warmth', { mode: 0, drive: 4, out: -1, mix: 0.5 }),
-    P('warm-tube', 'Warm Tube', { mode: 3, drive: 6, tone: 12000, out: -2 }),
-    P('soft-clip', 'Soft Clip', { mode: 0, drive: 12, out: -4 }),
-    P('hard-drive', 'Hard Drive', { mode: 1, drive: 15, out: -6 }),
-    P('wavefold', 'Wavefold Crunch', { mode: 2, drive: 10, out: -5, mix: 0.6 }),
+    P('warm-tube', 'Warm Tube', { mode: 3, drive: 6, tone: 12000, out: -5 }),
+    P('soft-clip', 'Soft Clip', { mode: 0, drive: 12, out: -9.5 }),
+    P('hard-drive', 'Hard Drive', { mode: 1, drive: 15, out: -12 }),
+    P('wavefold', 'Wavefold Crunch', { mode: 2, drive: 10, out: -7, mix: 0.6 }),
     P('dirty-sub', 'Dirty Sub', { mode: 3, drive: 14, tone: 3000, out: -6, mix: 0.5 }),
-    P('techno-dist', 'Techno Distortion', { mode: 1, drive: 20, tone: 5000, out: -8, mix: 0.7 }),
+    P('techno-dist', 'Techno Distortion', { mode: 1, drive: 20, tone: 5000, out: -11, mix: 0.7 }),
   ],
   echo: [
     P('default', 'Standard'),
@@ -105,7 +106,7 @@ export const DEVICE_PRESETS: Record<DeviceType, DevicePreset[]> = {
     P('lp-warm', 'LP Warm', { type: 0, cutoff: 1200, res: 2 }),
     P('lp-sweep', 'LP Sweep', { type: 0, cutoff: 800, res: 8, lfoRate: 0.25, lfoDepth: 2 }),
     P('hp-clean', 'HP Clean', { type: 1, cutoff: 200, res: 0 }),
-    P('band-wah', 'Band Wah', { type: 2, cutoff: 900, res: 8, lfoRate: 1.5, lfoDepth: 1.2 }),
+    P('band-wah', 'Band Wah', { type: 2, cutoff: 1100, res: 0, lfoRate: 1.5, lfoDepth: 1.2 }),
     P('acid', 'Acid Squelch', { type: 0, cutoff: 600, res: 18, lfoRate: 0.5, lfoDepth: 1.5 }),
   ],
   limiter: [

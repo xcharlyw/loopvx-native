@@ -43,6 +43,7 @@ export function PromptBar() {
   const targetName = selectedTrack && selectedTrack.kind !== 'midi' && !selectedTrack.synth ? selectedTrack.name : 'neue Vocal-Spur';
   const { width, height } = useAppDims();
   const small = useSmall();
+  const panelOpen = useStore((st) => st.panel !== 'none');
   const [open, setOpen] = useState(false);
   // One extra section at a time below the essentials (prompt, text, length, preset): a phone sees no chip wall.
   const [section, setSection] = useState<Section | null>(null);
@@ -284,6 +285,8 @@ export function PromptBar() {
   };
 
   if (!open) {
+    // A phone with a panel open (e.g. the docked mixer) keeps its small arrangement free of floating buttons.
+    if (small && panelOpen) return null;
     // On a phone the buttons stay round and small: wide pills covered the tracks and the session rows.
     return small ? (
       <View style={[s.fab, s.fabSm]}>

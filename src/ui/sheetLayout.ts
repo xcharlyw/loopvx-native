@@ -47,7 +47,14 @@ export function stepSheet(cur: { size: SheetSize; scale: number }, dir: 'smaller
 export const DETAIL_PANELS = ['clip', 'piano', 'devices', 'instrument', 'automation', 'mixer'] as const;
 
 /** Where a panel goes. `wide` = a desktop browser (menu bar shown): detail panels dock below, the rest keep their sheet. */
+/** Share of a phone screen the mixer docks at: its faders fit, and the transport bar with the mixer button stays free below it. */
+export const PHONE_MIXER = 0.62;
+
 export function placementFor(panel: string, size: SheetSize, win: { width: number; height: number }, wide: boolean, scale = 1): SheetLayout & { detail: boolean } {
+  // A phone's full-size mixer docks above the transport bar instead of covering it, so the mixer button closes it again.
+  if (!wide && panel === 'mixer' && size === 'full') {
+    return { docked: true, width: win.width, height: Math.max(MIN_DOCKED, Math.round(win.height * PHONE_MIXER * scale)), detail: true };
+  }
   if (!wide || !(DETAIL_PANELS as readonly string[]).includes(panel)) return { ...sheetLayout(size, win, scale), detail: false };
   if (size === 'bar') return { docked: true, width: win.width, height: BAR_HEIGHT, detail: true };
   // The mixer needs the room of its faders; the other detail views share the screen with the arrangement.
@@ -58,6 +65,7 @@ export function placementFor(panel: string, size: SheetSize, win: { width: numbe
 
 /** The height a panel has at full size (the scale is a fraction of it): the whole window, or the detail view's share on a wide screen. */
 export function fullHeight(panel: string, win: { height: number }, wide: boolean): number {
+  if (!wide && panel === 'mixer') return Math.round(win.height * PHONE_MIXER);
   if (!wide || !(DETAIL_PANELS as readonly string[]).includes(panel)) return win.height;
   return Math.round(win.height * (panel === 'mixer' ? 0.62 : 0.46));
 }

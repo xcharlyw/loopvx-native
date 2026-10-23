@@ -118,6 +118,8 @@ Karl works on a wide iPhone (Pro Max, 430 pt). Checked with Playwright `devices[
   the voice name, one open at a time (`section`); the body scrolls inside 66 % of the screen height.
 - **Library**: the sidebar starts at 460 px panel width (`SIDEBAR_FROM`), so phones get the tab row and the full list width.
 - **Track headers**: 132 px wide on a phone (`layout(small).headerW`), M/S/FX/A get `ROW_SLOP` (10 pt above and below, ~44 pt touch height).
+- **Mixer button toggles** (a second tap closes, lit while open). On a phone the full-size mixer docks above the transport bar (`PHONE_MIXER` = 62 % of the height in
+  `placementFor`, tested) instead of covering it, so the button stays reachable; the ✦ buttons hide while any panel is open on a phone.
 
 ## Panel sizes (Sheet)
 
@@ -353,7 +355,8 @@ drag the title row, resize at the corner, several at once, a touch raises, ▾ f
 **Interface size** (Karl: "make the whole work window with its text smaller"): Optionen → "Anzeige: Normal / Klein (90 %) / Kleiner (80 %) / Winzig (70 %)" (also in the phone menu; `lib/uiScale.ts`, tested,
 `state.uiScale`, kv `uiScale`, a per-device preference). Web only: `ZoomBox` in `App.tsx` puts CSS `zoom` on the whole app (100 % width and height, the content is laid out 1/scale larger, so more fits);
 everything that measures the window uses `useAppDims()` / `scaledSize` (Shell, PromptBar, `useSmall` breakpoint, `windowActions.screenArea`), and `useDrag` divides drags by the scale, so windows and knobs
-follow the pointer exactly (checked in Chromium at 80 %: a 200/80 px drag moved a plugin window 200/80 px; header, tracks, docked chain and bottom bar all fit). Do not give the zoom box a 100/scale size:
+follow the pointer exactly; taps that read `locationX`/`clientX` go through `layoutPx` (`ui/events.ts`: `tapX`/`tapY`, Fader, AutomationCurve), else the playhead landed
+left of the click at 70 % (checked in Chromium, desktop and iPhone, at 70 %: a click at bar 5 sets 005.2.1 like at 100 %) (checked in Chromium at 80 %: a 200/80 px drag moved a plugin window 200/80 px; header, tracks, docked chain and bottom bar all fit). Do not give the zoom box a 100/scale size:
 Chrome's zoom already keeps percentage boxes at the parent's size (that made the app overflow the window).
 
 ## Sound panels: synth, sampler and drums are separate (Serum-style skin)

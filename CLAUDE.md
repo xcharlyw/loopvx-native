@@ -333,6 +333,29 @@ Hoover, Hard Square Lead, Rave Pluck. They are built like a Serum patch with its
   (`devicenodes.test.ts`); a device just built (`DeviceBay.sync`, `rebuild` returns the fresh ids) also jumps instead of gliding, so loading a preset while playing does not burst.
 **Not heard** by anyone yet: the sound design is from synthesis knowledge and measurements, not from listening against Raveyard records.
 
+## Sounds matched to Karl's own loops (free unison, grit, glide)
+
+Karl: "the screech does not sound like a screech, all sounds sound alike, very basic; use my sample library as inspiration". Reference loops were
+pulled from his Drive (PYREZ and RY Wraith screech loops, a RY Wraith lead, KSHMR screeches, a NNW reese, an FSS acid line, a DS lead) and compared
+with offline renders of every preset on the same riff by measured features (spectral centroid, density between the harmonics 0.5-8 kHz, formant
+peak, band levels, L/R correlation) and spectrograms. Findings and fixes:
+- **Phase-locked unison** (the main reason everything sounded alike): every unison copy started at phase 0, so a 7-voice supersaw was one saw
+  through a flanger. Copies now start at spread phases (`OscPart.phase`, `unisonPhase`: golden-ratio spacing, deterministic; the engine starts each
+  oscillator a fraction of its period early while the amp envelope is still closed; the two frames of a morphing wavetable share a phase).
+- **Grit** (`SynthSettings.grit` 0..1, knob in SUB · NOISE · GRIT): his screeches are dense and smeared on top (density 0.2-0.4) while ours were
+  clean harmonic ladders (0.004). Grit is noise FM: band-limited noise (250-600 Hz, `gritPlan`) into every oscillator's detune, up to 120 cents RMS
+  (`lowNoiseRms` scales it). Slow, wide jitter is what smears (FM index = deviation / rate); a first try with fast 1.5-4 kHz noise did nothing.
+- **Glide** (`SynthSettings.glide` s, knob in ENV 1): a note that starts while the one before still sounds slides from its pitch (`glideSources`,
+  tested: chords do not slide, a note after a chord slides from its top note; a note joined mid-way by the transport does not); also on a MIDI
+  keyboard while a key is held.
+- **Hard Techno set reworked**: screeches with unison 7, width 1, grit 0.45-0.9, env 2 pitch swoops, glide, double saturation and reverb (measured:
+  Raveyard Screech density 0.205, formant peak 12 dB, correlation 0.16, the references 0.22-0.43 / 7-14 dB / -0.37..0); reeses near mono (width
+  0.25-0.3, less sub, body at 120-400 Hz like the NNW reese); the acid is a real 303 line (mono, glide, filter env, a 4-bar cutoff sweep); leads
+  and hoovers get grit and glide. Older screech, hoover, reese and acid presets got grit (and glide) too. Levels re-measured (held notes, RMS
+  -19..-21 dBFS for the Hard Techno set, peaks -3..-8).
+Tools in the scratchpad were temporary (a debug hook exposing the engine, Playwright renders, numpy/scipy features); not committed. **Not heard**
+by anyone: the matching is by measurement and spectrogram, not by ear.
+
 ## 40 genre presets, arpeggiator and step sequencer, plugin windows
 
 **Presets** (`presets.ts`, now 84 with the Hard Techno set): next to the first set there are Reese (Dark, Wide, Growl, Neuro, Sub, Rave), Hoover (Classic with the env→pitch dive, Mentasm sync, Gabber, Soft), Screech (Sync, Fold,
@@ -375,6 +398,27 @@ a shaded cap, a glow on the value arc and a **white modulation ring** (`mod` pro
 positions). The header (`skin.tsx` `Header`) is a green LCD preset display (◀ name ☰ ▶), a round play button (`onPlay`) and the level knob; on a narrow panel the LCD goes under the
 mark. Scope frames are recessed displays with a faint grid. Checked in Chromium at 1440, 1100 and iPhone 13 widths; not touched on a phone.
 
+**Section colours and live scope** (Karl: "now improve the synth design"): every section has its own colour like Serum / Vital (`ui/synth/tint.ts`: `SECTION` = OSC A lime,
+OSC B cyan, SUB and FX RACK violet, FILTER orange, MODULATION / MATRIX pink). `Panel` provides it through the `Tint` context (LED, a 3 px bar and a faint wash on the header),
+and `Knob`, the scopes (`Frame` gradients get an id per colour, SVG ids are global on the web), `Seg`, the wave shapes, "+ Ziel" and the matrix slider read it with `useTint()`,
+so no control needs a colour prop; outside a panel everything stays lime. The phone tabs light in their section's colour; matrix sources keep one colour each (LFO 1 pink,
+LFO 2 violet, ENV 2 cyan). The matrix lists up to four **Schnellwahl** routings (`QUICK_ROUTES`, only ones not routed yet, wavetable targets only with a wavetable) while it has
+fewer than four rows. Phone: the header drops the LOOPVX mark, so the preset display, play and level share one row; scopes are 62 px high on the tabs, and OSC A + OSC B fit the
+first screen of an iPhone 14 Pro Max. **Live oscilloscope** behind the preset name (`LiveScope.web.tsx`, a canvas at 30 fps, triggered on a rising zero crossing, auto-gain,
+fades out; native `LiveScope.tsx` draws nothing): `engine.instrumentWave(trackId, out)` reads the louder of the track's output analyser (`MixGraph.meter`, song or controller)
+and a tap on the bus `previewNote` now plays through (`noteBus` → master, `noteTap`). Checked in Chromium (desktop and iPhone 14 Pro Max viewport); not looked at on a phone.
+
+
+**Serum 2 layout** (Karl, with a Serum 2 screenshot: "Serum is my favourite synth, mine should look about like that"; supersedes the per-section colours above): `ui/synth/tint.ts`
+`SERUM` palette (blue-grey panels `#272c32` with lighter header strips, recessed displays `#12161a`, light-blue knob arcs and LEDs `#5cb8f0`, the wavetables in LOOPVX lime);
+`SECTION` is one blue for every section and `Tint` defaults to it, so the sampler, drum and MIDI-effects panels share the look. `SynthPanel` = a dark frame with the top bar
+(`Header`: LOOPVX mark, the page tabs **OSC / MATRIX / FX** with an LED over the open one, the preset display with the live scope behind it, play, **Main** level), the page, and
+the keyboard at the bottom. OSC page (`SynthPage`): rack = **SUB | OSC A | OSC B | NOISE (Level, Grit) | FILTER**, then **ENV (ENV 1 / ENV 2 tabs) | LFO (LFO 1 / LFO 2 tabs) |
+VOICING** (Legato tag, Porta = glide); each oscillator has Serum's header (LED, WAVETABLE / BASIC tag), a source bar (◀ name ▾ ▶, the list), the **3D wavetable view**
+(`Wavetable3D` in Scopes.tsx: frames in perspective back to front with hidden lines, the frame at the position bright with a glow fill; a basic wave is extruded) and a row
+of knobs and **number boxes** (`NumBox`: Unison, Oct, Fin; drag up/down or tap ‹ ›, double tap resets). MATRIX page = the mod matrix (source / target / amount columns,
+quick routes); FX page = the track's FX rack plus a link to the device chain (the preset's own devices live there). Phone: one tab row OSC / FILTER / MOD / MATRIX / FX
+(`section` prop of `SynthPage`, no second tab bar). The floating Sound window opens at 1140 × 820. Checked in Chromium (1440 × 900 and iPhone 14 Pro Max); not on a phone.
 
 `InstrumentPanel` (panel `instrument`, also the floating window) is only a dispatcher by `instrumentKind(track.synth.wave)`: **`SynthPanel`** (oscillator synth), **`SamplerPanel`** (the sampler, its own panel: sample list with peaks,
 Root / Tune, whole sample or note length, filter, amp envelope; a slicer shows its slice count) and **`DrumPanel`** (synth kick, noise, 909 pads). The synth page no longer carries "Instrument laden" tiles or SYNTH / FX tabs: **the instrument is chosen

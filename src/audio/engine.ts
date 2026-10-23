@@ -21,7 +21,7 @@ import { sampleSource } from '../lib/samples';
 import { DECAY_FLOOR, padAt, planHit } from './drum909';
 import { createLimiter, MixGraph } from './mixgraph';
 import { preparePageAudio } from './pageAudio';
-import { adsrPoints, isBipolar, kickSweep, morphRange, noiseSamples, noteHold, pitchRate, planVoice, slicePlan, voicePeak, type OscPart } from './synth';
+import { adsrPoints, glideSources, glideTime, isBipolar, lowNoiseRms, kickSweep, morphRange, noiseSamples, noteHold, pitchRate, planVoice, slicePlan, voicePeak, type OscPart } from './synth';
 import { tableSpectrum } from './wavetables';
 import { beatsInWindow, clipEnvelope, clipGainAt, dbToGain, loopEndSeconds, nextBoundary, planClip, planPreview, projectEndBars, sampleLengthBars, secondsPerBar, warpRate } from './timing';
 
@@ -163,7 +163,7 @@ function tableWave(ctx: AnyContext, id: string, pos: number): PeriodicWave {
  * LFOs and envelope 2 into cutoff / resonance (filter), pitch (oscillators), level, pan, and into the wavetable
  * position (a crossfade between two frames). The recipe comes from planVoice; this only builds the nodes.
  */
-function startOscVoice(ctx: AnyContext, synth: SynthSettings, pitch: number, level: number, when: number, hold: number, bpm: number, dest: AudioNode): Voice {
+function startOscVoice(ctx: AnyContext, synth: SynthSettings, pitch: number, level: number, when: number, hold: number, bpm: number, dest: AudioNode, fromPitch?: number): Voice {
   const plan = planVoice(synth, pitch, bpm);
   const points = adsrPoints(synth, level, hold);
   const end = when + points[points.length - 1].t + 0.01;
@@ -241,7 +241,7 @@ function startOscVoice(ctx: AnyContext, synth: SynthSettings, pitch: number, lev
     }
     return bus;
   };
-  const addOsc = (wave: OscWave, freq: number, gain: number, table?: PeriodicWave, pan?: number): GainNode => {
+  const addOsc = (wave: OscWave, freq: number, gain: number, table?: PeriodicWave, pan?: number, phase = 0): GainNode => {
     const o = ctx.createOscillator();
     if (table) o.setPeriodicWave(table);
     else o.type = wave;
@@ -250,7 +250,8 @@ function startOscVoice(ctx: AnyContext, synth: SynthSettings, pitch: number, lev
     g.gain.value = gain;
     o.connect(g);
     g.connect(busFor(pan));
-    o.start(when);
+    // A start a fraction of a period early is a start phase (the amp envelope is still closed then): free-running unison.
+    o.start(Math.max(0, when - phase / freq));
     o.stop(end);
     parts.push(o);
     oscNodes.push(o);
@@ -262,7 +263,7 @@ function startOscVoice(ctx: AnyContext, synth: SynthSettings, pitch: number, lev
     const { lo, hi } = morphRange(part.table!.pos, slot.amount);
     const toHigh = slot.amount >= 0; // the source value 1 sits at pos + amount: the high frame for a positive amount, the low one for a negative
     const fade = (frame: number, towardSource: boolean) => {
-      const g = addOsc(part.wave, part.freq, part.gain, tableWave(ctx, part.table!.id, frame), part.pan);
+      const g = addOsc(part.wave, part.freq, part.gain, tableWave(ctx, part.table!.id, frame), part.pan, part.phase);
       const fadeGain = ctx.createGain();
       // gain = source value (towardSource) or 1 - source value, with the bipolar LFO mapped to 0..1 around 0.5
       const bi = isBipolar(slot.source);
@@ -281,9 +282,34 @@ function startOscVoice(ctx: AnyContext, synth: SynthSettings, pitch: number, lev
     const target = o.osc === 'B' ? 'posB' : 'posA';
     const slot = o.table ? slots.find((m) => m.target === target) : undefined;
     if (o.table && slot) addMorph(o, slot);
-    else addOsc(o.wave, o.freq, o.gain, o.table ? tableWave(ctx, o.table.id, o.table.pos) : undefined, o.pan);
+    else addOsc(o.wave, o.freq, o.gain, o.table ? tableWave(ctx, o.table.id, o.table.pos) : undefined, o.pan, o.phase);
   }
   if (plan.sub) addOsc('sine', plan.sub.freq, plan.sub.gain);
+  if (plan.grit) {
+    // Grit: band-limited noise into every oscillator's detune (noise FM), scaled so its RMS is the plan's cents.
+    const n = ctx.createBufferSource({ pitchCorrection: false });
+    n.buffer = noiseBuffer(ctx);
+    n.loop = true;
+    const band = ctx.createBiquadFilter();
+    band.type = 'lowpass';
+    band.frequency.value = plan.grit.hz;
+    const depth = ctx.createGain();
+    depth.gain.value = plan.grit.cents / lowNoiseRms(plan.grit.hz, ctx.sampleRate);
+    n.connect(band);
+    band.connect(depth);
+    for (const o of oscNodes) depth.connect(o.detune);
+    n.start(when);
+    n.stop(end);
+    parts.push(n);
+  }
+  // Glide: a legato note starts at the pitch of the note before it and slides to its own (linear in cents = exponential in Hz).
+  const glide = glideTime(synth);
+  if (fromPitch !== undefined && glide > 0 && fromPitch !== pitch) {
+    for (const o of oscNodes) {
+      o.detune.setValueAtTime((fromPitch - pitch) * 100, when);
+      o.detune.linearRampToValueAtTime(0, when + glide);
+    }
+  }
   if (plan.noise > 0) {
     const n = ctx.createBufferSource({ pitchCorrection: false });
     n.buffer = noiseBuffer(ctx);
@@ -423,8 +449,9 @@ function startSynthVoice(
   dest: AudioNode,
   buffers: Map<string, AudioBuffer>,
   bpm: number,
+  fromPitch?: number,
 ): Voice | null {
-  if (isOscWave(synth.wave)) return startOscVoice(ctx, synth, pitch, level, when, hold, bpm, dest);
+  if (isOscWave(synth.wave)) return startOscVoice(ctx, synth, pitch, level, when, hold, bpm, dest, fromPitch);
   if (synth.wave === 'kit909') return startKitVoice(ctx, synth, pitch, level, when, dest);
   let osc: AudioBufferSourceNode | OscillatorNode;
   let sliceStart = 0;
@@ -504,6 +531,7 @@ function scheduleNotes(
   let openHat: { voice: Voice; at: number } | undefined; // a closed hat cuts the open hat before it
   // The track's MIDI effects (arpeggiator, step sequencer) rewrite the notes right before they are scheduled: live and export alike.
   const played = applyNoteFx(clip.notes ?? [], fx, clip.length);
+  const slides = glideTime(synth) > 0 ? glideSources(played) : null;
   for (const note of kit ? [...played].sort((a, b) => a.start - b.start) : played) {
     const start = clip.start + note.start;
     const end = Math.min(start + note.length, clipEnd, cutBar);
@@ -512,7 +540,9 @@ function scheduleNotes(
     if (begin >= end - 1e-9 || start >= clipEnd || begin >= toBar - 1e-9 || (!fresh && start < fromBar - 1e-9)) continue;
     const level = voicePeak(synth, note.velocity) * clipGainAt(clip, begin - clip.start);
     const at = time + (begin - fromBar) * spb;
-    const voice = startSynthVoice(ctx, synth, note.pitch, level, at, (end - begin) * spb, dest, buffers, 240 / spb);
+    // a note joined mid-way (the transport starts inside it) does not slide
+    const from = slides && begin === start ? slides.get(note) : undefined;
+    const voice = startSynthVoice(ctx, synth, note.pitch, level, at, (end - begin) * spb, dest, buffers, 240 / spb, from);
     if (voice) voices.push(voice);
     if (kit && voice) {
       const hit = padAt(note.pitch)?.id;
@@ -688,6 +718,8 @@ export class AudioEngine {
     this.master = null;
     this.analyser = null;
     this.mix = null;
+    this.noteBus = null;
+    this.noteTap = null;
     void old?.close().catch(() => undefined);
     const ctx = await this.ensureContext();
     if (this.project) this.syncMixer(this.project);
@@ -1061,7 +1093,9 @@ export class AudioEngine {
     if (!this.playing || this.project?.id !== project.id) this.syncMixer(project);
     this.liveNoteOff(pitch);
     const sustains = isOscWave(synth.wave) || (synth.wave === 'sample' && !synth.oneShot);
-    const voice = startSynthVoice(ctx, synth, pitch, voicePeak(synth, velocity), ctx.currentTime + 0.005, sustains ? 60 : 0.3, this.trackGain(track), this.buffers, project.bpm);
+    // legato on the keyboard: a key pressed while another is held glides from the newest held one
+    const held = [...this.live.keys()].pop();
+    const voice = startSynthVoice(ctx, synth, pitch, voicePeak(synth, velocity), ctx.currentTime + 0.005, sustains ? 60 : 0.3, this.trackGain(track), this.buffers, project.bpm, held);
     if (voice && sustains) this.live.set(pitch, voice);
   }
 
@@ -1083,7 +1117,43 @@ export class AudioEngine {
   async previewNote(synth: SynthSettings, pitch: number) {
     const ctx = await this.unlock();
     if (synth.wave === 'sample' && synth.sampleId) await this.loadBuffer(synth.sampleId).catch(() => undefined);
-    startSynthVoice(ctx, synth, pitch, voicePeak(synth, 0.8), ctx.currentTime + 0.01, 0.2, this.master!, this.buffers, this.project?.bpm ?? 150);
+    startSynthVoice(ctx, synth, pitch, voicePeak(synth, 0.8), ctx.currentTime + 0.01, 0.2, this.noteOut(ctx), this.buffers, this.project?.bpm ?? 150);
+  }
+
+  /** Auditioned notes go through one bus with a tap on it, so the synth's display can draw what they sound like. */
+  private noteBus: GainNode | null = null;
+  private noteTap: AnalyserNode | null = null;
+  private noteOut(ctx: AudioContext): GainNode {
+    if (!this.noteBus) {
+      this.noteBus = ctx.createGain();
+      this.noteBus.connect(this.master!);
+      this.noteTap = ctx.createAnalyser();
+      this.noteTap.fftSize = 1024;
+      this.noteBus.connect(this.noteTap);
+    }
+    return this.noteBus;
+  }
+
+  /**
+   * The waveform an instrument plays right now, for the oscilloscope in the synth's display: the track's output while the song or a
+   * controller plays it, else the auditioned notes (preset play button, keyboard). Fills `out` and returns its peak (0 = silence).
+   */
+  instrumentWave(trackId: string, out: Float32Array): number {
+    let best = 0;
+    for (const node of [this.mix?.meter(trackId), this.noteTap]) {
+      if (!node) continue;
+      const n = Math.min(out.length, node.fftSize);
+      const buf = new Float32Array(n);
+      node.getFloatTimeDomainData(buf);
+      let peak = 0;
+      for (const v of buf) peak = Math.max(peak, Math.abs(v));
+      if (peak > best) {
+        best = peak;
+        out.fill(0);
+        out.set(buf);
+      }
+    }
+    return best;
   }
 
   /** Audition a library sample at the project tempo (see `startPreview`). */

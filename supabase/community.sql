@@ -309,3 +309,115 @@ begin
     execute format('grant execute on function %s to authenticated', f);
   end loop;
 end $$;
+
+-- =====================================================================
+-- Profile pictures, push notifications, call messages (2026-10-23).
+-- =====================================================================
+
+alter table public.profiles add column if not exists avatar_url text check (avatar_url is null or char_length(avatar_url) <= 500);
+
+-- Public bucket: profile pictures are shown to everyone who sees the profile. Files: <user_id>/avatar.jpg
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 1048576, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do nothing;
+
+drop policy if exists "upload own avatar" on storage.objects;
+create policy "upload own avatar" on storage.objects for insert to authenticated
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "replace own avatar" on storage.objects;
+create policy "replace own avatar" on storage.objects for update to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "read own avatar files" on storage.objects;
+create policy "read own avatar files" on storage.objects for select to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "delete own avatar" on storage.objects;
+create policy "delete own avatar" on storage.objects for delete to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- 'call' = "started a video call" (the app shows a join button and notifies the room).
+alter table public.messages add column if not exists kind text not null default 'text' check (kind in ('text', 'call'));
+-- Set once the push for this message went out (push_targets hands the targets out only once).
+alter table public.messages add column if not exists notified_at timestamptz;
+
+-- Web Push subscriptions of a browser / home-screen app. Clients only see and remove their own.
+create table if not exists public.push_subscriptions (
+  endpoint text primary key check (char_length(endpoint) <= 1000),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  p256dh text not null check (char_length(p256dh) <= 200),
+  auth text not null check (char_length(auth) <= 100),
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subscriptions_user on public.push_subscriptions (user_id);
+alter table public.push_subscriptions enable row level security;
+drop policy if exists "see own push subscriptions" on public.push_subscriptions;
+create policy "see own push subscriptions" on public.push_subscriptions for select to authenticated using (auth.uid() = user_id);
+drop policy if exists "remove own push subscriptions" on public.push_subscriptions;
+create policy "remove own push subscriptions" on public.push_subscriptions for delete to authenticated using (auth.uid() = user_id);
+
+-- Register this device for the caller (a device that was signed in with another account moves over).
+create or replace function public.save_push_subscription(p_endpoint text, p_p256dh text, p_auth text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not_authenticated'; end if;
+  if p_endpoint !~ '^https://' then raise exception 'invalid_endpoint'; end if;
+  insert into public.push_subscriptions (endpoint, user_id, p256dh, auth) values (p_endpoint, auth.uid(), p_p256dh, p_auth)
+  on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, created_at = now();
+end;
+$$;
+
+-- What to push for a message the caller just wrote: who gets it and what it says. Only the author, only
+-- within 5 minutes and only once (notified_at). The endpoints are useless without the server's VAPID key.
+create or replace function public.push_targets(p_message bigint) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  m public.messages;
+  r public.rooms;
+  sender text;
+  sample_name text;
+  targets jsonb;
+begin
+  if uid is null then raise exception 'not_authenticated'; end if;
+  select * into m from public.messages where id = p_message;
+  if not found or m.user_id <> uid then raise exception 'not_found'; end if;
+  if m.notified_at is not null or m.created_at < now() - interval '5 minutes' then
+    return jsonb_build_object('targets', '[]'::jsonb);
+  end if;
+  update public.messages set notified_at = now() where id = p_message;
+  select * into r from public.rooms where id = m.room_id;
+  select display_name into sender from public.profiles where user_id = uid;
+  if m.sample_id is not null then select name into sample_name from public.community_samples where id = m.sample_id; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth)), '[]'::jsonb)
+    into targets
+    from public.push_subscriptions s
+    join public.room_members rm on rm.user_id = s.user_id and rm.room_id = m.room_id
+    where s.user_id <> uid;
+  return jsonb_build_object(
+    'room_id', m.room_id, 'room_kind', r.kind, 'room_name', r.name,
+    'sender', coalesce(sender, 'Jemand'), 'kind', m.kind, 'body', left(m.body, 140), 'sample', sample_name,
+    'targets', targets);
+end;
+$$;
+
+-- Drop a subscription the push service reported as gone (404/410); only for members of a shared room.
+create or replace function public.forget_push_endpoint(p_endpoint text) returns void
+language sql security definer set search_path = public as $$
+  delete from public.push_subscriptions s
+  where s.endpoint = p_endpoint
+    and exists (
+      select 1 from public.room_members a join public.room_members b on a.room_id = b.room_id
+      where a.user_id = auth.uid() and b.user_id = s.user_id
+    );
+$$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array[
+    'public.save_push_subscription(text, text, text)', 'public.push_targets(bigint)', 'public.forget_push_endpoint(text)'
+  ] loop
+    execute format('revoke all on function %s from public, anon', f);
+    execute format('grant execute on function %s to authenticated', f);
+  end loop;
+end $$;

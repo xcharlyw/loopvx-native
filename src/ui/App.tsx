@@ -48,8 +48,10 @@ import { openWindow, refitWindows } from '../lib/windowActions';
 import { isFloatPanel, type WinId } from '../lib/windows';
 import type { ReactNode } from 'react';
 import { leaveChat } from '../lib/call';
-import { initSocial, watchSocialAuth } from '../lib/social';
+import { watchNotificationTaps } from '../lib/push';
+import { initSocial, openChatWith, watchSocialAuth } from '../lib/social';
 import { CallDock } from './CallDock';
+import { IncomingCall } from './IncomingCall';
 import { CommunityPanel } from './CommunityPanel';
 
 const getStateBrowserW = () => getState().browserW;
@@ -199,6 +201,7 @@ function Shell() {
         ))}
       </View>
       <CallDock />
+      <IncomingCall top={insets.top + 8} />
       <ExportProgressCard bottom={96 + insets.bottom} />
       <SampleDragGhost />
     </View>
@@ -276,6 +279,7 @@ export function App() {
     watchSocialAuth(() => void leaveChat());
     void getSession()
       .then(() => initSocial())
+      .then(() => watchNotificationTaps((roomId) => openChatWith(roomId)))
       .catch((e) => console.warn('Community nicht verfügbar', e));
     void bootMidi();
   }, []);

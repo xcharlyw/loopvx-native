@@ -5,6 +5,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { Message, Profile, Room } from '../types';
 import { friendIds, profileName, socialErrorMessage } from './sharing';
 import { getState as getAppState, setState as setAppState, toast } from './store';
+import { PUSH_ENDPOINT } from '../config';
 import { getSession, supabase } from './supabase';
 
 export interface SocialState {
@@ -19,6 +20,8 @@ export interface SocialState {
   unread: Record<string, number>;
   messages: Record<string, Message[]>;
   activeRoomId: string | null;
+  /** Someone started a video call in one of my rooms (shown as a banner until joined, dismissed or 60 s old). */
+  incomingCall: { roomId: string; userId: string; at: number } | null;
 }
 
 let state: SocialState = {
@@ -32,6 +35,7 @@ let state: SocialState = {
   unread: {},
   messages: {},
   activeRoomId: null,
+  incomingCall: null,
 };
 const listeners = new Set<() => void>();
 
@@ -90,9 +94,17 @@ interface ProfileRow {
   user_id: string;
   handle: string;
   display_name: string;
+  avatar_url?: string | null;
 }
 
-const toProfile = (r: ProfileRow): Profile => ({ userId: r.user_id, handle: r.handle, displayName: r.display_name });
+const PROFILE_COLUMNS = 'user_id, handle, display_name, avatar_url';
+
+const toProfile = (r: ProfileRow): Profile => ({
+  userId: r.user_id,
+  handle: r.handle,
+  displayName: r.display_name,
+  avatarUrl: r.avatar_url ?? undefined,
+});
 
 function cacheProfiles(list: Profile[]) {
   if (!list.length) return;
@@ -105,7 +117,7 @@ function cacheProfiles(list: Profile[]) {
 export async function loadProfiles(ids: string[]): Promise<void> {
   const missing = [...new Set(ids)].filter((id) => !state.profiles.has(id));
   if (!missing.length) return;
-  const { data, error } = await client().from('profiles').select('user_id, handle, display_name').in('user_id', missing);
+  const { data, error } = await client().from('profiles').select(PROFILE_COLUMNS).in('user_id', missing);
   if (error) fail(error);
   cacheProfiles(((data ?? []) as ProfileRow[]).map(toProfile));
 }
@@ -118,7 +130,7 @@ export async function saveProfile(handle: string, displayName: string): Promise<
   const { data, error } = await client()
     .from('profiles')
     .upsert({ user_id: me(), handle, display_name: displayName.trim() })
-    .select('user_id, handle, display_name')
+    .select(PROFILE_COLUMNS)
     .single();
   if (error) fail(error);
   const profile = toProfile(data as ProfileRow);
@@ -131,7 +143,7 @@ export async function searchProfiles(query: string): Promise<Profile[]> {
   if (q.length < 2) return [];
   const { data, error } = await client()
     .from('profiles')
-    .select('user_id, handle, display_name')
+    .select(PROFILE_COLUMNS)
     .or(`handle.ilike.${q}%,display_name.ilike.%${q}%`)
     .neq('user_id', me())
     .limit(20);
@@ -204,8 +216,11 @@ interface MessageRow {
   user_id: string;
   body: string;
   sample_id: string | null;
+  kind?: 'text' | 'call';
   created_at: string;
 }
+
+const MESSAGE_COLUMNS = 'id, room_id, user_id, body, sample_id, kind, created_at';
 
 const toMessage = (r: MessageRow): Message => ({
   id: r.id,
@@ -213,6 +228,7 @@ const toMessage = (r: MessageRow): Message => ({
   userId: r.user_id,
   body: r.body,
   sampleId: r.sample_id,
+  kind: r.kind ?? 'text',
   createdAt: Date.parse(r.created_at),
 });
 
@@ -233,7 +249,7 @@ export async function openRoom(roomId: string | null): Promise<void> {
   if (!roomId) return;
   const { data, error } = await client()
     .from('messages')
-    .select('id, room_id, user_id, body, sample_id, created_at')
+    .select(MESSAGE_COLUMNS)
     .eq('room_id', roomId)
     .order('created_at', { ascending: false })
     .limit(100);
@@ -243,16 +259,45 @@ export async function openRoom(roomId: string | null): Promise<void> {
   void client().rpc('mark_room_read', { p_room: roomId });
 }
 
-export async function sendMessage(roomId: string, body: string, sampleId: string | null = null): Promise<void> {
+export async function sendMessage(roomId: string, body: string, sampleId: string | null = null, kind: Message['kind'] = 'text'): Promise<void> {
   const text = body.trim().slice(0, 2000);
   if (!text && !sampleId) return;
   const { data, error } = await client()
     .from('messages')
-    .insert({ room_id: roomId, user_id: me(), body: text, sample_id: sampleId })
-    .select('id, room_id, user_id, body, sample_id, created_at')
+    .insert({ room_id: roomId, user_id: me(), body: text, sample_id: sampleId, kind })
+    .select(MESSAGE_COLUMNS)
     .single();
   if (error) fail(error);
-  addMessage(toMessage(data as MessageRow));
+  const m = toMessage(data as MessageRow);
+  addMessage(m);
+  void notifyRoom(m.id);
+}
+
+/**
+ * Ask api/push.ts to send the push notifications for a message I just wrote. Best effort: the message is
+ * already in the room; a server without push keys (503) or a member without notifications simply gets none.
+ */
+async function notifyRoom(messageId: number): Promise<void> {
+  try {
+    const session = await getSession();
+    if (!session) return;
+    await fetch(PUSH_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ messageId }),
+    });
+  } catch (e) {
+    console.warn('Benachrichtigung nicht gesendet', e);
+  }
+}
+
+/** Tell the room that I started a video call (they get a "Beitreten" banner and a push). */
+export async function announceCall(roomId: string): Promise<void> {
+  await sendMessage(roomId, 'Video-Call gestartet', null, 'call');
+}
+
+export function dismissIncomingCall() {
+  set({ incomingCall: null });
 }
 
 /** Open (or create) the direct chat with a friend. */
@@ -293,6 +338,14 @@ function onIncoming(m: Message) {
   const known = state.rooms.some((r) => r.id === m.roomId);
   addMessage(m);
   if (m.userId === state.me) return;
+  if (m.kind === 'call') {
+    set({ incomingCall: { roomId: m.roomId, userId: m.userId, at: Date.now() } });
+    const callAt = m.createdAt;
+    setTimeout(() => {
+      if (state.incomingCall?.roomId === m.roomId && Date.now() - callAt >= 59_000) dismissIncomingCall();
+    }, 60_000);
+    void loadProfiles([m.userId]);
+  }
   const app = getAppState();
   const visible = state.activeRoomId === m.roomId && app.panel === 'community' && app.communityTab === 'chats';
   if (visible) {
@@ -301,7 +354,7 @@ function onIncoming(m: Message) {
   }
   set({ unread: { ...state.unread, [m.roomId]: (state.unread[m.roomId] ?? 0) + 1 } });
   if (!known) void loadRooms().catch(() => undefined);
-  void loadProfiles([m.userId]).then(() => toast(`💬 ${nameOf(m.userId)}: ${m.body.slice(0, 60) || 'hat ein Sample geschickt'}`));
+  if (m.kind !== 'call') void loadProfiles([m.userId]).then(() => toast(`💬 ${nameOf(m.userId)}: ${m.body.slice(0, 60) || 'hat ein Sample geschickt'}`));
 }
 
 /** Load the signed-in user's social data and start listening for messages. Safe to call repeatedly. */
@@ -314,7 +367,7 @@ export async function initSocial(): Promise<void> {
   const id = session.user.id;
   set({ me: id });
   try {
-    const { data, error } = await client().from('profiles').select('user_id, handle, display_name').eq('user_id', id).maybeSingle();
+    const { data, error } = await client().from('profiles').select(PROFILE_COLUMNS).eq('user_id', id).maybeSingle();
     if (error) fail(error);
     const profile = data ? toProfile(data as ProfileRow) : null;
     if (profile) cacheProfiles([profile]);
@@ -350,10 +403,33 @@ export function watchSocialAuth(onSignedOut: () => void) {
     if (event === 'SIGNED_OUT') {
       if (channel) void client().removeChannel(channel);
       channel = null;
-      set({ me: null, profile: null, profiles: new Map(), following: [], followers: [], rooms: [], unread: {}, messages: {}, activeRoomId: null });
+      set({ me: null, profile: null, profiles: new Map(), following: [], followers: [], rooms: [], unread: {}, messages: {}, activeRoomId: null, incomingCall: null });
       onSignedOut();
     } else if (event === 'SIGNED_IN' && state.me === null) {
       void initSocial().catch(() => undefined);
     }
   });
+}
+
+/** Upload a new profile picture (already a small JPEG/PNG/WebP, see avatarImage) and point the profile at it. */
+export async function setAvatar(image: { data: Blob | ArrayBuffer; type: string }): Promise<void> {
+  const id = me();
+  const path = `${id}/avatar.${image.type === 'image/png' ? 'png' : image.type === 'image/webp' ? 'webp' : 'jpg'}`;
+  const up = await client().storage.from('avatars').upload(path, image.data, { upsert: true, contentType: image.type });
+  if (up.error) fail(up.error);
+  const url = `${client().storage.from('avatars').getPublicUrl(path).data.publicUrl}?v=${Date.now()}`;
+  const { data, error } = await client().from('profiles').update({ avatar_url: url }).eq('user_id', id).select(PROFILE_COLUMNS).single();
+  if (error) fail(error);
+  const profile = toProfile(data as ProfileRow);
+  cacheProfiles([profile]);
+  set({ profile });
+}
+
+export async function removeAvatar(): Promise<void> {
+  const id = me();
+  const { data, error } = await client().from('profiles').update({ avatar_url: null }).eq('user_id', id).select(PROFILE_COLUMNS).single();
+  if (error) fail(error);
+  const profile = toProfile(data as ProfileRow);
+  cacheProfiles([profile]);
+  set({ profile });
 }

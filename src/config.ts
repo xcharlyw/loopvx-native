@@ -20,6 +20,8 @@ export const VOCALS_ENDPOINT = `${API_BASE}/vocals`;
 export const VOICE_ENDPOINT = `${API_BASE}/voice`;
 /** Stem separation (ElevenLabs; the tune and its stems travel through the user's Drive). */
 export const STEMS_ENDPOINT = `${API_BASE}/stems`;
+/** Web Push for the community chats (POST after a message; GET = the VAPID public key). */
+export const PUSH_ENDPOINT = `${API_BASE}/push`;
 /** Gemini arrangement planner (the key stays on the server). */
 export const ARRANGE_ENDPOINT = `${API_BASE}/arrange`;
 /** Splice connection (OAuth + MCP proxy; the user's Splice tokens stay on the device). */

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
 import { C, font } from '../constants/theme';
-import { callsSupported, joinChat, leaveChat, toggleTrack, useChat } from '../lib/call';
+import { callsSupported, getChat, joinChat, leaveChat, toggleTrack, useChat } from '../lib/call';
 import { MAX_PARTICIPANTS } from '../lib/callMath';
 import { getSharedSamples, importSharedSample, shareSample } from '../lib/community';
 import { uid } from '../lib/project';
 import { MAX_ROOM_MEMBERS, communitySampleId, isShareable, roomTitle } from '../lib/sharing';
-import { addCollabMember, useFriends, leaveCollab, nameOf, openRoom, sendMessage, useSocial } from '../lib/social';
+import { addCollabMember, announceCall, getSocial, useFriends, leaveCollab, nameOf, openRoom, sendMessage, useSocial } from '../lib/social';
 import { errorText, toast, useStore } from '../lib/store';
 import type { CommunitySample } from '../types';
 import { s } from './communityStyles';
@@ -14,7 +14,20 @@ import { confirmDestructive } from './confirm';
 import { Check, Download, Mic, MicOff, Upload, Video, VideoOff } from './icons';
 import { Btn, Chip, IconBtn, Section, Txt, iconColor } from './kit';
 import { SamplePicker } from './SamplePicker';
+import { Avatar } from './Avatar';
 import { VideoTile } from './VideoTile';
+
+/**
+ * Join the room's call; whoever is alone in it after the presence sync started it, so the room gets a
+ * "Video-Call gestartet" message (a banner in the app and a push for the others).
+ */
+export async function startOrJoinCall(roomId: string) {
+  await joinChat({ room: roomId, self: { id: uid(), name: getSocial().profile?.displayName ?? 'Producer' }, video: true, audio: true });
+  setTimeout(() => {
+    const c = getChat();
+    if (c.status === 'live' && c.room === roomId && c.peers.length === 0) void announceCall(roomId).catch(() => undefined);
+  }, 1500);
+}
 
 /** One chat room: members, the video call, the messages (with sample attachments) and the composer. */
 export function RoomView({ roomId }: { roomId: string }) {
@@ -33,6 +46,8 @@ export function RoomView({ roomId }: { roomId: string }) {
   // null = not visible anymore (deleted or unshared)
   const [shared, setShared] = useState<Map<string, CommunitySample | null>>(new Map());
   const scroll = useRef<ScrollView>(null);
+  const callStatus = useChat((st) => st.status);
+  const callRoom = useChat((st) => st.room);
 
   // Metadata for sample attachments.
   const sampleIds = useMemo(() => [...new Set((messages ?? []).flatMap((m) => (m.sampleId ? [m.sampleId] : [])))], [messages]);
@@ -134,8 +149,26 @@ export function RoomView({ roomId }: { roomId: string }) {
         {messages?.length === 0 && <Txt style={[s.note, { fontSize: 12 }]}>Noch keine Nachrichten. Schreib was oder schick ein Sample.</Txt>}
         {messages?.map((m) => {
           const c = m.sampleId ? shared.get(m.sampleId) : undefined;
+          if (m.kind === 'call') {
+            return (
+              <View key={m.id} style={[s.row, { flexWrap: 'nowrap', padding: 8, borderRadius: 8, backgroundColor: C.panel2 }]}>
+                <Avatar profile={profiles.get(m.userId)} name={nameOf(m.userId)} size={24} />
+                <Txt numberOfLines={2} style={{ flex: 1, fontSize: 13 }}>
+                  📹 <Txt style={[font(700), { fontSize: 13 }]}>{nameOf(m.userId)}</Txt> {m.userId === me ? 'hast' : 'hat'} einen Video-Call gestartet ·{' '}
+                  {new Date(m.createdAt).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}
+                </Txt>
+                {m.userId !== me && callsSupported() && !(callStatus !== 'idle' && callRoom === roomId) && (
+                  <Btn small kind="primary" disabled={callStatus !== 'idle'} onPress={() => void startOrJoinCall(roomId)}>
+                    Beitreten
+                  </Btn>
+                )}
+              </View>
+            );
+          }
           return (
-            <View key={m.id}>
+            <View key={m.id} style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+              <Avatar profile={profiles.get(m.userId)} name={nameOf(m.userId)} size={24} />
+              <View style={{ flex: 1, minWidth: 0 }}>
               <Txt style={{ fontSize: 13 }}>
                 <Txt style={[font(700), { fontSize: 13, color: m.userId === me ? C.muted : C.accent }]}>{nameOf(m.userId)} </Txt>
                 {m.body || (m.sampleId ? '' : <Txt style={[s.note, { fontSize: 13 }]}>Sample entfernt</Txt>)}
@@ -159,6 +192,7 @@ export function RoomView({ roomId }: { roomId: string }) {
                     ))}
                 </View>
               )}
+              </View>
             </View>
           );
         })}
@@ -210,7 +244,7 @@ function CallSection({ roomId }: { roomId: string }) {
         <Btn
           small
           disabled={elsewhere || !supported}
-          onPress={() => void joinChat({ room: roomId, self: { id: uid(), name: profile?.displayName ?? 'Producer' }, video: true, audio: true })}
+          onPress={() => void startOrJoinCall(roomId)}
         >
           <Video size={14} />
           Video-Call

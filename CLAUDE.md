@@ -120,6 +120,10 @@ Karl works on a wide iPhone (Pro Max, 430 pt). Checked with Playwright `devices[
 - **Track headers**: 132 px wide on a phone (`layout(small).headerW`), M/S/FX/A get `ROW_SLOP` (10 pt above and below, ~44 pt touch height).
 - **Mixer button toggles** (a second tap closes, lit while open). On a phone the full-size mixer docks above the transport bar (`PHONE_MIXER` = 62 % of the height in
   `placementFor`, tested) instead of covering it, so the button stays reachable; the ✦ buttons hide while any panel is open on a phone.
+- **Track sheet** (`TrackPanel`): name + colour, then big **tiles** for the main views (MIDI: ＋ MIDI-Clip at the playhead, Sound, Geräte, Automation, Arp · Seq,
+  .mid laden; audio: Geräte, Automation) with a one-line state each, then Instrument chips, Effekte, and the rarer Position / Gruppe / Spurtyp / Einfrieren / Löschen.
+  It used to start with name, position and freeze texts, and the clip/sound buttons were below the fold. "+ Audio" / "+ MIDI" select the new track (`addTrackAndSelect`).
+- **Piano roll**: a "🎲 <style>" button in the top toolbar rolls the chosen generator style without scrolling below the grid.
 
 ## Panel sizes (Sheet)
 

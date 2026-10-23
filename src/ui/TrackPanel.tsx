@@ -11,7 +11,7 @@ import { MAX_TRACK_NAME, TRACK_COLORS, groupMembers, groupOf, groupTracks, mapTr
 import { getState, setState, toast, updateProject, useStore } from '../lib/store';
 import type { TrackFx } from '../types';
 import { confirmDestructive } from './confirm';
-import { Plus, Trash } from './icons';
+import { Trash } from './icons';
 import { Btn, Chip, Section, Txt } from './kit';
 import { hz, Param, pct } from './Param';
 import { Sheet } from './Sheet';
@@ -65,9 +65,12 @@ export function TrackPanel() {
     if (!getState().project.tracks.some((t) => t.id === trackId)) setState({ panel: 'none' });
   };
 
+  const lanes = track.automation?.length ?? 0;
+  const noteFx = track.arp?.on ? 'Arpeggiator an' : track.seq?.on ? 'Sequencer an' : 'aus';
+
   return (
     <Sheet title="Spur bearbeiten">
-      <Section title="Name">
+      <Section title="Name & Farbe">
         <TextInput
           style={s.input}
           value={value}
@@ -81,52 +84,13 @@ export function TrackPanel() {
           onSubmitEditing={finish}
           accessibilityLabel="Spurname"
         />
-        <Txt style={s.note}>Tipp: Ein langer Druck auf den Spurnamen öffnet diese Ansicht auch direkt.</Txt>
-      </Section>
-
-      <Section title="Position und Kopie">
-        <View style={s.buttons}>
-          <Btn small disabled={trackIndex <= 0} accessibilityLabel="Spur nach oben" onPress={() => updateProject((p) => moveTrack(p, trackId, -1), { reschedule: false })}>
-            ▲ Nach oben
-          </Btn>
-          <Btn small disabled={trackIndex >= project.tracks.length - 1} accessibilityLabel="Spur nach unten" onPress={() => updateProject((p) => moveTrack(p, trackId, 1), { reschedule: false })}>
-            ▼ Nach unten
-          </Btn>
-          <Btn small accessibilityLabel="Spur duplizieren" onPress={duplicateSelectedTrack}>
-            ⧉ Duplizieren
-          </Btn>
-        </View>
-        <Txt style={s.note}>{`Spur ${trackIndex + 1} von ${project.tracks.length}. Mit dem Pfeil im Fenster-Kopf (⌄) siehst du die Spuren dabei im Arrangement.`}</Txt>
-      </Section>
-
-      {kind !== 'group' && (
-        <Section title="Einfrieren">
-          <Txt style={s.note}>
-            {track.frozen
-              ? 'Eingefroren: die Spur spielt als fertiges Audio und braucht kaum CPU. Änderst du Clips, Instrument, Geräte oder Effekte, taut sie von selbst auf.'
-              : 'Rechnet den Klang der Spur (Instrument, Geräte, Effekte, Pump, Automation) zu Audio, das stattdessen spielt. Schont die CPU am iPhone, wenn viele Synths laufen. Nur die Lautstärke bleibt live (Pan ist eingerechnet).'}
-          </Txt>
-          <View style={s.buttons}>
-            {track.frozen ? (
-              <Btn accessibilityLabel="Spur auftauen" onPress={() => void unfreezeSelectedTrack()}>
-                ❄ Auftauen
-              </Btn>
-            ) : (
-              <Btn disabled={!track.clips.length} accessibilityLabel="Spur einfrieren" onPress={() => void freezeSelectedTrack()}>
-                ❄ Einfrieren
-              </Btn>
-            )}
-          </View>
-        </Section>
-      )}
-
-      <Section title="Farbe">
         <View style={s.swatches}>
           {TRACK_COLORS.map((color) => (
             <Pressable
               key={color}
               accessibilityLabel={`Farbe ${color}`}
               accessibilityState={{ selected: track.color === color }}
+              hitSlop={4}
               onPress={() => updateProject((p) => mapTrack(p, trackId, (t) => ({ ...t, color })), { reschedule: false })}
               style={[s.swatch, { backgroundColor: color }, track.color === color && s.swatchOn]}
             />
@@ -134,51 +98,50 @@ export function TrackPanel() {
         </View>
       </Section>
 
-      <GroupSection trackId={trackId} />
+      {/* What a producer reaches for most sits on top as big tiles; the rarer settings follow below. */}
+      <View style={s.tiles}>
+        {kind === 'midi' && (
+          <>
+            <Tile title="＋ MIDI-Clip" sub="am Playhead" primary label="MIDI-Clip am Playhead" onPress={() => createMidiClipOnTrack(trackId)} />
+            <Tile title="Sound" sub={soundName} label="Sound bearbeiten" onPress={() => setState({ panel: 'instrument' })} />
+          </>
+        )}
+        <Tile title="Geräte" sub={devices.length ? devices.map((d) => DEVICE_DEFS[d.type]?.label ?? d.type).join(' → ') : 'leer'} label="Geräte öffnen" onPress={() => setState({ devicesFor: 'track', panel: 'devices' })} />
+        <Tile
+          title="Automation"
+          sub={lanes ? track.automation!.map((l) => paramDef(track, l.param).label).join(', ') : 'keine Kurven'}
+          label="Automation öffnen"
+          onPress={() => setState({ panel: 'automation' })}
+        />
+        {kind === 'midi' && (
+          <>
+            <Tile title="Arp · Seq" sub={noteFx} label="MIDI-Effekte öffnen" onPress={() => setState({ panel: 'notefx' })} />
+            <Tile title=".mid laden" sub="Datei importieren" label=".mid importieren" onPress={() => void importMidiToTrack(trackId)} />
+          </>
+        )}
+      </View>
 
-      {kind !== 'group' && (
-      <Section title="Spurtyp">
-        <View style={s.buttons}>
-          <Chip variant={kind === 'audio' ? 'on' : 'ghost'} onPress={() => pickKind('audio')}>
-            Audio
-          </Chip>
-          <Chip variant={kind === 'midi' ? 'on' : 'ghost'} onPress={() => pickKind('midi')}>
-            MIDI
-          </Chip>
-        </View>
-        <Txt style={s.note}>
-          {kind === 'midi'
-            ? 'MIDI-Spur: Noten in der Piano Roll, gespielt von einem Instrument (Synth, Sampler oder Drum-Synth).'
-            : 'Audio-Spur: Loops und Samples aus der Bibliothek. Für Noten und Synth lege eine MIDI-Spur an (der Spurtyp lässt sich nur bei leeren Spuren ändern).'}
-        </Txt>
-      </Section>
+      {kind === 'midi' && (
+        <Section title="Instrument">
+          <View style={s.buttons}>
+            {INSTRUMENT_KINDS.map((k) => (
+              <Chip
+                key={k.kind}
+                variant={instrumentKind(synth.wave) === k.kind ? 'on' : 'ghost'}
+                accessibilityLabel={`Instrument ${k.title}`}
+                onPress={() => {
+                  if (instrumentKind(synth.wave) === k.kind) return;
+                  updateProject((p) => mapTrack(p, trackId, (t) => withInstrumentKind(t, k.kind, getState().samples[0]?.id)));
+                  if (k.kind === 'sample' && !getState().samples.length) toast('Lade zuerst ein Sample in die Bibliothek.');
+                }}
+              >
+                {k.title}
+              </Chip>
+            ))}
+          </View>
+          <Txt style={s.note}>Ein anderes Instrument ersetzt den Klang der Spur (ihre Effekte werden zurückgesetzt).</Txt>
+        </Section>
       )}
-
-      <Section title="Geräte">
-        <Txt style={s.note}>
-          {devices.length
-            ? `${devices.map((d) => DEVICE_DEFS[d.type]?.label ?? d.type).join(' → ')}`
-            : 'Steckplätze für Effekte: EQ, Compressor, Saturator, Echo, Reverb, Chorus, Filter, Limiter, Utility.'}
-        </Txt>
-        <View style={s.buttons}>
-          <Btn kind={devices.length ? 'default' : 'primary'} accessibilityLabel="Geräte öffnen" onPress={() => setState({ devicesFor: 'track', panel: 'devices' })}>
-            {devices.length ? `Geräte (${devices.length})` : 'Geräte öffnen'}
-          </Btn>
-        </View>
-      </Section>
-
-      <Section title="Automation">
-        <Txt style={s.note}>
-          {track.automation?.length
-            ? `Kurven für: ${track.automation.map((l) => paramDef(track, l.param).label).join(', ')}`
-            : 'Lass Filter, Drive, Hall, Echo, Lautstärke oder Pan über das Arrangement laufen: Filter-Sweeps, Hall-Würfe vor dem Drop, Ausblenden.'}
-        </Txt>
-        <View style={s.buttons}>
-          <Btn kind={track.automation?.length ? 'default' : 'primary'} accessibilityLabel="Automation öffnen" onPress={() => setState({ panel: 'automation' })}>
-            {track.automation?.length ? `Automation (${track.automation.length})` : 'Automation öffnen'}
-          </Btn>
-        </View>
-      </Section>
 
       <Section title="Effekte">
         <Param
@@ -214,7 +177,7 @@ export function TrackPanel() {
           </View>
         )}
         <Param label="Pan" value={fx.pan} min={-1} max={1} text={panText(fx.pan)} onChange={(v) => setFx({ pan: Math.abs(v) < 0.05 ? 0 : Math.round(v * 100) / 100 })} />
-        <Txt style={[s.note, { marginTop: 10 }]}>Filter: links Lowpass, rechts Highpass, Mitte aus. Pump duckt die Spur auf jedem Beat wie ein Sidechain zur Kick (ideal für Rumble, Bass und Pads). Delay läuft im punktierten Achtel zum Projekttempo.</Txt>
+        <Txt style={[s.note, { marginTop: 10 }]}>Filter: links Lowpass, rechts Highpass. Pump duckt die Spur wie ein Sidechain zur Kick. Delay im punktierten Achtel.</Txt>
         {!fxIsDefault(track.fx) && (
           <View style={[s.buttons, { marginTop: 10 }]}>
             <Btn small onPress={() => updateProject((p) => mapTrack(p, trackId, (t) => ({ ...t, fx: undefined })), { reschedule: false })}>
@@ -224,63 +187,79 @@ export function TrackPanel() {
         )}
       </Section>
 
-      {kind === 'midi' && (
-        <>
-      <Section title="MIDI">
-        <Txt style={[s.note, { marginTop: 0, marginBottom: 10 }]}>
-          MIDI-Clips spielen das Instrument dieser Spur. Noten setzt du in der Piano Roll (Clip zweimal antippen).
-        </Txt>
+      <Section title="Position und Kopie">
         <View style={s.buttons}>
-          <Btn small kind="primary" onPress={() => createMidiClipOnTrack(trackId)}>
-            <Plus size={14} color={C.accentInk} />
-            MIDI-Clip am Playhead
+          <Btn small disabled={trackIndex <= 0} accessibilityLabel="Spur nach oben" onPress={() => updateProject((p) => moveTrack(p, trackId, -1), { reschedule: false })}>
+            ▲ Nach oben
           </Btn>
-          <Btn small onPress={() => void importMidiToTrack(trackId)}>
-            .mid importieren
+          <Btn small disabled={trackIndex >= project.tracks.length - 1} accessibilityLabel="Spur nach unten" onPress={() => updateProject((p) => moveTrack(p, trackId, 1), { reschedule: false })}>
+            ▼ Nach unten
+          </Btn>
+          <Btn small accessibilityLabel="Spur duplizieren" onPress={duplicateSelectedTrack}>
+            ⧉ Duplizieren
           </Btn>
         </View>
+        <Txt style={s.note}>{`Spur ${trackIndex + 1} von ${project.tracks.length}.`}</Txt>
       </Section>
 
-      <Section title="Sound">
-        <Txt style={s.soundName}>{soundName}</Txt>
-        <View style={[s.buttons, { marginTop: 8 }]}>
-          {INSTRUMENT_KINDS.map((k) => (
-            <Chip
-              key={k.kind}
-              variant={instrumentKind(synth.wave) === k.kind ? 'on' : 'ghost'}
-              accessibilityLabel={`Instrument ${k.title}`}
-              onPress={() => {
-                if (instrumentKind(synth.wave) === k.kind) return;
-                updateProject((p) => mapTrack(p, trackId, (t) => withInstrumentKind(t, k.kind, getState().samples[0]?.id)));
-                if (k.kind === 'sample' && !getState().samples.length) toast('Lade zuerst ein Sample in die Bibliothek.');
-              }}
-            >
-              {k.title}
+      <GroupSection trackId={trackId} />
+
+      {kind !== 'group' && (
+        <Section title="Spurtyp">
+          <View style={s.buttons}>
+            <Chip variant={kind === 'audio' ? 'on' : 'ghost'} onPress={() => pickKind('audio')}>
+              Audio
             </Chip>
-          ))}
-        </View>
-        <Txt style={s.note}>Der Synth, der Sampler und die Drums haben je ein eigenes Fenster. Wechselst du das Instrument, ersetzt es den Klang der Spur (die Effekte der Spur werden zurückgesetzt).</Txt>
-        <View style={[s.buttons, { marginTop: 10 }]}>
-          <Btn kind="primary" onPress={() => setState({ panel: 'instrument' })}>
-            Sound bearbeiten
-          </Btn>
-          <Btn accessibilityLabel="MIDI-Effekte öffnen" onPress={() => setState({ panel: 'notefx' })}>
-            Arpeggiator · Sequencer
-          </Btn>
-        </View>
-      </Section>
-        </>
+            <Chip variant={kind === 'midi' ? 'on' : 'ghost'} onPress={() => pickKind('midi')}>
+              MIDI
+            </Chip>
+          </View>
+          <Txt style={s.note}>Nur bei leeren Spuren änderbar.</Txt>
+        </Section>
       )}
 
-      <Section title="Spur">
-        <View style={{ flexDirection: 'row' }}>
-          <Btn kind="danger" onPress={() => void remove()}>
-            <Trash size={16} color={C.danger} />
-            Spur löschen
-          </Btn>
-        </View>
-      </Section>
+      {kind !== 'group' && (
+        <Section title="Einfrieren">
+          <Txt style={s.note}>
+            {track.frozen
+              ? 'Eingefroren: spielt als fertiges Audio. Änderst du Clips, Instrument, Geräte oder Effekte, taut sie von selbst auf.'
+              : 'Rechnet die Spur zu Audio und schont die CPU am iPhone. Lautstärke bleibt live.'}
+          </Txt>
+          <View style={s.buttons}>
+            {track.frozen ? (
+              <Btn accessibilityLabel="Spur auftauen" onPress={() => void unfreezeSelectedTrack()}>
+                ❄ Auftauen
+              </Btn>
+            ) : (
+              <Btn disabled={!track.clips.length} accessibilityLabel="Spur einfrieren" onPress={() => void freezeSelectedTrack()}>
+                ❄ Einfrieren
+              </Btn>
+            )}
+          </View>
+        </Section>
+      )}
+
+      <View style={{ flexDirection: 'row', marginTop: 4, marginBottom: 8 }}>
+        <Btn kind="danger" onPress={() => void remove()}>
+          <Trash size={16} color={C.danger} />
+          Spur löschen
+        </Btn>
+      </View>
     </Sheet>
+  );
+}
+
+/** A big tap target for one of the track's main views: title, one line of what is there now. */
+function Tile({ title, sub, label, primary, onPress }: { title: string; sub: string; label: string; primary?: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [s.tile, primary && s.tilePrimary, pressed && { opacity: 0.7 }]}>
+      <Txt numberOfLines={1} style={[s.tileTitle, primary && { color: C.accentInk }]}>
+        {title}
+      </Txt>
+      <Txt numberOfLines={1} style={[s.tileSub, primary && { color: C.accentInk, opacity: 0.75 }]}>
+        {sub}
+      </Txt>
+    </Pressable>
   );
 }
 
@@ -362,7 +341,11 @@ const s = StyleSheet.create({
     fontSize: 14,
     outlineWidth: 0,
   },
-  soundName: { ...font(600), fontSize: 14, marginBottom: 4 },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  tile: { flexGrow: 1, flexBasis: '45%', minHeight: 58, justifyContent: 'center', gap: 2, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel },
+  tilePrimary: { backgroundColor: C.accent, borderColor: C.accent },
+  tileTitle: { ...font(700), fontSize: 14 },
+  tileSub: { color: C.muted, fontSize: 12 },
   note: { color: C.muted, fontSize: 12, lineHeight: 17, marginTop: 4 },
   sampleList: { maxHeight: 176, marginTop: 8, borderWidth: 1, borderColor: C.line, borderRadius: 10 },
   sampleRow: { paddingHorizontal: 12, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: C.line },

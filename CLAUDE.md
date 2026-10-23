@@ -698,8 +698,8 @@ them to the running graph, rescheduling would restart every voice.
 ## Community (friends, shared samples, chats, collab rooms, video calls)
 
 Same database as the original web app (`xcharlyw/loopvx`), in the "Loopvx" Supabase project; the SQL is `supabase/community.sql`
-(already applied; idempotent, run it again after changes). Panel `community` (TopBar pill "Community" on desktop and phone: on a phone it sits in the second
-row next to the Library pill, which wraps there anyway; also ☰ → Ansicht → "Community: Freunde & Chats"; unread count as a `Badge` on the pill), tabs `state.communityTab` = Chats / Samples / Freunde.
+(already applied; idempotent, run it again after changes). Panel `community` (TopBar pill "Community" on desktop; on a phone an icon-only pill (people icon + badge)
+between ☰ and Export, so a wide iPhone keeps one row; also ☰ → Ansicht → "Community: Freunde & Chats"; unread count as a `Badge` on the pill), tabs `state.communityTab` = Chats / Samples / Freunde.
 - **Profiles** (`profiles`: unique `@handle` a-z0-9_ 3-20, display name; e-mail never shown) are created on the first visit.
   **Follows** are one-way; a mutual follow makes **friends** (`friendIds`, `relationTo` in pure `lib/sharing.ts`, tested).
 - **Shared samples** (`community_samples`, private bucket `community`, files under `<user id>/`): visibility `friends`, `public` or

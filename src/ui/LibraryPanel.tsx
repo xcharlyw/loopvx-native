@@ -28,7 +28,8 @@ import type { NavList } from './browser/nav';
 // A tap selects and auditions, a double tap / Enter / ＋ loads, and anything can be dragged onto a track, the sampler or the device chain.
 
 /** Wide enough for the sidebar next to the list. */
-const SIDEBAR_FROM = 390;
+// Above every phone (430 pt Pro Max): a phone gets the tab row, the list keeps the full width.
+const SIDEBAR_FROM = 460;
 const SIDEBAR_W = 136;
 
 let keptAutoPreview = true;

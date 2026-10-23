@@ -1,4 +1,5 @@
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C } from '../constants/theme';
 import { engine } from '../audio/engine';
@@ -30,37 +31,8 @@ export function BottomBar() {
   const insets = useSafeAreaInsets();
   const small = useSmall();
 
-  const switchView = (v: 'arrange' | 'session') => {
-    if (v === view) return;
-    engine.stop();
-    setState({ view: v, armedSampleId: null });
-  };
-
-  return (
-    <View style={[s.bar, small && s.barSm, { paddingBottom: 8 + insets.bottom }]}>
-      <PillGroup>
-        <IconBtn accessibilityLabel="Mixer" onPress={() => setState({ panel: 'mixer' })}>
-          <Mixer size={18} />
-        </IconBtn>
-      </PillGroup>
-      <PillGroup>
-        <IconBtn accessibilityLabel="Arrangement" onPress={() => switchView('arrange')}>
-          <TimelineIcon size={18} color={iconColor(view === 'arrange')} />
-        </IconBtn>
-        <IconBtn accessibilityLabel="Session-Grid" onPress={() => switchView('session')}>
-          <GridIcon size={18} color={iconColor(view === 'session')} />
-        </IconBtn>
-      </PillGroup>
-
-      <PillGroup>
-        <IconBtn accessibilityLabel="Rückgängig" disabled={!canUndo} onPress={undo}>
-          <Undo size={16} />
-        </IconBtn>
-        <IconBtn accessibilityLabel="Wiederholen" disabled={!canRedo} onPress={redo}>
-          <Redo size={16} />
-        </IconBtn>
-      </PillGroup>
-
+  const tools = (
+    <>
       {view === 'arrange' && (
         <PillGroup>
           <IconBtn
@@ -110,19 +82,15 @@ export function BottomBar() {
           <IconBtn accessibilityLabel="Spur duplizieren" onPress={duplicateSelectedTrack}>
             <Copy size={16} />
           </IconBtn>
-          {/* On a phone the bar is full: delete lives in the track sheet there. */}
-          {!small && (
-            <IconBtn accessibilityLabel="Spur löschen" onPress={() => void deleteSelectedTrack(confirmDestructive)}>
-              <Trash size={16} color={C.danger} />
-            </IconBtn>
-          )}
+          <IconBtn accessibilityLabel="Spur löschen" onPress={() => void deleteSelectedTrack(confirmDestructive)}>
+            <Trash size={16} color={C.danger} />
+          </IconBtn>
         </PillGroup>
       )}
 
-      <Spacer />
+      {!small && <Spacer />}
 
-      {/* On a phone the clip tools need the room; zoom comes back once the clip is deselected. */}
-      {view === 'arrange' && !(small && selectedClipId) && (
+      {view === 'arrange' && (
         <PillGroup>
           <IconBtn accessibilityLabel="Herauszoomen" onPress={() => setState({ zoom: Math.max(MIN_ZOOM, zoom / 1.4) })}>
             <ZoomOut size={18} />
@@ -132,12 +100,77 @@ export function BottomBar() {
           </IconBtn>
         </PillGroup>
       )}
+    </>
+  );
+
+  const switchView = (v: 'arrange' | 'session') => {
+    if (v === view) return;
+    engine.stop();
+    setState({ view: v, armedSampleId: null });
+  };
+
+  return (
+    <View style={[s.bar, small && s.barSm, { paddingBottom: 8 + insets.bottom }]}>
+      <PillGroup>
+        <IconBtn accessibilityLabel="Mixer" onPress={() => setState({ panel: 'mixer' })}>
+          <Mixer size={18} />
+        </IconBtn>
+      </PillGroup>
+      <PillGroup>
+        <IconBtn accessibilityLabel="Arrangement" onPress={() => switchView('arrange')}>
+          <TimelineIcon size={18} color={iconColor(view === 'arrange')} />
+        </IconBtn>
+        <IconBtn accessibilityLabel="Session-Grid" onPress={() => switchView('session')}>
+          <GridIcon size={18} color={iconColor(view === 'session')} />
+        </IconBtn>
+      </PillGroup>
+
+      <PillGroup>
+        <IconBtn accessibilityLabel="Rückgängig" disabled={!canUndo} onPress={undo}>
+          <Undo size={16} />
+        </IconBtn>
+        <IconBtn accessibilityLabel="Wiederholen" disabled={!canRedo} onPress={redo}>
+          <Redo size={16} />
+        </IconBtn>
+      </PillGroup>
+
+      {small ? (
+        // A phone has room for the fixed groups only: the tools of the moment scroll sideways (the edge
+        // fade shows there is more), so nothing is cut off at the screen edge.
+        <View style={s.scrollWrap}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.scroll}>
+            {tools}
+          </ScrollView>
+          <View pointerEvents="none" style={s.fade}>
+            <Svg width="100%" height="100%">
+              <Defs>
+                <LinearGradient id="bar-fade" x1="0" y1="0" x2="1" y2="0">
+                  <Stop offset="0" stopColor={C.bg} stopOpacity={0} />
+                  <Stop offset="1" stopColor={C.bg} stopOpacity={1} />
+                </LinearGradient>
+              </Defs>
+              <Rect width="100%" height="100%" fill="url(#bar-fade)" />
+            </Svg>
+          </View>
+        </View>
+      ) : (
+        tools
+      )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  barSm: { gap: 4, paddingHorizontal: 10 },
+  barSm: { gap: 4, paddingHorizontal: 8 },
+  scrollWrap: { flex: 1, minWidth: 0 },
+  scroll: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 18 },
+  fade: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    width: 18,
+  },
   bar: {
     flexDirection: 'row',
     alignItems: 'center',

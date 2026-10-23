@@ -60,7 +60,7 @@ export function SessionView() {
   };
 
   return (
-    <ScrollView style={s.session} contentContainerStyle={{ padding: 12 }}>
+    <ScrollView style={s.session} contentContainerStyle={{ padding: 12, paddingBottom: 76 }}>
       <View style={[s.row, { marginBottom: 10 }]}>
         <Txt style={s.hint}>{armed ? `Tippe auf einen Slot für „${armed.name}“` : 'Clips starten immer auf den nächsten Takt.'}</Txt>
         <Spacer />

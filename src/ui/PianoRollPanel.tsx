@@ -271,6 +271,7 @@ export function PianoRollPanel() {
     setLow(initialLow(next, sampler, kit));
     setSel(null);
   };
+  const styleLabel = [...KIT_STYLES, ...DRUM_STYLES, ...PATTERN_GROUPS.flatMap((g) => g.styles)].find((x) => x.id === style)?.label ?? 'Würfeln';
   const shiftKey = (by: number) => setHarmony({ key: `${KEY_NAMES[(root + by + 12) % 12]} ${parseKey(projectKey).mode}` });
   /** The preset that suits the chosen style, unless the track plays a sample or already has it. */
   const suggestion = presetById(SUGGESTED_PRESET[style]);
@@ -292,6 +293,10 @@ export function PianoRollPanel() {
         </Chip>
         <Btn small onPress={playClip}>
           Abspielen / Stop
+        </Btn>
+        {/* The generator lives below the grid; this rolls the chosen style without scrolling there (a phone shows only the grid). */}
+        <Btn small kind="primary" accessibilityLabel="Pattern würfeln" onPress={generate}>
+          {`🎲 ${styleLabel}`}
         </Btn>
       </View>
       <View style={[s.toolbar, { marginTop: 8 }]}>

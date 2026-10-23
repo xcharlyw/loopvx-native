@@ -10,7 +10,7 @@ import { addMarker } from '../lib/markers';
 import { insertionY, reorderTarget } from '../lib/trackReorder';
 import { createMidiTrack, createTrack, groupOf, mapTrack, moveTrackTo, trackKind, type ClipEdit } from '../lib/project';
 import { getState, selectedClipIds, setClipSelection, setState, updateProject, useStore } from '../lib/store';
-import type { Clip, Note, Track } from '../types';
+import type { Clip, Note, Project, Track } from '../types';
 import { AUTO_ORDER, deviceAutoParams, laneOf, paramDef } from '../lib/automation';
 import type { AutoParam } from '../types';
 import { AutomationCurve } from './AutomationCurve';
@@ -71,6 +71,20 @@ function Playhead({ zoom, headerW, scrollX }: { zoom: number; headerW: number; s
       </Animated.View>
     </View>
   );
+}
+
+/** A new track goes to the end and is selected, so the track sheet, the device chain and the bottom bar act on it (like Live). */
+function addTrackAndSelect(make: (p: Project) => Track) {
+  let id = '';
+  updateProject(
+    (p) => {
+      const track = make(p);
+      id = track.id;
+      return { ...p, tracks: [...p.tracks, track] };
+    },
+    { reschedule: false },
+  );
+  if (id) setState({ selectedTrackId: id, selectedClipId: null });
 }
 
 export function ArrangeView() {
@@ -469,7 +483,7 @@ export function ArrangeView() {
               <Pressable
                 style={s.addTrack}
                 accessibilityLabel="Audio-Spur hinzufügen"
-                onPress={() => updateProject((p) => ({ ...p, tracks: [...p.tracks, createTrack('other', p.sceneCount)] }), { reschedule: false })}
+                onPress={() => addTrackAndSelect((p) => createTrack('other', p.sceneCount))}
               >
                 <Plus size={12} color={C.dim} />
                 <Txt style={s.addTrackText}>Audio</Txt>
@@ -477,7 +491,7 @@ export function ArrangeView() {
               <Pressable
                 style={s.addTrack}
                 accessibilityLabel="MIDI-Spur hinzufügen"
-                onPress={() => updateProject((p) => ({ ...p, tracks: [...p.tracks, createMidiTrack(p.sceneCount)] }), { reschedule: false })}
+                onPress={() => addTrackAndSelect((p) => createMidiTrack(p.sceneCount))}
               >
                 <Plus size={12} color={C.accent} />
                 <Txt style={[s.addTrackText, { color: C.accent }]}>MIDI</Txt>

@@ -329,6 +329,8 @@ export interface Profile {
   /** Unique @name, lowercase a-z 0-9 _ */
   handle: string;
   displayName: string;
+  /** Public URL of the profile picture (bucket `avatars`), with a version query so a new picture is not cached. */
+  avatarUrl?: string;
 }
 
 /** Chat room: a direct message between two friends or a collab room. */
@@ -347,5 +349,7 @@ export interface Message {
   userId: string;
   body: string;
   sampleId: string | null;
+  /** 'call' = "started a video call". */
+  kind: 'text' | 'call';
   createdAt: number;
 }

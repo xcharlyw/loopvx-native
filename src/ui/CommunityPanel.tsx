@@ -17,7 +17,8 @@ import {
   sortRooms,
   type Relation,
 } from '../lib/sharing';
-import { createCollab, follow, useFriends, initSocial, nameOf, openDm, openRoom, saveProfile, searchProfiles, unfollow, useSocial } from '../lib/social';
+import { pickAvatarImage } from '../lib/avatarImage';
+import { createCollab, follow, useFriends, initSocial, nameOf, openDm, openRoom, removeAvatar, saveProfile, searchProfiles, setAvatar, unfollow, useSocial } from '../lib/social';
 import { errorText, getState, setState, toast, useStore, type CommunityTab } from '../lib/store';
 import { signIn, useSession } from '../lib/supabase';
 import type { CommunitySample, Profile, SampleCategory, SampleVisibility } from '../types';
@@ -25,6 +26,8 @@ import { confirmDestructive } from './confirm';
 import { Check, Download, Plus, Trash, Upload } from './icons';
 import { Badge, Btn, Chip, IconBtn, Section, Txt } from './kit';
 import { s } from './communityStyles';
+import { Avatar } from './Avatar';
+import { PushToggle } from './PushToggle';
 import { RoomView } from './RoomView';
 import { SamplePicker } from './SamplePicker';
 import { Sheet } from './Sheet';
@@ -157,6 +160,7 @@ function ChatsTab() {
 
   return (
     <>
+      <PushToggle compact />
       {creating ? (
         <NewCollab onDone={() => setCreating(false)} />
       ) : (
@@ -174,9 +178,13 @@ function ChatsTab() {
       )}
       {sortRooms(rooms).map((r) => (
         <Pressable key={r.id} style={s.item} onPress={() => void openRoom(r.id).catch((e) => toast(errorText(e), 'error'))}>
-          <View style={s.kind}>
-            <Txt style={s.kindText}>{r.kind === 'collab' ? 'Collab' : 'DM'}</Txt>
-          </View>
+          {r.kind === 'dm' ? (
+            <Avatar profile={profiles.get(r.memberIds.find((id) => id !== me) ?? '')} name={roomTitle(r, me, profiles)} size={36} />
+          ) : (
+            <View style={[s.kind, { width: 36, alignItems: 'center' }]}>
+              <Txt style={s.kindText}>Collab</Txt>
+            </View>
+          )}
           <View style={{ flex: 1, minWidth: 0 }}>
             <Txt numberOfLines={1} style={font(unread[r.id] ? 700 : 500)}>
               {roomTitle(r, me, profiles)}
@@ -404,6 +412,20 @@ function PeopleTab() {
   const friendList = friendIds(following, followers);
   const followsMe = followers.filter((id) => !following.includes(id));
   const pending = following.filter((id) => !followers.includes(id));
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const changeAvatar = async () => {
+    try {
+      const image = await pickAvatarImage();
+      if (!image) return;
+      setAvatarBusy(true);
+      await setAvatar(image);
+      toast('Profilbild gespeichert');
+    } catch (e) {
+      toast(errorText(e), 'error');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
   const row = (id: string) => (
     <PersonRow key={id} profile={profiles.get(id) ?? { userId: id, handle: '…', displayName: nameOf(id) }} relation={relationTo(id, me, following, followers)} />
   );
@@ -413,15 +435,31 @@ function PeopleTab() {
       {editing ? (
         <ProfileForm initial={profile} onDone={() => setEditing(false)} />
       ) : (
-        <View style={[s.row, { marginBottom: 12 }]}>
-          <Txt numberOfLines={1} style={{ flex: 1 }}>
-            <Txt style={font(700)}>{profile.displayName}</Txt> <Txt style={s.meta}>@{profile.handle}</Txt>
-          </Txt>
-          <Btn small onPress={() => setEditing(true)}>
-            Bearbeiten
-          </Btn>
+        <View style={[s.row, { marginBottom: 12, flexWrap: 'nowrap' }]}>
+          <Pressable onPress={() => void changeAvatar()} accessibilityLabel="Profilbild ändern">
+            <Avatar profile={profile} size={56} />
+          </Pressable>
+          <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+            <Txt numberOfLines={1}>
+              <Txt style={font(700)}>{profile.displayName}</Txt> <Txt style={s.meta}>@{profile.handle}</Txt>
+            </Txt>
+            <View style={s.row}>
+              <Btn small disabled={avatarBusy} onPress={() => void changeAvatar()}>
+                {avatarBusy ? 'Lädt …' : profile.avatarUrl ? 'Bild ändern' : 'Profilbild'}
+              </Btn>
+              {profile.avatarUrl && !avatarBusy && (
+                <Btn small onPress={() => void removeAvatar().catch((e) => toast(errorText(e), 'error'))}>
+                  Bild entfernen
+                </Btn>
+              )}
+              <Btn small onPress={() => setEditing(true)}>
+                Name
+              </Btn>
+            </View>
+          </View>
         </View>
       )}
+      <PushToggle />
 
       <TextInput style={s.input} placeholder="Producer suchen (@name oder Name) …" placeholderTextColor={C.dim} value={query} onChangeText={setQuery} autoCapitalize="none" />
       {results.map((p) => (
@@ -447,6 +485,7 @@ function PersonRow({ profile: p, relation }: { profile: Profile; relation: Relat
   const following = relation === 'friend' || relation === 'following';
   return (
     <View style={s.item}>
+      <Avatar profile={p} size={36} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Txt numberOfLines={1} style={font(600)}>
           {p.displayName}

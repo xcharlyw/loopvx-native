@@ -714,6 +714,25 @@ between ☰ and Export, so a wide iPhone keeps one row; also ☰ → Ansicht →
 - **All permissions live in RLS + security-definer functions** (only friends DM / join collabs, messages only as yourself in your
   rooms with your own samples attached, storage reads follow the sample visibility). Checked against Postgres 16 with stubbed
   auth/storage; never decide access in the client.
+- **Profile pictures**: `profiles.avatar_url` (public bucket `avatars`, `<user id>/avatar.jpg`, 1 MB, own folder only). Freunde tab → tap the
+  picture / "Profilbild": `pickAvatarImage` (`avatarImage.web.ts`: centred square via `coverCrop`, 256 px JPEG; native `avatarImage.ts`: the file as is,
+  max 1 MB, no scaling module) → `setAvatar` (upload + `?v=<time>` so the new picture is not cached). `Avatar.tsx` (expo-image, initials without a
+  picture) in people rows, the chat list (DMs), messages and the incoming-call banner.
+- **Push notifications** (Web Push; Karl: "when I write someone or start a video call he gets a notification"): `public/sw.js` (service worker:
+  shows every push, Safari revokes subscriptions whose pushes show nothing; `tag` per room replaces the older one; a call needs a tap;
+  `notificationclick` focuses the app and posts `loopvx-open`, or opens `/?room=<id>`), `public/manifest.webmanifest` + `src/app/+html.tsx` (Expo's
+  default head plus manifest and iOS home-screen tags). **iPhone: only in the app added to the Home Screen (iOS 16.4+)**; in a Safari/Chrome tab
+  `PushToggle` explains that (`pushStatusOf` in pure `pushMath.ts`, tested). `push.web.ts`: `enablePush` (permission prompt first, iOS needs the
+  tap's activation; key from `GET /api/push`; renews a subscription made with another key; `save_push_subscription`), `watchNotificationTaps`
+  (App: opens the room). Native `push.ts` = unsupported. Sending: `sendMessage` → `notifyRoom` → `api/push.ts` (caller's token; the database
+  function `push_targets` only answers the author of a message younger than 5 min, once (`messages.notified_at`), with the other members'
+  subscriptions; no service-role key needed, the endpoints are useless without the VAPID key) → `web-push` with `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`
+  (Vercel env, set 2026-10-23; changing them invalidates every subscription); 404/410 → `forget_push_endpoint`. Text in `pushPayload` (tested).
+- **Call messages**: `messages.kind = 'call'` ("Video-Call gestartet"): `startOrJoinCall` (RoomView) joins and, when nobody else is in the call
+  1.5 s after the presence sync, `announceCall` posts it (→ push "📹 <name> ruft an"). In the app it sets `incomingCall` → `IncomingCall.tsx` banner
+  (Beitreten / ✕, gone after 60 s); in the room it is a row with "Beitreten".
+  Checked in Chromium: SW push via CDP `ServiceWorker.deliverPushMessage` shows title/body/tag/link, a second push of the room replaces the first,
+  `/?room=` opens the panel and is removed from the URL. **Not checked**: delivery through a real push service (Apple/Google) and on an iPhone.
 - **Video calls** (`lib/call.ts`, pure `callMath.ts`): WebRTC mesh, max 4, inside a room; signaling over the Realtime channel
   `loopvx-call-<room id>` (presence + broadcast), STUN built in, optional TURN via `EXPO_PUBLIC_TURN_URL/_USERNAME/_CREDENTIAL`.
   **Web only** (`callsSupported`): native would need `react-native-webrtc` in a dev build; `VideoTile.tsx` (native) only shows the

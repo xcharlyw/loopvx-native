@@ -333,6 +333,29 @@ Hoover, Hard Square Lead, Rave Pluck. They are built like a Serum patch with its
   (`devicenodes.test.ts`); a device just built (`DeviceBay.sync`, `rebuild` returns the fresh ids) also jumps instead of gliding, so loading a preset while playing does not burst.
 **Not heard** by anyone yet: the sound design is from synthesis knowledge and measurements, not from listening against Raveyard records.
 
+## Sounds matched to Karl's own loops (free unison, grit, glide)
+
+Karl: "the screech does not sound like a screech, all sounds sound alike, very basic; use my sample library as inspiration". Reference loops were
+pulled from his Drive (PYREZ and RY Wraith screech loops, a RY Wraith lead, KSHMR screeches, a NNW reese, an FSS acid line, a DS lead) and compared
+with offline renders of every preset on the same riff by measured features (spectral centroid, density between the harmonics 0.5-8 kHz, formant
+peak, band levels, L/R correlation) and spectrograms. Findings and fixes:
+- **Phase-locked unison** (the main reason everything sounded alike): every unison copy started at phase 0, so a 7-voice supersaw was one saw
+  through a flanger. Copies now start at spread phases (`OscPart.phase`, `unisonPhase`: golden-ratio spacing, deterministic; the engine starts each
+  oscillator a fraction of its period early while the amp envelope is still closed; the two frames of a morphing wavetable share a phase).
+- **Grit** (`SynthSettings.grit` 0..1, knob in SUB · NOISE · GRIT): his screeches are dense and smeared on top (density 0.2-0.4) while ours were
+  clean harmonic ladders (0.004). Grit is noise FM: band-limited noise (250-600 Hz, `gritPlan`) into every oscillator's detune, up to 120 cents RMS
+  (`lowNoiseRms` scales it). Slow, wide jitter is what smears (FM index = deviation / rate); a first try with fast 1.5-4 kHz noise did nothing.
+- **Glide** (`SynthSettings.glide` s, knob in ENV 1): a note that starts while the one before still sounds slides from its pitch (`glideSources`,
+  tested: chords do not slide, a note after a chord slides from its top note; a note joined mid-way by the transport does not); also on a MIDI
+  keyboard while a key is held.
+- **Hard Techno set reworked**: screeches with unison 7, width 1, grit 0.45-0.9, env 2 pitch swoops, glide, double saturation and reverb (measured:
+  Raveyard Screech density 0.205, formant peak 12 dB, correlation 0.16, the references 0.22-0.43 / 7-14 dB / -0.37..0); reeses near mono (width
+  0.25-0.3, less sub, body at 120-400 Hz like the NNW reese); the acid is a real 303 line (mono, glide, filter env, a 4-bar cutoff sweep); leads
+  and hoovers get grit and glide. Older screech, hoover, reese and acid presets got grit (and glide) too. Levels re-measured (held notes, RMS
+  -19..-21 dBFS for the Hard Techno set, peaks -3..-8).
+Tools in the scratchpad were temporary (a debug hook exposing the engine, Playwright renders, numpy/scipy features); not committed. **Not heard**
+by anyone: the matching is by measurement and spectrogram, not by ear.
+
 ## 40 genre presets, arpeggiator and step sequencer, plugin windows
 
 **Presets** (`presets.ts`, now 84 with the Hard Techno set): next to the first set there are Reese (Dark, Wide, Growl, Neuro, Sub, Rave), Hoover (Classic with the env→pitch dive, Mentasm sync, Gabber, Soft), Screech (Sync, Fold,

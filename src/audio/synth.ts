@@ -1,5 +1,5 @@
 import { midiToHz } from '../lib/midi';
-import type { ModSlot, ModSource, ModTarget, OscWave, SynthSettings } from '../types';
+import type { ModSlot, ModSource, ModTarget, Note, OscWave, SynthSettings } from '../types';
 import { snapPos, tableById } from './wavetables';
 
 /** One oscillator of a voice: wave, frequency in Hz and linear gain. */
@@ -13,6 +13,30 @@ export interface OscPart {
   osc?: 'A' | 'B';
   /** Stereo position -1..1 of a unison copy (0 = centre; only with `width`). */
   pan?: number;
+  /** Start phase 0..1: unison copies run free instead of starting together (phase-locked copies sound like one saw through a flanger). */
+  phase?: number;
+}
+
+/** Start phase of unison copy `i` (oscillator B offset): spread by the golden ratio, so no two copies line up; a single oscillator starts at 0. */
+export const unisonPhase = (i: number, n: number, osc: 'A' | 'B' = 'A'): number => (n > 1 || osc === 'B' ? (((i + 1) * 0.6180339887 + (osc === 'B' ? 0.31 : 0)) % 1) : 0);
+
+/** The glide time of a synth in seconds (0 = off), capped at 1 s. */
+export const glideTime = (s: Pick<SynthSettings, 'glide'>): number => clamp(s.glide ?? 0, 0, 1);
+
+/**
+ * Legato notes and the pitch they glide from: a note slides from the note before it when that one is still held at its start (or ends
+ * right there, within a 1/64 bar). Chords (notes starting together) do not slide; a note after a chord slides from its top note.
+ * Positions in bars, any order in.
+ */
+export function glideSources(notes: readonly Note[]): Map<Note, number> {
+  const out = new Map<Note, number>();
+  const sorted = [...notes].sort((a, b) => a.start - b.start || a.pitch - b.pitch);
+  let prev: Note | undefined;
+  for (const n of sorted) {
+    if (prev && n.start > prev.start + 1e-9 && prev.start + prev.length >= n.start - 1 / 64) out.set(n, prev.pitch);
+    prev = n; // of a chord, the top note (sorted last) is the one the next note slides from
+  }
+  return out;
 }
 
 /** One LFO of a voice: shape and speed in Hz. */
@@ -49,9 +73,27 @@ export interface VoicePlan {
   /** Linear gain of the sub sine (one octave below) and the noise; 0 = absent. */
   sub: { freq: number; gain: number } | null;
   noise: number;
+  /**
+   * Grit: noise frequency modulation of every oscillator, as the RMS pitch jitter in cents and the noise's bandwidth in Hz. The same
+   * jitter in cents moves a high harmonic further in Hz than a low one, so the fundamental stays clear while the top smears into
+   * a hiss that follows the note: the dirty, screaming top of a hard techno screech or a distorted rave lead. Null = off.
+   */
+  grit: { cents: number; hz: number } | null;
   filter: FilterPlan;
   mod: ModPlan;
 }
+
+/**
+ * Grit 0..1 as noise FM: up to 120 cents RMS of jitter, band-limited to 250..600 Hz. Slow, wide jitter is what smears (the FM index is
+ * deviation over rate: a fast, small jitter only adds faint sidebands).
+ */
+export function gritPlan(grit: number | undefined): VoicePlan['grit'] {
+  const g = clamp(grit ?? 0, 0, 1);
+  return g > 0 ? { cents: 120 * g, hz: 250 + 350 * g } : null;
+}
+
+/** RMS of uniform -1..1 noise after a 2-pole lowpass at `hz` (noise bandwidth ~ pi/2 x cutoff): to scale the grit to its cents. */
+export const lowNoiseRms = (hz: number, sampleRate: number) => 0.577 * Math.sqrt(Math.min(1, ((Math.PI / 2) * hz) / (sampleRate / 2)));
 
 export const MOD_SOURCES: ModSource[] = ['lfo1', 'lfo2', 'env2'];
 export const MOD_TARGETS: ModTarget[] = ['cutoff', 'reso', 'pitch', 'posA', 'posB', 'level', 'pan'];
@@ -98,12 +140,12 @@ export function planVoice(s: SynthSettings, pitch: number, bpm: number): VoicePl
     const off = n > 1 ? (i / (n - 1) - 0.5) * spread : 0;
     // Stereo unison: the copies detuned down sit left, the ones detuned up right, the middle one (odd counts) in the centre.
     const pan = width > 0 && Math.abs(i / (n - 1) - 0.5) > 1e-9 ? Math.sign(i / (n - 1) - 0.5) * width : 0;
-    const a: OscPart = { wave: s.wave as OscWave, freq: midiToHz(pitch) * cents(off), gain: norm, osc: 'A', ...(pan ? { pan } : {}) };
+    const a: OscPart = { wave: s.wave as OscWave, freq: midiToHz(pitch) * cents(off), gain: norm, osc: 'A', phase: unisonPhase(i, n), ...(pan ? { pan } : {}) };
     if (tableA) a.table = { id: tableA.id, pos: snapPos(s.posA ?? 0) };
     oscs.push(a);
     if (b) {
       // Oscillator B mirrors the sides, so the two oscillators' beating spreads across the stereo field (a wide Reese).
-      const part: OscPart = { wave: b.wave, freq: midiToHz(pitch + clamp(Math.round(b.octave), -3, 3) * 12) * cents(off + b.detune), gain: norm * bLevel, osc: 'B', ...(pan ? { pan: -pan } : {}) };
+      const part: OscPart = { wave: b.wave, freq: midiToHz(pitch + clamp(Math.round(b.octave), -3, 3) * 12) * cents(off + b.detune), gain: norm * bLevel, osc: 'B', phase: unisonPhase(i, n, 'B'), ...(pan ? { pan: -pan } : {}) };
       if (tableB) part.table = { id: tableB.id, pos: snapPos(b.pos ?? 0) };
       oscs.push(part);
     }
@@ -116,6 +158,7 @@ export function planVoice(s: SynthSettings, pitch: number, bpm: number): VoicePl
     oscs,
     sub: s.sub && s.sub > 0 ? { freq: midiToHz(pitch - 12), gain: clamp(s.sub, 0, 1) * 0.7 } : null,
     noise: clamp(s.noise ?? 0, 0, 1) * 0.5,
+    grit: gritPlan(s.grit),
     filter: {
       type: s.filterType ?? 'lowpass',
       cutoff,

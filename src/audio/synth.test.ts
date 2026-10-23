@@ -1,5 +1,5 @@
 import { midiToHz } from '../lib/midi';
-import { adsrPoints, isDrumWave, kickSweep, morphRange, noiseSamples, noteHold, pitchRate, planVoice, SAMPLE_ROOT, SLICE_ROOT, slicePlan, voicePeak } from './synth';
+import { adsrPoints, glideSources, glideTime, gritPlan, isDrumWave, kickSweep, lowNoiseRms, morphRange, noiseSamples, noteHold, pitchRate, planVoice, SAMPLE_ROOT, SLICE_ROOT, slicePlan, unisonPhase, voicePeak } from './synth';
 
 describe('adsrPoints', () => {
   const env = { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.2 };
@@ -71,7 +71,8 @@ describe('planVoice', () => {
 
   it('a plain synth is one oscillator at full gain on the note', () => {
     const p = planVoice(base, 69, 150);
-    expect(p.oscs).toEqual([{ wave: 'sawtooth', freq: 440, gain: 1, osc: 'A' }]);
+    expect(p.oscs).toEqual([{ wave: 'sawtooth', freq: 440, gain: 1, osc: 'A', phase: 0 }]);
+    expect(p.grit).toBeNull();
     expect(p.sub).toBeNull();
     expect(p.noise).toBe(0);
     expect(p.filter).toMatchObject({ type: 'lowpass', cutoff: 2000, startCutoff: 2000, lfoHz: 0, lfoDepthHz: 0 });
@@ -233,5 +234,45 @@ describe('stereo unison (width)', () => {
   it('has nothing to spread with a single voice, and clamps the width', () => {
     expect(planVoice({ ...base, unison: 1, width: 1 }, 48, 150).oscs[0].pan).toBeUndefined();
     expect(planVoice({ ...base, unison: 2, spread: 10, width: 5 }, 48, 150).oscs.map((o) => o.pan)).toEqual([-1, 1]);
+  });
+});
+
+describe('free-running unison, glide and grit (Karl: "the sounds are basic, they all sound alike")', () => {
+  const base = { wave: 'sawtooth' as const, cutoff: 2000, resonance: 1, attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 };
+  it('starts unison copies at different phases, a lone oscillator at 0', () => {
+    expect(unisonPhase(0, 1)).toBe(0);
+    const phases = planVoice({ ...base, unison: 7, spread: 40, oscB: { wave: 'sawtooth', octave: 0, detune: 10, level: 0.5 } }, 60, 150).oscs.map((o) => o.phase!);
+    expect(phases).toHaveLength(14);
+    expect(new Set(phases.map((p) => p.toFixed(3))).size).toBe(14); // no two copies start together
+    expect(phases.every((p) => p >= 0 && p < 1)).toBe(true);
+  });
+
+  it('slides legato notes from the note before, not chords or notes after a gap', () => {
+    const a = { pitch: 60, start: 0, length: 0.25, velocity: 1 };
+    const b = { pitch: 63, start: 0.25, length: 0.25, velocity: 1 }; // touches a
+    const c = { pitch: 67, start: 0.75, length: 0.25, velocity: 1 }; // after a gap
+    const d = { pitch: 70, start: 0.75, length: 0.25, velocity: 1 }; // chord with c
+    const e = { pitch: 72, start: 0.9, length: 0.1, velocity: 1 }; // overlaps the chord: slides from its top note
+    const slides = glideSources([e, d, c, b, a]);
+    expect(slides.get(b)).toBe(60);
+    expect(slides.has(a)).toBe(false);
+    expect(slides.has(c)).toBe(false);
+    expect(slides.has(d)).toBe(false);
+    expect(slides.get(e)).toBe(70);
+    expect(glideTime({ glide: 3 })).toBe(1);
+    expect(glideTime({})).toBe(0);
+  });
+
+  it('grit is slow, wide noise FM that grows with the amount', () => {
+    expect(gritPlan(0)).toBeNull();
+    expect(gritPlan(undefined)).toBeNull();
+    const lo = gritPlan(0.2)!;
+    const hi = gritPlan(1)!;
+    expect(hi.cents).toBeGreaterThan(lo.cents);
+    expect(hi.hz).toBeLessThanOrEqual(600); // slow enough to smear (FM index = deviation / rate)
+    // the depth is normalised to the filtered noise: a narrower band needs more gain for the same cents
+    expect(lowNoiseRms(250, 48000)).toBeLessThan(lowNoiseRms(600, 48000));
+    expect(lowNoiseRms(1e6, 48000)).toBeCloseTo(0.577, 3);
+    expect(planVoice({ ...base, grit: 0.5 }, 60, 150).grit).toEqual(gritPlan(0.5));
   });
 });

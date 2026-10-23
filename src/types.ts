@@ -102,6 +102,10 @@ export interface SynthSettings {
   spread?: number;
   /** Stereo width of the unison copies, 0..1 (default 0 = mono): the detuned-down ones go left, the detuned-up ones right. */
   width?: number;
+  /** Glide (portamento) in seconds: a note that starts while the one before it still sounds slides from its pitch (0 / unset = off). */
+  glide?: number;
+  /** Grit 0..1: noise frequency modulation of the oscillators (a smeared, screaming top; see `gritPlan`). */
+  grit?: number;
   /** Sine one octave below (0..1) and white noise (0..1). */
   sub?: number;
   noise?: number;

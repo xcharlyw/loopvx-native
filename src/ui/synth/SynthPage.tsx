@@ -236,10 +236,11 @@ export function SynthPage({ synth, width, set, setB, setMods, setMod }: Props) {
     </Osc>
   );
   const subNoise = (
-    <Panel title={layout === 'rack' ? 'SUB' : 'SUB · NOISE'} color={SECTION.sub} style={layout === 'tabs' ? undefined : { width: SUB_W }}>
+    <Panel title={layout === 'rack' ? 'SUB' : 'SUB · NOISE · GRIT'} color={SECTION.sub} style={layout === 'tabs' ? undefined : { width: SUB_W }}>
       <View style={layout === 'tabs' ? s.knobLine : s.knobColumn}>
         <Knob label="Sub" value={synth.sub ?? 0} min={0} max={1} reset={0} format={PCT} onChange={(v) => set({ sub: Math.round(v * 100) / 100 })} />
         <Knob label="Noise" value={synth.noise ?? 0} min={0} max={1} reset={0} format={PCT} onChange={(v) => set({ noise: Math.round(v * 100) / 100 })} />
+        <Knob label="Grit" value={synth.grit ?? 0} min={0} max={1} reset={0} format={PCT} onChange={(v) => set({ grit: Math.round(v * 100) / 100 || undefined })} />
       </View>
     </Panel>
   );
@@ -289,8 +290,9 @@ export function SynthPage({ synth, width, set, setB, setMods, setMod }: Props) {
             <Knob label="Decay" value={synth.decay} min={0.01} max={1.5} curve="log" format={SECOND} onChange={(v) => set({ decay: v })} />
             <Knob label="Sustain" value={synth.sustain} min={0} max={1} format={PCT} onChange={(v) => set({ sustain: v })} />
             <Knob label="Release" value={synth.release} min={0.005} max={2.5} curve="log" format={SECOND} onChange={(v) => set({ release: v })} />
+            <Knob label="Glide" value={synth.glide ?? 0} min={0} max={0.5} step={0.005} reset={0} format={(v) => (v ? SECOND(v) : 'Aus')} onChange={(v) => set({ glide: v || undefined })} />
           </KnobRow>
-          <Txt style={s.hint}>ENV 1 formt die Lautstärke jeder Note.</Txt>
+          <Txt style={s.hint}>ENV 1 formt die Lautstärke jeder Note. Glide lässt überlappende Noten ineinander rutschen.</Txt>
         </>
       )}
       {modTab === 'env2' && (

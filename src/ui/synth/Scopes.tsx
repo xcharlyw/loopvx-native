@@ -10,20 +10,20 @@ import { useTint } from './tint';
 // The pictures of the synth: what an oscillator, the filter, the envelope and the LFO do, drawn live from the
 // current settings (the maths lives in audio/scopes.ts and is tested against the real filter).
 
-export const GRID = '#17171b';
-const BG = '#09090b';
+export const GRID = '#1a2128';
+const BG = '#0f1317';
 
 /** Frame and background shared by all scopes: a recessed display with a faint grid, like a plugin's screen. */
 export function Frame({ width, height, children, id, color = C.accent }: { width: number; height: number; children: React.ReactNode; id: string; color?: string }) {
   const cols = Math.max(2, Math.round(width / 40));
   return (
-    <View style={{ width, height, borderRadius: 6, overflow: 'hidden', borderWidth: 1, borderColor: '#25252d', backgroundColor: BG }}>
+    <View style={{ width, height, borderRadius: 4, overflow: 'hidden', borderWidth: 1, borderColor: '#0a0d10', backgroundColor: BG }}>
       <Svg width={width} height={height}>
         {Array.from({ length: cols - 1 }, (_, i) => (
-          <Line key={`gx${i}`} x1={((i + 1) / cols) * width} y1={0} x2={((i + 1) / cols) * width} y2={height} stroke="#121216" strokeWidth={1} />
+          <Line key={`gx${i}`} x1={((i + 1) / cols) * width} y1={0} x2={((i + 1) / cols) * width} y2={height} stroke="#151b21" strokeWidth={1} />
         ))}
         {[0.25, 0.5, 0.75].map((f) => (
-          <Line key={`gy${f}`} x1={0} y1={f * height} x2={width} y2={f * height} stroke="#121216" strokeWidth={1} />
+          <Line key={`gy${f}`} x1={0} y1={f * height} x2={width} y2={f * height} stroke="#151b21" strokeWidth={1} />
         ))}
         <Defs>
           <LinearGradient id={fillId(id, color)} x1="0" y1="0" x2="0" y2="1">
@@ -203,5 +203,62 @@ export function TableScope({ table, pos, width, height = 110, color: colorProp }
       {front.filter((p) => p < pos).map(stack)}
       <Line x1={0} y1={base(pos)} x2={6} y2={base(pos)} stroke={color} strokeWidth={2} />
     </Frame>
+  );
+}
+
+/**
+ * The oscillator display of a wavetable synth (Serum's 3D view): the frames of the table drawn in perspective, back to front, each hiding
+ * the ones behind it, the frame at `pos` bright with a glow fill. A basic wave is drawn the same way, its one frame extruded into depth.
+ */
+export function Wavetable3D({ table, wave, pos, width, height, color = C.accent, dim }: { table?: string; wave: OscWave; pos: number; width: number; height: number; color?: string; dim?: boolean }) {
+  const n = 72;
+  const steps = table ? 22 : 10;
+  const depthX = width * 0.2;
+  const depthY = height * 0.36;
+  const left = 8;
+  const span = width - depthX - 2 * left;
+  const amp = (height - depthY) * 0.36;
+  const frame = (p: number) => (table ? tableFrame(table, p, n) : waveShape(wave, n));
+  const at = (p: number) => ({ x: left + p * depthX, y: height - 12 - amp - p * depthY, w: span * (1 - p * 0.12) });
+  const path = (p: number) => {
+    const { x, y, w } = at(p);
+    return line(frame(p).map((v, i) => [x + (i / (n - 1)) * w, y - v * amp] as [number, number]));
+  };
+  const closed = (p: number, d: string) => {
+    const { x, y, w } = at(p);
+    return `${d} L ${x + w} ${y + amp + 6} L ${x} ${y + amp + 6} Z`;
+  };
+  const ps = Array.from({ length: steps }, (_, i) => i / (steps - 1));
+  const p0 = table ? Math.max(0, Math.min(1, pos)) : 0;
+  const active = path(p0);
+  const fillId = `wt3d-${color.replace(/[^0-9a-z]/gi, '')}`;
+  const { x: ax, y: ay, w: aw } = at(p0);
+  return (
+    <View style={{ width, height, borderRadius: 4, overflow: 'hidden', borderWidth: 1, borderColor: '#0a0d10', backgroundColor: BG, opacity: dim ? 0.45 : 1 }}>
+      <Svg width={width} height={height}>
+        <Defs>
+          <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={color} stopOpacity="0.45" />
+            <Stop offset="1" stopColor={color} stopOpacity="0.04" />
+          </LinearGradient>
+        </Defs>
+        {/* the floor of the view: the depth axis */}
+        <Line x1={left} y1={height - 12} x2={left + depthX} y2={height - 12 - depthY} stroke="#1d252c" strokeWidth={1} />
+        <Line x1={left + span} y1={height - 12} x2={left + depthX + span * 0.88} y2={height - 12 - depthY} stroke="#1d252c" strokeWidth={1} />
+        {[...ps].reverse().map((p) => {
+          const d = path(p);
+          const near = Math.abs(p - p0) < 0.5 / steps;
+          if (near) return null;
+          return (
+            <Fragment key={p}>
+              <Path d={closed(p, d)} fill={BG} fillOpacity={0.88} />
+              <Path d={d} stroke={color} strokeOpacity={0.16 + 0.32 * (1 - p)} strokeWidth={1} fill="none" />
+            </Fragment>
+          );
+        })}
+        <Path d={`${active} L ${ax + aw} ${ay + amp} L ${ax} ${ay + amp} Z`} fill={`url(#${fillId})`} />
+        <Path d={active} stroke={color} strokeWidth={2} fill="none" strokeLinejoin="round" />
+      </Svg>
+    </View>
   );
 }

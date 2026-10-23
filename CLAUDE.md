@@ -409,6 +409,17 @@ fades out; native `LiveScope.tsx` draws nothing): `engine.instrumentWave(trackId
 and a tap on the bus `previewNote` now plays through (`noteBus` → master, `noteTap`). Checked in Chromium (desktop and iPhone 14 Pro Max viewport); not looked at on a phone.
 
 
+**Serum 2 layout** (Karl, with a Serum 2 screenshot: "Serum is my favourite synth, mine should look about like that"; supersedes the per-section colours above): `ui/synth/tint.ts`
+`SERUM` palette (blue-grey panels `#272c32` with lighter header strips, recessed displays `#12161a`, light-blue knob arcs and LEDs `#5cb8f0`, the wavetables in LOOPVX lime);
+`SECTION` is one blue for every section and `Tint` defaults to it, so the sampler, drum and MIDI-effects panels share the look. `SynthPanel` = a dark frame with the top bar
+(`Header`: LOOPVX mark, the page tabs **OSC / MATRIX / FX** with an LED over the open one, the preset display with the live scope behind it, play, **Main** level), the page, and
+the keyboard at the bottom. OSC page (`SynthPage`): rack = **SUB | OSC A | OSC B | NOISE (Level, Grit) | FILTER**, then **ENV (ENV 1 / ENV 2 tabs) | LFO (LFO 1 / LFO 2 tabs) |
+VOICING** (Legato tag, Porta = glide); each oscillator has Serum's header (LED, WAVETABLE / BASIC tag), a source bar (◀ name ▾ ▶, the list), the **3D wavetable view**
+(`Wavetable3D` in Scopes.tsx: frames in perspective back to front with hidden lines, the frame at the position bright with a glow fill; a basic wave is extruded) and a row
+of knobs and **number boxes** (`NumBox`: Unison, Oct, Fin; drag up/down or tap ‹ ›, double tap resets). MATRIX page = the mod matrix (source / target / amount columns,
+quick routes); FX page = the track's FX rack plus a link to the device chain (the preset's own devices live there). Phone: one tab row OSC / FILTER / MOD / MATRIX / FX
+(`section` prop of `SynthPage`, no second tab bar). The floating Sound window opens at 1140 × 820. Checked in Chromium (1440 × 900 and iPhone 14 Pro Max); not on a phone.
+
 `InstrumentPanel` (panel `instrument`, also the floating window) is only a dispatcher by `instrumentKind(track.synth.wave)`: **`SynthPanel`** (oscillator synth), **`SamplerPanel`** (the sampler, its own panel: sample list with peaks,
 Root / Tune, whole sample or note length, filter, amp envelope; a slicer shows its slice count) and **`DrumPanel`** (synth kick, noise, 909 pads). The synth page no longer carries "Instrument laden" tiles or SYNTH / FX tabs: **the instrument is chosen
 in the track sheet** (TrackPanel → Sound: chips Synth / Sampler / Kick / Noise / 909 = `withInstrumentKind` in presets.ts, tested; it replaces the instrument and resets the track's sound effects, pan stays), and every panel ends with "Instrument wechseln …" which opens

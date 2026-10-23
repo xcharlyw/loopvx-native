@@ -23,7 +23,7 @@ interface Props {
   color?: string;
   /** Width of the cell (default 76); small knobs side by side in a mixer strip need less. */
   width?: number;
-  /** 'synth' = the plugin skin: fixed 48-unit geometry, tick ring, shaded cap, white pointer, condensed label above the value. */
+  /** 'synth' = the plugin skin (Serum-like metal knob): fixed 48-unit geometry, tick ring, shaded blue-grey cap, white pointer, condensed label above the value. */
   skin?: 'synth';
   /** Modulation on this knob, as a signed part of the dial (-1..1): drawn as a ring from the knob's position (Serum's mod ring). */
   mod?: number;
@@ -96,9 +96,9 @@ export function Knob({ label, value, min, max, onChange, format, curve = 'linear
           {synth && (
             <Defs>
               <RadialGradient id="knob-cap" cx="0.4" cy="0.32" r="0.75">
-                <Stop offset="0" stopColor="#3a3a43" />
-                <Stop offset="0.55" stopColor="#202026" />
-                <Stop offset="1" stopColor="#141418" />
+                <Stop offset="0" stopColor="#5c6670" />
+                <Stop offset="0.55" stopColor="#363d44" />
+                <Stop offset="1" stopColor="#22272c" />
               </RadialGradient>
             </Defs>
           )}
@@ -106,14 +106,14 @@ export function Knob({ label, value, min, max, onChange, format, curve = 'linear
             TICKS.map((deg, i) => {
               const a = polar(c, c, 21.2 * k, deg);
               const b = polar(c, c, 23 * k, deg);
-              return <Line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={i === 0 || i === 10 || i === 5 ? '#5b5b66' : '#34343c'} strokeWidth={1} />;
+              return <Line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={i === 0 || i === 10 || i === 5 ? '#5d6871' : '#353d45'} strokeWidth={1} />;
             })}
-          <Path d={arcPath(c, c, r, -135, 135)} stroke={synth ? '#24242b' : C.line} strokeWidth={arcW} strokeLinecap="round" fill="none" />
+          <Path d={arcPath(c, c, r, -135, 135)} stroke={synth ? '#15191d' : C.line} strokeWidth={arcW} strokeLinecap="round" fill="none" />
           {synth && fill.to - fill.from > 0.5 && <Path d={arcPath(c, c, r, fill.from, fill.to)} stroke={color} strokeWidth={arcW + 4} strokeLinecap="round" fill="none" opacity={active ? 0.28 : 0.16} />}
           {fill.to - fill.from > 0.5 && <Path d={arcPath(c, c, r, fill.from, fill.to)} stroke={color} strokeWidth={arcW} strokeLinecap="round" fill="none" opacity={active ? 1 : 0.9} />}
           {ring && <Path d={arcPath(c, c, 22 * k, ring.from, ring.to)} stroke={MOD_COLOR} strokeWidth={2.2 * k} strokeLinecap="round" fill="none" opacity={0.85} />}
-          <Circle cx={c} cy={c} r={synth ? 14 * k : r - 5} fill={synth ? 'url(#knob-cap)' : active ? '#26262c' : C.panel2} stroke={active ? color : synth ? '#3a3a44' : '#2c2c33'} strokeWidth={synth ? 1 : 1.5} />
-          {synth && <Circle cx={c} cy={c} r={10.5 * k} fill="none" stroke="#2a2a31" strokeWidth={1} />}
+          <Circle cx={c} cy={c} r={synth ? 14 * k : r - 5} fill={synth ? 'url(#knob-cap)' : active ? '#26262c' : C.panel2} stroke={active ? color : synth ? '#66717b' : '#2c2c33'} strokeWidth={synth ? 1 : 1.5} />
+          {synth && <Circle cx={c} cy={c} r={10.5 * k} fill="none" stroke="#2c3238" strokeWidth={1} />}
           <Line x1={base.x} y1={base.y} x2={tip.x} y2={tip.y} stroke={synth ? '#f4f4f7' : color} strokeWidth={synth ? 2.2 : 2.5} strokeLinecap="round" />
         </Svg>
       </View>
@@ -138,6 +138,6 @@ const s = StyleSheet.create({
   cell: { alignItems: 'center', width: 76, paddingVertical: 4 },
   value: { ...mono(), fontSize: 10.5, color: C.text, marginTop: 1 },
   label: { ...font(600), fontSize: 9.5, color: C.muted, letterSpacing: 0.8, marginTop: 1, textTransform: 'uppercase' },
-  synthLabel: { ...cond(600), fontSize: 10.5, color: '#9a9aa4', letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 0 },
+  synthLabel: { ...cond(600), fontSize: 10.5, color: '#8e99a4', letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 0 },
   row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-around', marginTop: 6 },
 });

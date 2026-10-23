@@ -1,20 +1,41 @@
 import { createContext, useContext } from 'react';
 import { C } from '../../constants/theme';
 
-// Each section of a plugin has its own colour (like Serum's or Vital's colour-coded sections): a `Panel` provides it, and the knobs,
-// scopes and switches inside it pick it up, so a panel needs no colour props on every control. Outside a panel everything stays lime.
+// The plugin skin of the instruments, after Serum 2 (Karl's favourite synth): blue-grey panels with lighter header strips, metal knobs with a
+// light-blue value arc, recessed dark displays, and the wavetables in green (here the LOOPVX lime). A `Panel` provides its colour through
+// `Tint`; the knobs, scopes and switches inside it pick it up, so a panel needs no colour props on every control.
 
-export const SECTION = {
-  oscA: C.accent,
-  oscB: '#3dc8ff',
-  sub: '#b38cff',
-  filter: '#ff9f3d',
-  mod: '#ff4d9d',
-  fx: '#b38cff',
-  keys: '#9a9aa4',
+export const SERUM = {
+  /** behind the panels */
+  bg: '#1b1f24',
+  panel: '#272c32',
+  panelLow: '#23282d',
+  head: '#353d45',
+  headHigh: '#424b54',
+  edge: '#3a424a',
+  /** displays and number boxes */
+  inset: '#12161a',
+  insetEdge: '#0b0e11',
+  text: '#dde5ec',
+  label: '#8e99a4',
+  dim: '#5d6871',
+  blue: '#5cb8f0',
+  /** the wavetable display (Serum's green, LOOPVX lime) */
+  green: C.accent,
 } as const;
 
-export const Tint = createContext<string>(C.accent);
+/** Section colours: one blue like Serum, so the green wavetables are the only other colour on the page. */
+export const SECTION = {
+  oscA: SERUM.blue,
+  oscB: SERUM.blue,
+  sub: SERUM.blue,
+  filter: SERUM.blue,
+  mod: SERUM.blue,
+  fx: SERUM.blue,
+  keys: SERUM.blue,
+} as const;
+
+export const Tint = createContext<string>(SERUM.blue);
 export const useTint = () => useContext(Tint);
 
 /** A colour with an alpha (0..1) as an 8-digit hex, for glows and washes of a section colour. */

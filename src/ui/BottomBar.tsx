@@ -13,6 +13,7 @@ import { IconBtn, PillGroup, Spacer, iconColor } from './kit';
 
 export function BottomBar() {
   const view = useStore((s) => s.view);
+  const mixerOpen = useStore((s) => s.panel === 'mixer');
   const zoom = useStore((s) => s.zoom);
   const selectedClipId = useStore((s) => s.selectedClipId);
   const multiSelect = useStore((s) => s.multiSelect);
@@ -112,8 +113,13 @@ export function BottomBar() {
   return (
     <View style={[s.bar, small && s.barSm, { paddingBottom: 8 + insets.bottom }]}>
       <PillGroup>
-        <IconBtn accessibilityLabel="Mixer" onPress={() => setState({ panel: 'mixer' })}>
-          <Mixer size={18} />
+        {/* a second tap closes it again, like Live's view buttons */}
+        <IconBtn
+          accessibilityLabel="Mixer"
+          accessibilityState={{ selected: mixerOpen }}
+          onPress={() => setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' }))}
+        >
+          <Mixer size={18} color={iconColor(mixerOpen)} />
         </IconBtn>
       </PillGroup>
       <PillGroup>

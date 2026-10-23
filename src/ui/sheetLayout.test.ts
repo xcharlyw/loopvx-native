@@ -32,6 +32,11 @@ describe('placement on a wide screen (Live layout)', () => {
   it('keeps the other panels and every panel on a phone as they were', () => {
     expect(placementFor('export', 'full', win, true)).toEqual({ docked: false, width: 420, detail: false });
     expect(placementFor('piano', 'full', { width: 390, height: 800 }, false)).toEqual({ docked: false, width: 390, detail: false });
+    // a phone's mixer docks above the transport bar (its button stays reachable), and scales with the grip
+    expect(placementFor('mixer', 'full', { width: 430, height: 900 }, false)).toEqual({ docked: true, width: 430, height: 558, detail: true });
+    expect(placementFor('mixer', 'full', { width: 430, height: 900 }, false, 0.5).height).toBe(279);
+    expect(placementFor('mixer', 'half', { width: 430, height: 900 }, false).detail).toBe(false);
+    expect(fullHeight('mixer', { height: 900 }, false)).toBe(558);
   });
   it('sizes the browser column', () => {
     expect(browserWidth(1400)).toBe(406);

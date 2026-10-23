@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { layoutPx } from './events';
 import { C } from '../constants/theme';
 
 interface Props {
@@ -59,11 +60,11 @@ export function Fader({
   const grant = (e: GestureResponderEvent) => {
     const { pageX, pageY, locationX, locationY } = e.nativeEvent;
     origin.current = vertical ? pageY - locationY : pageX - locationX;
-    toValue(vertical ? locationY : locationX);
+    toValue(layoutPx(vertical ? locationY : locationX));
   };
   const move = (e: GestureResponderEvent) => {
     const { pageX, pageY } = e.nativeEvent;
-    toValue((vertical ? pageY : pageX) - origin.current);
+    toValue(layoutPx((vertical ? pageY : pageX) - origin.current));
   };
 
   const thumbPos = vertical ? (1 - ratio) * travel : ratio * travel;

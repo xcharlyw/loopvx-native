@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { View, type GestureResponderEvent } from 'react-native';
+import { layoutPx } from './events';
 import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { C, mono } from '../constants/theme';
 import { AUTO_GRID, drawStep, drawStroke, laneOf, paramDef, setLane, withPoint, withoutPoint } from '../lib/automation';
@@ -49,7 +50,8 @@ export function AutomationCurve({ track, param, start, span, width, height, sele
 
   const step = drawStep(width / span);
   const grant = (e: GestureResponderEvent) => {
-    const { locationX: x, locationY: y } = e.nativeEvent;
+    const x = layoutPx(e.nativeEvent.locationX);
+    const y = layoutPx(e.nativeEvent.locationY);
     recordHistory();
     if (drawMode) {
       stroke.current = { base: points, path: [{ bar: barAt(x), value: valueAt(y) }] };
@@ -81,7 +83,8 @@ export function AutomationCurve({ track, param, start, span, width, height, sele
     write(next, { reschedule: false, record: false });
   };
   const move = (e: GestureResponderEvent) => {
-    const { locationX: x, locationY: y } = e.nativeEvent;
+    const x = layoutPx(e.nativeEvent.locationX);
+    const y = layoutPx(e.nativeEvent.locationY);
     const st = stroke.current;
     if (st) {
       st.path.push({ bar: barAt(x), value: valueAt(y) });

@@ -10,11 +10,13 @@ import { Chip, Txt } from '../kit';
 import { PluginFrame } from '../skin';
 import { Knob as BaseKnob, KnobRow } from './Knob';
 import { EnvScope, FilterScope, LfoScope, TableScope, WaveGlyph, WaveScope } from './Scopes';
+import { SECTION, Tint, alpha, useTint } from './tint';
 
 // The synth page, built like the main screen of a wavetable synth (Serum, Vital) but with only the knobs that matter. In a wide window
 // everything is one screen: OSC A, OSC B, SUB/NOISE and the FILTER side by side, below them the modulation sources (ENV 1 = amp,
 // ENV 2, LFO 1, LFO 2) and the matrix. Modulated knobs (cutoff, resonance, wavetable positions) carry a white ring showing the sweep.
-// Narrower windows use two columns, a phone three tabs.
+// Narrower windows use two columns, a phone three tabs. Each section has its colour (OSC A lime, OSC B cyan, SUB violet, FILTER orange,
+// MOD pink): the panel's LED, header wash, knobs, scopes and switches all take it from the panel (`Tint`).
 
 /** Every knob of this page wears the plugin skin. */
 const Knob = (p: React.ComponentProps<typeof BaseKnob>) => <BaseKnob skin="synth" size={48} width={60} {...p} />;
@@ -36,16 +38,27 @@ const FILTERS: { type: NonNullable<SynthSettings['filterType']>; label: string }
 ];
 const ENV2 = { attack: 0.01, decay: 0.4, sustain: 0, release: 0.2 };
 const SOURCE_NAMES: Record<ModSource, string> = { lfo1: 'LFO 1', lfo2: 'LFO 2', env2: 'ENV 2' };
+/** Each mod source keeps one colour in the matrix, so a row reads at a glance. */
+const SOURCE_COLORS: Record<ModSource, string> = { lfo1: SECTION.mod, lfo2: SECTION.sub, env2: SECTION.oscB };
 const TARGET_NAMES: Record<ModTarget, string> = { cutoff: 'Cutoff', reso: 'Resonanz', pitch: 'Tonhöhe', posA: 'Wavetable A', posB: 'Wavetable B', level: 'Lautstärke', pan: 'Panorama' };
 /** Panel padding + border on each side: what is left for a scope. */
 const INSET = 26;
 const GAP = 8;
 
 type Tab = 'osc' | 'filter' | 'mod';
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'osc', label: 'OSC' },
-  { id: 'filter', label: 'FILTER' },
-  { id: 'mod', label: 'MOD' },
+const TABS: { id: Tab; label: string; color: string }[] = [
+  { id: 'osc', label: 'OSC', color: SECTION.oscA },
+  { id: 'filter', label: 'FILTER', color: SECTION.filter },
+  { id: 'mod', label: 'MOD', color: SECTION.mod },
+];
+/** Routings a tap away, shown while the matrix has room: the classic moves of a wavetable patch. */
+const QUICK_ROUTES: { source: ModSource; target: ModTarget; amount: number }[] = [
+  { source: 'env2', target: 'posA', amount: 0.6 },
+  { source: 'env2', target: 'cutoff', amount: 0.5 },
+  { source: 'lfo1', target: 'cutoff', amount: 0.4 },
+  { source: 'lfo2', target: 'posA', amount: 0.5 },
+  { source: 'lfo2', target: 'pan', amount: 0.5 },
+  { source: 'env2', target: 'pitch', amount: 0.3 },
 ];
 type ModTab = 'env1' | 'env2' | 'lfo1' | 'lfo2';
 const MOD_TABS: { id: ModTab; label: string }[] = [
@@ -71,20 +84,23 @@ interface Props {
 export function Panel({ title, on, onToggle, right, color = C.accent, children, style }: { title: string; on?: boolean; onToggle?: () => void; right?: ReactNode; color?: string; children: ReactNode; style?: object }) {
   return (
     <PluginFrame style={[s.panel, style]} radius={10}>
-      <View style={s.head}>
-        <Pressable onPress={onToggle} disabled={!onToggle} accessibilityLabel={onToggle ? `${title} ${on ? 'ausschalten' : 'einschalten'}` : undefined} style={s.titleRow} hitSlop={8}>
-          <View style={[s.led, on !== false && { backgroundColor: color, shadowColor: color, shadowOpacity: 0.9, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } }]} />
-          <Txt style={[s.title, on === false && { color: C.dim }]}>{title}</Txt>
-        </Pressable>
-        {right}
-      </View>
-      <View style={s.body}>{children}</View>
+      <Tint.Provider value={color}>
+        <View style={[s.head, { backgroundColor: alpha(color, 0.06), borderBottomColor: alpha(color, 0.22) }]}>
+          <View pointerEvents="none" style={[s.headLine, { backgroundColor: color, opacity: on === false ? 0.15 : 0.7 }]} />
+          <Pressable onPress={onToggle} disabled={!onToggle} accessibilityLabel={onToggle ? `${title} ${on ? 'ausschalten' : 'einschalten'}` : undefined} style={s.titleRow} hitSlop={8}>
+            <View style={[s.led, on !== false && { backgroundColor: color, shadowColor: color, shadowOpacity: 0.9, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } }]} />
+            <Txt style={[s.title, on === false && { color: C.dim }]}>{title}</Txt>
+          </Pressable>
+          {right}
+        </View>
+        <View style={s.body}>{children}</View>
+      </Tint.Provider>
     </PluginFrame>
   );
 }
 
 /** One oscillator: ◀ name ▶ (tap the name for the list), the picture (a wave or the wavetable stack) and its knobs. */
-function Osc({ title, table, pos, posRing, wave, unison, spread, width, height, on, onToggle, onPick, onPos, children, panelW }: { panelW?: number; title: string; table?: string; pos: number; posRing?: number; wave: OscWave; unison?: number; spread?: number; width: number; height: number; on?: boolean; onToggle?: () => void; onPick: (key: string) => void; onPos: (v: number) => void; children: ReactNode }) {
+function Osc({ title, color, table, pos, posRing, wave, unison, spread, width, height, on, onToggle, onPick, onPos, children, panelW }: { panelW?: number; title: string; color: string; table?: string; pos: number; posRing?: number; wave: OscWave; unison?: number; spread?: number; width: number; height: number; on?: boolean; onToggle?: () => void; onPick: (key: string) => void; onPos: (v: number) => void; children: ReactNode }) {
   const [list, setList] = useState(false);
   const key = sourceKey(table, wave);
   const step = (d: number) => onPick(SOURCES[(SOURCES.findIndex((x) => x.key === key) + d + SOURCES.length) % SOURCES.length].key);
@@ -92,6 +108,7 @@ function Osc({ title, table, pos, posRing, wave, unison, spread, width, height, 
   return (
     <Panel
       title={title}
+      color={color}
       on={on}
       onToggle={onToggle}
       style={panelW ? { width: panelW } : undefined}
@@ -101,7 +118,7 @@ function Osc({ title, table, pos, posRing, wave, unison, spread, width, height, 
             <Txt style={s.arrowText}>◀</Txt>
           </Pressable>
           <Pressable accessibilityLabel={`${title} Wellenform wählen`} onPress={() => setList((v) => !v)} style={s.pickName}>
-            <Txt numberOfLines={1} style={s.pickText}>
+            <Txt numberOfLines={1} style={[s.pickText, { color, textShadowColor: alpha(color, 0.5) }]}>
               {SOURCES.find((x) => x.key === key)?.label}
             </Txt>
           </Pressable>
@@ -114,7 +131,7 @@ function Osc({ title, table, pos, posRing, wave, unison, spread, width, height, 
       {list && (
         <View style={s.list}>
           {SOURCES.map((x) => (
-            <Pressable key={x.key} accessibilityLabel={`Wellenform ${x.label}`} onPress={() => (onPick(x.key), setList(false))} style={[s.listItem, key === x.key && s.listOn]}>
+            <Pressable key={x.key} accessibilityLabel={`Wellenform ${x.label}`} onPress={() => (onPick(x.key), setList(false))} style={[s.listItem, key === x.key && { backgroundColor: color, borderColor: color }]}>
               <Txt style={[s.listText, key === x.key && { color: C.accentInk }]}>{x.label}</Txt>
             </Pressable>
           ))}
@@ -153,7 +170,8 @@ export function SynthPage({ synth, width, set, setB, setMods, setMod }: Props) {
   const oscW = layout === 'rack' ? Math.floor(rest * 0.32) : layout === 'columns' ? Math.floor((width - GAP) / 2) : width;
   const filterW = layout === 'rack' ? rest - 2 * oscW : layout === 'columns' ? width - SUB_W - GAP : width;
   const srcW = layout === 'rack' ? Math.floor((width - GAP) * 0.56) : layout === 'columns' ? Math.floor((width - GAP) / 2) : width;
-  const scopeH = layout === 'tabs' ? 80 : 78;
+  // a phone shows one section at a time: lower pictures leave the knobs on the first screen
+  const scopeH = layout === 'tabs' ? 62 : 78;
   // Side by side the panels share the row; stacked (tabs) they take their own height.
   const grow = layout !== 'tabs';
   const inner = (w: number) => Math.max(140, w - INSET);
@@ -182,7 +200,7 @@ export function SynthPage({ synth, width, set, setB, setMods, setMod }: Props) {
   };
 
   const oscA = (
-    <Osc panelW={grow ? oscW : undefined} title="OSC A" table={synth.tableA} pos={synth.posA ?? 0} posRing={rings.posA} wave={synth.wave as OscWave} unison={synth.unison} spread={synth.spread} width={inner(oscW)} height={scopeH} onPick={pickA} onPos={(v) => set({ posA: v })}>
+    <Osc panelW={grow ? oscW : undefined} title="OSC A" color={SECTION.oscA} table={synth.tableA} pos={synth.posA ?? 0} posRing={rings.posA} wave={synth.wave as OscWave} unison={synth.unison} spread={synth.spread} width={inner(oscW)} height={scopeH} onPick={pickA} onPos={(v) => set({ posA: v })}>
       <Knob label="Unison" value={synth.unison ?? 1} min={1} max={7} step={1} reset={1} format={(v) => String(Math.round(v))} onChange={(v) => set({ unison: v, spread: v > 1 && !synth.spread ? 20 : synth.spread })} />
       <Knob label="Detune" value={synth.spread ?? 0} min={0} max={100} step={1} reset={0} format={CT} onChange={(v) => set({ spread: v })} />
       <Knob label="Breite" value={synth.width ?? 0} min={0} max={1} reset={0} format={(v) => ((synth.unison ?? 1) > 1 ? PCT(v) : 'mono')} onChange={(v) => set({ width: Math.round(v * 100) / 100 })} />
@@ -192,6 +210,7 @@ export function SynthPage({ synth, width, set, setB, setMods, setMod }: Props) {
     <Osc
       panelW={grow ? oscW : undefined}
       title="OSC B"
+      color={SECTION.oscB}
       on={bOn}
       onToggle={() => (bOn ? set({ oscB: undefined }) : setB({ level: 0.7 }))}
       table={b?.table}
@@ -217,7 +236,7 @@ export function SynthPage({ synth, width, set, setB, setMods, setMod }: Props) {
     </Osc>
   );
   const subNoise = (
-    <Panel title={layout === 'rack' ? 'SUB' : 'SUB · NOISE'} style={layout === 'tabs' ? undefined : { width: SUB_W }}>
+    <Panel title={layout === 'rack' ? 'SUB' : 'SUB · NOISE'} color={SECTION.sub} style={layout === 'tabs' ? undefined : { width: SUB_W }}>
       <View style={layout === 'tabs' ? s.knobLine : s.knobColumn}>
         <Knob label="Sub" value={synth.sub ?? 0} min={0} max={1} reset={0} format={PCT} onChange={(v) => set({ sub: Math.round(v * 100) / 100 })} />
         <Knob label="Noise" value={synth.noise ?? 0} min={0} max={1} reset={0} format={PCT} onChange={(v) => set({ noise: Math.round(v * 100) / 100 })} />
@@ -227,6 +246,7 @@ export function SynthPage({ synth, width, set, setB, setMods, setMod }: Props) {
   const filter = (
     <Panel
       title="FILTER"
+      color={SECTION.filter}
       style={grow ? { width: filterW } : undefined}
       right={
         <View style={s.seg}>
@@ -251,6 +271,7 @@ export function SynthPage({ synth, width, set, setB, setMods, setMod }: Props) {
   const sources = (
     <Panel
       title="MODULATION"
+      color={SECTION.mod}
       style={layout === 'tabs' ? undefined : { width: srcW }}
       right={
         <View style={s.seg}>
@@ -320,22 +341,25 @@ export function SynthPage({ synth, width, set, setB, setMods, setMod }: Props) {
     </Panel>
   );
 
+  // the quick routes that make sense here: not routed yet, and a wavetable target only with a wavetable
+  const quick = QUICK_ROUTES.filter((r) => (r.target !== 'posA' || !!synth.tableA) && !mods.some((m) => m.source === r.source && m.target === r.target)).slice(0, 4);
   const matrix = (
     <Panel
       title="MATRIX"
+      color={SECTION.mod}
       style={grow ? { flex: 1 } : undefined}
       right={
-        <Pressable accessibilityLabel="Routing hinzufügen" disabled={mods.length >= MAX_MODS} onPress={() => setMods([...mods, { source: 'lfo1', target: 'cutoff', amount: 0.5 }])} style={[s.addBtn, mods.length >= MAX_MODS && { opacity: 0.4 }]}>
-          <Txt style={s.addText}>+ Routing</Txt>
+        <Pressable accessibilityLabel="Routing hinzufügen" disabled={mods.length >= MAX_MODS} onPress={() => setMods([...mods, { source: 'lfo1', target: 'cutoff', amount: 0.5 }])} style={[s.addBtn, { borderColor: SECTION.mod, marginTop: 0 }, mods.length >= MAX_MODS && { opacity: 0.4 }]}>
+          <Txt style={[s.addText, { color: SECTION.mod }]}>+ Routing</Txt>
         </Pressable>
       }
     >
-      {mods.length === 0 && <Txt style={s.hint}>Noch keine Modulation. Wähle links eine Quelle und tippe „+ Ziel“, z. B. ENV 2 → Wavetable A: der Klang öffnet sich bei jedem Anschlag. Modulierte Regler bekommen einen weißen Ring.</Txt>}
+      {mods.length === 0 && <Txt style={s.hint}>Noch keine Modulation. Wähle eine Quelle und tippe „+ Ziel“ oder nimm unten eine Schnellwahl. Modulierte Regler bekommen einen weißen Ring.</Txt>}
       {mods.map((m, i) => {
         const silent = (m.target === 'posA' && !synth.tableA) || (m.target === 'posB' && !(b && b.table));
         return (
           <View key={i} style={s.modRow}>
-            <Pressable accessibilityLabel={`Quelle ${SOURCE_NAMES[m.source]}`} onPress={() => setMod(i, { source: MOD_SOURCES[(MOD_SOURCES.indexOf(m.source) + 1) % MOD_SOURCES.length] })} style={s.srcChip}>
+            <Pressable accessibilityLabel={`Quelle ${SOURCE_NAMES[m.source]}`} onPress={() => setMod(i, { source: MOD_SOURCES[(MOD_SOURCES.indexOf(m.source) + 1) % MOD_SOURCES.length] })} style={[s.srcChip, { backgroundColor: SOURCE_COLORS[m.source] }]}>
               <Txt style={s.srcText}>{SOURCE_NAMES[m.source]}</Txt>
             </Pressable>
             <Txt style={s.arrowText}>→</Txt>
@@ -352,6 +376,19 @@ export function SynthPage({ synth, width, set, setB, setMods, setMod }: Props) {
         );
       })}
       {mods.some((m) => (m.target === 'posA' && !synth.tableA) || (m.target === 'posB' && !(b && b.table))) && <Txt style={[s.hint, { color: C.danger }]}>Rot: das Ziel braucht eine Wavetable.</Txt>}
+      {quick.length > 0 && mods.length < 4 && (
+        <View style={s.quick}>
+          <Txt style={s.quickHead}>SCHNELLWAHL</Txt>
+          <View style={s.quickRow}>
+            {quick.map((r) => (
+              <Pressable key={`${r.source}-${r.target}`} accessibilityLabel={`${SOURCE_NAMES[r.source]} nach ${TARGET_NAMES[r.target]} verbinden`} onPress={() => setMods([...mods, r])} style={s.quickChip}>
+                <View style={[s.quickDot, { backgroundColor: SOURCE_COLORS[r.source] }]} />
+                <Txt style={s.quickText}>{`${SOURCE_NAMES[r.source]} → ${TARGET_NAMES[r.target]}`}</Txt>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      )}
     </Panel>
   );
 
@@ -360,7 +397,7 @@ export function SynthPage({ synth, width, set, setB, setMods, setMod }: Props) {
       <View style={{ gap: GAP }}>
         <View style={s.tabBar}>
           {TABS.map((t) => (
-            <Pressable key={t.id} accessibilityRole="tab" accessibilityLabel={`Bereich ${t.label}`} accessibilityState={{ selected: tab === t.id }} onPress={() => setTab(t.id)} style={[s.tab, tab === t.id && s.tabOn]}>
+            <Pressable key={t.id} accessibilityRole="tab" accessibilityLabel={`Bereich ${t.label}`} accessibilityState={{ selected: tab === t.id }} onPress={() => setTab(t.id)} style={[s.tab, tab === t.id && { backgroundColor: t.color, borderColor: t.color }]}>
               <Txt style={[s.tabText, tab === t.id && { color: C.accentInk }]}>{t.label}</Txt>
             </Pressable>
           ))}
@@ -418,21 +455,23 @@ export function SynthPage({ synth, width, set, setB, setMods, setMod }: Props) {
 
 /** One button of a segmented switch in a panel header (filter type, mod source); `dot` marks a source that is routed. */
 function Seg({ label, on, onPress, a11y, dot }: { label: string; on: boolean; onPress: () => void; a11y: string; dot?: boolean }) {
+  const tint = useTint();
   return (
-    <Pressable accessibilityLabel={a11y} accessibilityState={{ selected: on }} onPress={onPress} style={[s.segBtn, on && s.segOn]}>
+    <Pressable accessibilityLabel={a11y} accessibilityState={{ selected: on }} onPress={onPress} style={[s.segBtn, on && { backgroundColor: tint }]}>
       <Txt style={[s.segText, on && { color: C.accentInk }]}>{label}</Txt>
-      {dot && <View style={[s.segDot, on && { backgroundColor: C.accentInk }]} />}
+      {dot && <View style={[s.segDot, { backgroundColor: on ? C.accentInk : tint }]} />}
     </Pressable>
   );
 }
 
 /** The LFO shapes as four small pictures. */
 function Shapes({ value, onPick }: { value: OscWave; onPick: (w: OscWave) => void }) {
+  const tint = useTint();
   return (
     <View style={s.shapes}>
       {WAVES.map((w) => (
-        <Pressable key={w} accessibilityLabel={`Form ${WAVE_NAMES[w]}`} accessibilityState={{ selected: value === w }} onPress={() => onPick(w)} style={[s.shape, value === w && s.shapeOn]}>
-          <WaveGlyph wave={w} size={24} color={value === w ? C.accent : '#6b6b76'} />
+        <Pressable key={w} accessibilityLabel={`Form ${WAVE_NAMES[w]}`} accessibilityState={{ selected: value === w }} onPress={() => onPick(w)} style={[s.shape, value === w && { borderColor: tint, backgroundColor: alpha(tint, 0.08) }]}>
+          <WaveGlyph wave={w} size={24} color={value === w ? tint : '#6b6b76'} />
         </Pressable>
       ))}
     </View>
@@ -441,11 +480,12 @@ function Shapes({ value, onPick }: { value: OscWave; onPick: (w: OscWave) => voi
 
 /** Under a mod source: where it goes, and "+ Ziel" to route it somewhere. */
 function SourceFoot({ source, used, onAdd }: { source: ModSource; used: boolean; onAdd: () => void }) {
+  const tint = useTint();
   return (
     <View style={s.foot}>
       <Txt style={s.hint}>{used ? `${SOURCE_NAMES[source]} ist im Einsatz (siehe Matrix).` : `${SOURCE_NAMES[source]} ist noch mit nichts verbunden.`}</Txt>
-      <Pressable accessibilityLabel={`${SOURCE_NAMES[source]} mit einem Ziel verbinden`} onPress={onAdd} style={s.addBtn}>
-        <Txt style={s.addText}>+ Ziel</Txt>
+      <Pressable accessibilityLabel={`${SOURCE_NAMES[source]} mit einem Ziel verbinden`} onPress={onAdd} style={[s.addBtn, { borderColor: tint }]}>
+        <Txt style={[s.addText, { color: tint }]}>+ Ziel</Txt>
       </Pressable>
     </View>
   );
@@ -453,6 +493,7 @@ function SourceFoot({ source, used, onAdd }: { source: ModSource; used: boolean;
 
 /** A bipolar amount slider (-100 % … +100 %) filled from the middle: drag sideways, double tap for 0. */
 function BiSlider({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
+  const tint = useTint();
   const [w, setW] = useState(80);
   const start = useRef<number | null>(null);
   const lastTap = useRef(0);
@@ -477,7 +518,7 @@ function BiSlider({ value, onChange, label }: { value: number; onChange: (v: num
   return (
     <View style={s.bi}>
       <View {...drag} accessibilityRole="adjustable" accessibilityLabel={`${label} ${Math.round(value * 100)} %`} onLayout={(e) => setW(e.nativeEvent.layout.width)} style={[s.biTrack, web({ touchAction: 'none', cursor: 'ew-resize' })]}>
-        <View style={[s.biFill, { left: Math.min(x(0), x(value)), width: Math.abs(x(value) - x(0)) }]} />
+        <View style={[s.biFill, { backgroundColor: tint, left: Math.min(x(0), x(value)), width: Math.abs(x(value) - x(0)) }]} />
         <View style={s.biMid} />
       </View>
       <Txt style={s.biText}>{`${value > 0 ? '+' : ''}${Math.round(value * 100)}`}</Txt>
@@ -488,7 +529,8 @@ function BiSlider({ value, onChange, label }: { value: number; onChange: (v: num
 const s = StyleSheet.create({
   row: { flexDirection: 'row', gap: GAP, alignItems: 'stretch' },
   panel: { minWidth: 0 },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 32, paddingHorizontal: 12, paddingVertical: 4, backgroundColor: 'rgba(0,0,0,0.28)', borderBottomWidth: 1, borderBottomColor: '#25252c' },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 32, paddingHorizontal: 12, paddingVertical: 4, borderBottomWidth: 1 },
+  headLine: { position: 'absolute', left: 0, top: 0, width: 3, bottom: 0 },
   body: { padding: 12, paddingTop: 10, flexGrow: 1 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   led: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#2a2a32' },
@@ -497,40 +539,42 @@ const s = StyleSheet.create({
   arrow: { paddingHorizontal: 7, height: 22, justifyContent: 'center' },
   arrowText: { color: C.muted, fontSize: 9 },
   pickName: { flexShrink: 1, minWidth: 64, alignItems: 'center', paddingHorizontal: 4 },
-  pickText: { ...mono(500), fontSize: 11, color: C.accent, textShadowColor: 'rgba(198,255,61,0.5)', textShadowRadius: 6 },
+  pickText: { ...mono(500), fontSize: 11, textShadowRadius: 6 },
   list: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginBottom: 8 },
   listItem: { paddingHorizontal: 8, height: 24, borderRadius: 4, borderWidth: 1, borderColor: '#2e2e36', backgroundColor: '#141418', justifyContent: 'center' },
-  listOn: { backgroundColor: C.accent, borderColor: C.accent },
   listText: { ...cond(600), fontSize: 12, letterSpacing: 0.8, color: C.text },
   hint: { color: C.muted, fontSize: 11, lineHeight: 15, marginTop: 6, flexShrink: 1 },
   knobColumn: { alignItems: 'center', gap: 4, paddingTop: 4 },
   knobLine: { flexDirection: 'row', justifyContent: 'space-around' },
   seg: { flexDirection: 'row', borderRadius: 5, overflow: 'hidden', borderWidth: 1, borderColor: '#2e2e36', flexShrink: 1 },
   segBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, height: 22, backgroundColor: '#121216', borderRightWidth: 1, borderRightColor: '#2e2e36' },
-  segOn: { backgroundColor: C.accent },
   segText: { ...cond(700), fontSize: 11.5, letterSpacing: 1, color: '#a0a0aa' },
-  segDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: C.accent },
+  segDot: { width: 4, height: 4, borderRadius: 2 },
   lfoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
   shapes: { flexDirection: 'row', gap: 4, marginTop: 6 },
   shape: { width: 32, height: 28, borderRadius: 5, borderWidth: 1, borderColor: '#2a2a32', backgroundColor: '#0e0e11', alignItems: 'center', justifyContent: 'center' },
-  shapeOn: { borderColor: C.accent },
   foot: { flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'space-between', marginTop: 2 },
-  addBtn: { height: 24, paddingHorizontal: 9, borderRadius: 5, borderWidth: 1, borderColor: C.accent, justifyContent: 'center', marginTop: 4 },
-  addText: { ...cond(700), fontSize: 11.5, letterSpacing: 1, color: C.accent },
+  addBtn: { height: 24, paddingHorizontal: 9, borderRadius: 5, borderWidth: 1, justifyContent: 'center', marginTop: 4 },
+  addText: { ...cond(700), fontSize: 11.5, letterSpacing: 1 },
   modRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#202027' },
-  srcChip: { height: 24, paddingHorizontal: 8, borderRadius: 4, backgroundColor: C.accent, justifyContent: 'center' },
+  srcChip: { height: 24, width: 52, alignItems: 'center', borderRadius: 4, justifyContent: 'center' },
   srcText: { ...cond(700), fontSize: 11.5, letterSpacing: 0.8, color: C.accentInk },
   dstChip: { height: 24, width: 92, paddingHorizontal: 8, borderRadius: 4, borderWidth: 1, borderColor: '#34343d', backgroundColor: '#121216', justifyContent: 'center' },
   dstText: { ...cond(600), fontSize: 11.5, letterSpacing: 0.6, color: C.text },
   bi: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 70 },
   biTrack: { flex: 1, height: 14, borderRadius: 3, backgroundColor: '#0a0a0c', borderWidth: 1, borderColor: '#2a2a32', overflow: 'hidden' },
-  biFill: { position: 'absolute', top: 2, bottom: 2, backgroundColor: '#f2f2f5', opacity: 0.85, borderRadius: 2 },
+  biFill: { position: 'absolute', top: 2, bottom: 2, opacity: 0.85, borderRadius: 2 },
   biMid: { position: 'absolute', top: 0, bottom: 0, left: '50%', width: 1, backgroundColor: '#5b5b66' },
   biText: { ...mono(), fontSize: 10, color: C.text, width: 30, textAlign: 'right' },
   del: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
   delText: { fontSize: 11, color: C.muted },
   tabBar: { flexDirection: 'row', gap: 6 },
   tab: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 8, borderWidth: 1, borderColor: '#2a2a32', backgroundColor: '#121215' },
-  tabOn: { backgroundColor: C.accent, borderColor: C.accent },
+  quick: { marginTop: 12, gap: 6 },
+  quickHead: { ...cond(700), fontSize: 10, letterSpacing: 2, color: C.dim },
+  quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  quickChip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 28, paddingHorizontal: 10, borderRadius: 14, borderWidth: 1, borderColor: '#2e2e36', backgroundColor: '#121216' },
+  quickDot: { width: 6, height: 6, borderRadius: 3 },
+  quickText: { ...cond(600), fontSize: 12, letterSpacing: 0.6, color: C.text },
   tabText: { ...cond(700), fontSize: 14, letterSpacing: 1.7, color: C.muted },
 });

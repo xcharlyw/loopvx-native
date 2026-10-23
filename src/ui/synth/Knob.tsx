@@ -5,6 +5,7 @@ import { C, cond, font, mono } from '../../constants/theme';
 import { arcPath, dragToT, fillRange, modArc, polar, snapValue, tToDeg, tToValue, valueToT, type KnobCurve } from '../../lib/knobMath';
 import { useDrag, web } from '../drag';
 import { Txt } from '../kit';
+import { useTint } from './tint';
 
 interface Props {
   label: string;
@@ -36,7 +37,10 @@ const MOD_COLOR = '#f2f2f5';
  * A rotary knob like the ones of a plugin synth: drag up or down to turn it (a long, calm travel for fine
  * control), double tap to reset. The arc shows the value; knobs around zero fill from 12 o'clock.
  */
-export function Knob({ label, value, min, max, onChange, format, curve = 'linear', step, reset, size = 58, color = C.accent, width, skin, mod }: Props) {
+export function Knob({ label, value, min, max, onChange, format, curve = 'linear', step, reset, size = 58, color: colorProp, width, skin, mod }: Props) {
+  // a knob inside a plugin panel takes the section's colour
+  const tint = useTint();
+  const color = colorProp ?? tint;
   const [active, setActive] = useState(false);
   const gesture = useRef<{ t0: number; moved: boolean } | null>(null);
   const lastEmit = useRef<number | null>(null);

@@ -375,6 +375,16 @@ a shaded cap, a glow on the value arc and a **white modulation ring** (`mod` pro
 positions). The header (`skin.tsx` `Header`) is a green LCD preset display (◀ name ☰ ▶), a round play button (`onPlay`) and the level knob; on a narrow panel the LCD goes under the
 mark. Scope frames are recessed displays with a faint grid. Checked in Chromium at 1440, 1100 and iPhone 13 widths; not touched on a phone.
 
+**Section colours and live scope** (Karl: "now improve the synth design"): every section has its own colour like Serum / Vital (`ui/synth/tint.ts`: `SECTION` = OSC A lime,
+OSC B cyan, SUB and FX RACK violet, FILTER orange, MODULATION / MATRIX pink). `Panel` provides it through the `Tint` context (LED, a 3 px bar and a faint wash on the header),
+and `Knob`, the scopes (`Frame` gradients get an id per colour, SVG ids are global on the web), `Seg`, the wave shapes, "+ Ziel" and the matrix slider read it with `useTint()`,
+so no control needs a colour prop; outside a panel everything stays lime. The phone tabs light in their section's colour; matrix sources keep one colour each (LFO 1 pink,
+LFO 2 violet, ENV 2 cyan). The matrix lists up to four **Schnellwahl** routings (`QUICK_ROUTES`, only ones not routed yet, wavetable targets only with a wavetable) while it has
+fewer than four rows. Phone: the header drops the LOOPVX mark, so the preset display, play and level share one row; scopes are 62 px high on the tabs, and OSC A + OSC B fit the
+first screen of an iPhone 14 Pro Max. **Live oscilloscope** behind the preset name (`LiveScope.web.tsx`, a canvas at 30 fps, triggered on a rising zero crossing, auto-gain,
+fades out; native `LiveScope.tsx` draws nothing): `engine.instrumentWave(trackId, out)` reads the louder of the track's output analyser (`MixGraph.meter`, song or controller)
+and a tap on the bus `previewNote` now plays through (`noteBus` → master, `noteTap`). Checked in Chromium (desktop and iPhone 14 Pro Max viewport); not looked at on a phone.
+
 
 `InstrumentPanel` (panel `instrument`, also the floating window) is only a dispatcher by `instrumentKind(track.synth.wave)`: **`SynthPanel`** (oscillator synth), **`SamplerPanel`** (the sampler, its own panel: sample list with peaks,
 Root / Tune, whole sample or note length, filter, amp envelope; a slicer shows its slice count) and **`DrumPanel`** (synth kick, noise, 909 pads). The synth page no longer carries "Instrument laden" tiles or SYNTH / FX tabs: **the instrument is chosen

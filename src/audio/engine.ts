@@ -688,6 +688,8 @@ export class AudioEngine {
     this.master = null;
     this.analyser = null;
     this.mix = null;
+    this.noteBus = null;
+    this.noteTap = null;
     void old?.close().catch(() => undefined);
     const ctx = await this.ensureContext();
     if (this.project) this.syncMixer(this.project);
@@ -1083,7 +1085,43 @@ export class AudioEngine {
   async previewNote(synth: SynthSettings, pitch: number) {
     const ctx = await this.unlock();
     if (synth.wave === 'sample' && synth.sampleId) await this.loadBuffer(synth.sampleId).catch(() => undefined);
-    startSynthVoice(ctx, synth, pitch, voicePeak(synth, 0.8), ctx.currentTime + 0.01, 0.2, this.master!, this.buffers, this.project?.bpm ?? 150);
+    startSynthVoice(ctx, synth, pitch, voicePeak(synth, 0.8), ctx.currentTime + 0.01, 0.2, this.noteOut(ctx), this.buffers, this.project?.bpm ?? 150);
+  }
+
+  /** Auditioned notes go through one bus with a tap on it, so the synth's display can draw what they sound like. */
+  private noteBus: GainNode | null = null;
+  private noteTap: AnalyserNode | null = null;
+  private noteOut(ctx: AudioContext): GainNode {
+    if (!this.noteBus) {
+      this.noteBus = ctx.createGain();
+      this.noteBus.connect(this.master!);
+      this.noteTap = ctx.createAnalyser();
+      this.noteTap.fftSize = 1024;
+      this.noteBus.connect(this.noteTap);
+    }
+    return this.noteBus;
+  }
+
+  /**
+   * The waveform an instrument plays right now, for the oscilloscope in the synth's display: the track's output while the song or a
+   * controller plays it, else the auditioned notes (preset play button, keyboard). Fills `out` and returns its peak (0 = silence).
+   */
+  instrumentWave(trackId: string, out: Float32Array): number {
+    let best = 0;
+    for (const node of [this.mix?.meter(trackId), this.noteTap]) {
+      if (!node) continue;
+      const n = Math.min(out.length, node.fftSize);
+      const buf = new Float32Array(n);
+      node.getFloatTimeDomainData(buf);
+      let peak = 0;
+      for (const v of buf) peak = Math.max(peak, Math.abs(v));
+      if (peak > best) {
+        best = peak;
+        out.fill(0);
+        out.set(buf);
+      }
+    }
+    return best;
   }
 
   /** Audition a library sample at the project tempo (see `startPreview`). */

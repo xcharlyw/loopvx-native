@@ -5,6 +5,7 @@ import { C, mono } from '../../constants/theme';
 import { envelopeCurve, filterEnvelopeCurve, filterResponse, freqToX, lfoShape, lfoWindow, logFreqs, waveShape, type FilterKind } from '../../audio/scopes';
 import { tableFrame } from '../../audio/wavetables';
 import type { OscWave } from '../../types';
+import { useTint } from './tint';
 
 // The pictures of the synth: what an oscillator, the filter, the envelope and the LFO do, drawn live from the
 // current settings (the maths lives in audio/scopes.ts and is tested against the real filter).
@@ -13,7 +14,7 @@ export const GRID = '#17171b';
 const BG = '#09090b';
 
 /** Frame and background shared by all scopes: a recessed display with a faint grid, like a plugin's screen. */
-export function Frame({ width, height, children, id }: { width: number; height: number; children: React.ReactNode; id: string }) {
+export function Frame({ width, height, children, id, color = C.accent }: { width: number; height: number; children: React.ReactNode; id: string; color?: string }) {
   const cols = Math.max(2, Math.round(width / 40));
   return (
     <View style={{ width, height, borderRadius: 6, overflow: 'hidden', borderWidth: 1, borderColor: '#25252d', backgroundColor: BG }}>
@@ -25,9 +26,9 @@ export function Frame({ width, height, children, id }: { width: number; height: 
           <Line key={`gy${f}`} x1={0} y1={f * height} x2={width} y2={f * height} stroke="#121216" strokeWidth={1} />
         ))}
         <Defs>
-          <LinearGradient id={`g-${id}`} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor="#c6ff3d" stopOpacity="0.16" />
-            <Stop offset="1" stopColor="#c6ff3d" stopOpacity="0.02" />
+          <LinearGradient id={fillId(id, color)} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={color} stopOpacity="0.2" />
+            <Stop offset="1" stopColor={color} stopOpacity="0.02" />
           </LinearGradient>
         </Defs>
         {children}
@@ -36,10 +37,15 @@ export function Frame({ width, height, children, id }: { width: number; height: 
   );
 }
 
+/** The id of a scope's fill gradient: SVG ids are global on the web, so two scopes in different colours need different ids. */
+export const fillId = (id: string, color: string) => `g-${id}-${color.replace(/[^0-9a-z]/gi, '')}`;
+
 export const line = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? 'L' : 'M'} ${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
 
 /** One oscillator: its wave, with faint copies for the unison voices (spread of phase, not of pitch: just a picture). */
-export function WaveScope({ wave, unison = 1, spread = 0, width, height = 64, color = C.accent }: { wave: OscWave; unison?: number; spread?: number; width: number; height?: number; color?: string }) {
+export function WaveScope({ wave, unison = 1, spread = 0, width, height = 64, color: colorProp }: { wave: OscWave; unison?: number; spread?: number; width: number; height?: number; color?: string }) {
+  const tint = useTint();
+  const color = colorProp ?? tint;
   const n = 96;
   const pad = 8;
   // two cycles side by side, like a wavetable view
@@ -49,7 +55,7 @@ export function WaveScope({ wave, unison = 1, spread = 0, width, height = 64, co
   };
   const copies = Math.min(6, Math.max(0, unison - 1));
   return (
-    <Frame width={width} height={height} id="wave">
+    <Frame color={color} width={width} height={height} id="wave">
       <Line x1={0} y1={height / 2} x2={width} y2={height / 2} stroke={GRID} strokeWidth={1} />
       {Array.from({ length: copies }, (_, i) => {
         const off = ((i % 2 ? 1 : -1) * (Math.floor(i / 2) + 1) * Math.min(100, spread)) / 700;
@@ -61,7 +67,9 @@ export function WaveScope({ wave, unison = 1, spread = 0, width, height = 64, co
 }
 
 /** The filter's response curve, the way it really sounds, with the cutoff marked and the envelope's start as a dashed ghost. */
-export function FilterScope({ type, cutoff, resonance, envOctaves = 0, width, height = 112, color = C.accent }: { type: FilterKind; cutoff: number; resonance: number; envOctaves?: number; width: number; height?: number; color?: string }) {
+export function FilterScope({ type, cutoff, resonance, envOctaves = 0, width, height = 112, color: colorProp }: { type: FilterKind; cutoff: number; resonance: number; envOctaves?: number; width: number; height?: number; color?: string }) {
+  const tint = useTint();
+  const color = colorProp ?? tint;
   const freqs = logFreqs(120);
   const dbRange = 24;
   const y = (db: number) => height / 2 - (Math.max(-dbRange, Math.min(dbRange, db)) / dbRange) * (height / 2 - 6);
@@ -71,7 +79,7 @@ export function FilterScope({ type, cutoff, resonance, envOctaves = 0, width, he
   const ghostCut = Math.min(20000, cutoff * Math.pow(2, envOctaves));
   const cx = freqToX(cutoff) * width;
   return (
-    <Frame width={width} height={height} id="filter">
+    <Frame color={color} width={width} height={height} id="filter">
       {[100, 1000, 10000].map((f) => (
         <Line key={f} x1={freqToX(f) * width} y1={0} x2={freqToX(f) * width} y2={height} stroke={GRID} strokeWidth={1} />
       ))}
@@ -82,7 +90,7 @@ export function FilterScope({ type, cutoff, resonance, envOctaves = 0, width, he
         </SvgText>
       ))}
       {envOctaves > 0.05 && <Path d={line(curve(ghostCut))} stroke={color} strokeOpacity={0.35} strokeWidth={1.4} strokeDasharray="4 3" fill="none" />}
-      <Path d={area} fill="url(#g-filter)" />
+      <Path d={area} fill={`url(#${fillId('filter', color)})`} />
       <Path d={line(main)} stroke={color} strokeWidth={2} fill="none" strokeLinejoin="round" />
       <Line x1={cx} y1={0} x2={cx} y2={height} stroke={color} strokeOpacity={0.5} strokeWidth={1} />
     </Frame>
@@ -90,7 +98,9 @@ export function FilterScope({ type, cutoff, resonance, envOctaves = 0, width, he
 }
 
 /** The amplitude envelope: attack, decay, the sustain plateau until the key is released, and the release. */
-export function EnvScope({ attack, decay, sustain, release, width, height = 96, color = C.accent }: { attack: number; decay: number; sustain: number; release: number; width: number; height?: number; color?: string }) {
+export function EnvScope({ attack, decay, sustain, release, width, height = 96, color: colorProp }: { attack: number; decay: number; sustain: number; release: number; width: number; height?: number; color?: string }) {
+  const tint = useTint();
+  const color = colorProp ?? tint;
   const hold = Math.max(0.4, attack + decay + 0.35);
   const { points, total, holdAt } = envelopeCurve({ attack, decay, sustain, release }, hold);
   const pad = 8;
@@ -98,9 +108,9 @@ export function EnvScope({ attack, decay, sustain, release, width, height = 96, 
   const y = (v: number) => height - pad - v * (height - 2 * pad);
   const path = line(points.map((p) => [x(p.t), y(p.v)] as [number, number]));
   return (
-    <Frame width={width} height={height} id="env">
+    <Frame color={color} width={width} height={height} id="env">
       <Line x1={x(holdAt)} y1={4} x2={x(holdAt)} y2={height - 4} stroke={C.dim} strokeDasharray="3 3" strokeWidth={1} />
-      <Path d={`${path} L ${x(total)} ${y(0)} L ${x(0)} ${y(0)} Z`} fill="url(#g-env)" />
+      <Path d={`${path} L ${x(total)} ${y(0)} L ${x(0)} ${y(0)} Z`} fill={`url(#${fillId('env', color)})`} />
       <Path d={path} stroke={color} strokeWidth={2} fill="none" strokeLinejoin="round" />
       <SvgText x={x(holdAt) + 4} y={12} fill={C.dim} fontSize={8} fontFamily={mono().fontFamily}>
         Taste los
@@ -110,26 +120,30 @@ export function EnvScope({ attack, decay, sustain, release, width, height = 96, 
 }
 
 /** The filter envelope: the cutoff falling from its raised start back to the resting value. */
-export function FilterEnvMini({ cutoff, octaves, decay, width, height = 44, color = C.accent }: { cutoff: number; octaves: number; decay: number; width: number; height?: number; color?: string }) {
+export function FilterEnvMini({ cutoff, octaves, decay, width, height = 44, color: colorProp }: { cutoff: number; octaves: number; decay: number; width: number; height?: number; color?: string }) {
+  const tint = useTint();
+  const color = colorProp ?? tint;
   const pts = filterEnvelopeCurve(cutoff, octaves, decay, 40);
   const pad = 6;
   const path = line(pts.map((p, i) => [(i / (pts.length - 1)) * (width - 2 * pad) + pad, height - pad - p.x * (height - 2 * pad)] as [number, number]));
   return (
-    <Frame width={width} height={height} id="fenv">
+    <Frame color={color} width={width} height={height} id="fenv">
       <Path d={path} stroke={color} strokeWidth={2} fill="none" />
     </Frame>
   );
 }
 
 /** The LFO over whole bars in its shape (default sine), as tall as its depth. */
-export function LfoScope({ rate, depth, width, height = 64, color = C.accent, wave }: { rate: number; depth: number; width: number; height?: number; color?: string; wave?: OscWave }) {
+export function LfoScope({ rate, depth, width, height = 64, color: colorProp, wave }: { rate: number; depth: number; width: number; height?: number; color?: string; wave?: OscWave }) {
+  const tint = useTint();
+  const color = colorProp ?? tint;
   const { bars, cycles } = lfoWindow(rate);
   const n = 320;
   const shape = wave && wave !== 'sine' ? Array.from({ length: n }, (_, i) => waveShape(wave, 1, ((i / (n - 1)) * cycles) % 1)[0]) : lfoShape(n, cycles);
   const amp = (height / 2 - 8) * Math.max(0.05, depth);
   const path = line(shape.map((v, i) => [(i / (n - 1)) * width, height / 2 - v * amp] as [number, number]));
   return (
-    <Frame width={width} height={height} id="lfo">
+    <Frame color={color} width={width} height={height} id="lfo">
       <Line x1={0} y1={height / 2} x2={width} y2={height / 2} stroke={GRID} strokeWidth={1} />
       {Array.from({ length: bars - 1 }, (_, i) => (
         <Line key={i} x1={((i + 1) / bars) * width} y1={0} x2={((i + 1) / bars) * width} y2={height} stroke={GRID} strokeWidth={1} strokeDasharray="3 3" />
@@ -158,7 +172,9 @@ export function WaveGlyph({ wave, color, size = 28 }: { wave: OscWave; color: st
  * the ones behind show only above it, like the ridge view of a wavetable synth). The position axis goes up the picture;
  * the frame at `pos` is the bold one in the accent colour.
  */
-export function TableScope({ table, pos, width, height = 110, color = C.accent }: { table: string; pos: number; width: number; height?: number; color?: string }) {
+export function TableScope({ table, pos, width, height = 110, color: colorProp }: { table: string; pos: number; width: number; height?: number; color?: string }) {
+  const tint = useTint();
+  const color = colorProp ?? tint;
   const n = 96;
   const steps = 20;
   const pad = 6;
@@ -180,7 +196,7 @@ export function TableScope({ table, pos, width, height = 110, color = C.accent }
   };
   const active = draw(pos, 16);
   return (
-    <Frame width={width} height={height} id="table">
+    <Frame color={color} width={width} height={height} id="table">
       {behind.map(stack)}
       <Path d={closed(active)} fill={BG} />
       <Path d={active} stroke={color} strokeWidth={2.2} fill="none" strokeLinejoin="round" />

@@ -1,6 +1,6 @@
 import { ARRANGE_ENDPOINT } from '../config';
 import type { Project, Sample } from '../types';
-import { candidates, roleOf } from './arranger';
+import { candidates, ownMaterial, roleOf } from './arranger';
 import { keepNamedSamples, parsePlan, withPromptKey, withUserWords, type ArrangePlan } from './arrangePlan';
 import { getSession } from './supabase';
 
@@ -19,7 +19,12 @@ export async function requestPlan(prompt: string, project: Project, samples: Sam
   const res = await fetch(ARRANGE_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-    body: JSON.stringify({ prompt, bpm: project.bpm, key: project.key, tracks: project.tracks.map((t) => ({ name: t.name, role: roleOf(t) ?? 'other' })), library, samples: sampleList }),
+    body: JSON.stringify({ prompt, bpm: project.bpm, key: project.key, tracks: project.tracks.map((t) => {
+      // What is on the track: the arranger repeats the user's own loop / notes, so the model plans around them.
+      const own = ownMaterial(t);
+      const material = !own ? 'empty' : own.notes ? 'own MIDI pattern' : `own loop "${samples.find((x) => x.id === own.sampleId)?.name.replace(/\.[a-z0-9]{2,5}$/i, '') ?? 'sample'}"`;
+      return { name: t.name, role: roleOf(t) ?? 'other', material };
+    }), library, samples: sampleList }),
   });
   if (!res.ok) throw new Error((await res.text().catch(() => '')) || `KI-Planung fehlgeschlagen (${res.status})`);
   const answer = (await res.json()) as { plan?: unknown; model?: string };

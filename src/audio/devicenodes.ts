@@ -1,4 +1,4 @@
-import type { AudioNode, AudioParam, BaseAudioContext, ConvolverNode, DelayNode, GainNode, OscillatorNode, WaveShaperNode } from 'react-native-audio-api';
+import type { AnalyserNode, AudioNode, AudioParam, BaseAudioContext, ConvolverNode, DelayNode, GainNode, OscillatorNode, WaveShaperNode } from 'react-native-audio-api';
 import type { DeviceType } from '../types';
 import {
   BUTTERWORTH_DB,
@@ -48,6 +48,14 @@ export interface DeviceNode {
   rhythm?(p: Record<string, number>, env: RhythmEnv): void;
   /** Drop what `rhythm` scheduled (transport stopped) and go back to neutral. */
   resetRhythm?(): void;
+  /** Analysers of a measuring device (the Meter): the signal as it is, and K-weighted for the loudness. */
+  probe?: MeterProbe;
+}
+
+export interface MeterProbe {
+  spectrum: AnalyserNode;
+  weighted: AnalyserNode;
+  sampleRate: number;
 }
 
 export interface RhythmEnv {
@@ -179,7 +187,7 @@ function shell(k: Kit): { input: GainNode; output: GainNode } {
   return { input: k.gain(), output: k.gain() };
 }
 
-type Builder = (k: Kit) => Pick<DeviceNode, 'input' | 'output' | 'rhythm' | 'resetRhythm'> & { update: DeviceNode['update'] };
+type Builder = (k: Kit) => Pick<DeviceNode, 'input' | 'output' | 'rhythm' | 'resetRhythm' | 'probe'> & { update: DeviceNode['update'] };
 
 /** Equal-power blend: at 50 % both paths are -3 dB. */
 const blend = (mix: number) => ({ dry: Math.cos((mix * Math.PI) / 2), wet: Math.sin((mix * Math.PI) / 2) });
@@ -552,6 +560,31 @@ const buildUtility: Builder = (k) => {
   };
 };
 
+// ---------------------------------------------------------------- meter
+
+/**
+ * The Meter passes the signal untouched and taps it twice: an analyser for the spectrum, peaks and the waveform, and one behind
+ * the BS.1770 K-weighting (a +4 dB high shelf at 1.68 kHz and a 38 Hz high-pass) for the loudness. The maths is in meterMath.ts.
+ */
+const buildMeter: Builder = (k) => {
+  const io = k.gain();
+  const spectrum = k.ctx.createAnalyser();
+  // react-native-audio-api fills 2048 samples / 1024 bins whatever a bigger fftSize says (measured in Chromium): ask for that
+  spectrum.fftSize = 2048;
+  spectrum.smoothingTimeConstant = 0.55;
+  const shelf = k.biquad('highshelf', 1681.97, 0.7071);
+  shelf.gain.value = 4;
+  const hp = k.biquad('highpass', 38.13, 0.5);
+  const weighted = k.ctx.createAnalyser();
+  weighted.fftSize = 2048;
+  k.nodes.push(spectrum, weighted);
+  io.connect(spectrum);
+  io.connect(shelf);
+  shelf.connect(hp);
+  hp.connect(weighted);
+  return { input: io, output: io, update() {}, probe: { spectrum, weighted, sampleRate: k.ctx.sampleRate } };
+};
+
 // ---------------------------------------------------------------- transient shaper
 
 /**
@@ -726,6 +759,7 @@ const BUILDERS: Record<DeviceType, Builder> = {
   transient: buildTransient,
   kickstart: buildKickstart,
   shaper: buildShaper,
+  meter: buildMeter,
 };
 
 /** Builds the nodes of a device (unconnected to anything but themselves), or null for an unknown type. */

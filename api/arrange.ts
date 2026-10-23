@@ -14,7 +14,7 @@ interface Body {
   bpm?: number;
   key?: string;
   /** The project's tracks with the role the arranger sees in them. */
-  tracks?: { name?: string; role?: string }[];
+  tracks?: { name?: string; role?: string; material?: string }[];
   /** How many library samples fit the project per category (kick/top/synth/vocal). */
   library?: Record<string, number>;
   /** Names of library samples (effect-like ones first), so effects can be picked by name. */
@@ -53,6 +53,12 @@ Answer ONLY with one JSON object, no prose, of this shape:
 Roles for "mute": "drums","bass","lead","pad","kickLoop","topLoop","synthLoop","vocal". Use mute to keep a role out of a
 section (e.g. no bass in a break). "name" is a short German or English label shown as a marker (max 24 chars).
 Classic hard techno: intro 16, build 16, drop 32, break 16, build 8, drop 32, outro 16. Every arrangement needs a drop.
+The user brings his OWN loops: a track marked "own loop" or "own MIDI pattern" keeps exactly that material, the app repeats it in the
+sections where its role plays. So the arrangement is about WHEN each loop plays: use "mute" per section to build tension (e.g. intro: only
+kickLoop and topLoop; build: add synthLoop; break: mute kickLoop, drums and bass, keep synthLoop/pad/vocal; drop: everything; outro: drop the
+vocal and synthLoop). Only "empty" tracks get a library sample or a generated pattern. Do not add roles ("addRoles") the user's own loops
+already cover (a kickLoop with an own loop covers the kick and the rumble bass, so no "drums" or "bass" unless asked).
+Name the sections like a DJ would read them ("Intro", "Build 1", "Drop 1", "Break", "Build 2", "Drop 2", "Outro").
 When in doubt choose "fx_only": a request like "impact fx at bar 65 on a new track" must NOT rebuild the arrangement.
 The app does exactly what the JSON says and nothing else: "summary" must only describe what is in the JSON. A single sound at one position (impact,
 riser, downlifter, crash) goes into "fx", never into "sections". Anything the JSON cannot express goes into "notes", do not pretend.
@@ -72,7 +78,7 @@ export function googleMessage(body: string): string {
 }
 
 export function buildUserText(b: Body): string {
-  const tracks = (b.tracks ?? []).slice(0, 24).map((t) => `${String(t.name ?? '').slice(0, 40)} (${String(t.role ?? 'other').slice(0, 12)})`).join(', ');
+  const tracks = (b.tracks ?? []).slice(0, 24).map((t) => `${String(t.name ?? '').slice(0, 40)} (${String(t.role ?? 'other').slice(0, 12)}${t.material ? `, ${String(t.material).slice(0, 70)}` : ''})`).join(', ');
   const lib = Object.entries(b.library ?? {}).map(([k, n]) => `${k}: ${Number(n) || 0}`).join(', ');
   const names = (b.samples ?? [])
     .slice(0, 120)

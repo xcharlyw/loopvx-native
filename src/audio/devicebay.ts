@@ -1,7 +1,7 @@
 import type { AudioNode, BaseAudioContext, GainNode } from 'react-native-audio-api';
 import type { Device } from '../types';
 import { deviceParams } from './devices';
-import { buildDevice, setParam, type DeviceNode, type DeviceParam, type RhythmEnv } from './devicenodes';
+import { buildDevice, setParam, type DeviceNode, type DeviceParam, type MeterProbe, type RhythmEnv } from './devicenodes';
 
 /** One device in the chain: its nodes, plus a bypass path so switching it off is a click-free crossfade. */
 class Slot {
@@ -61,6 +61,10 @@ class Slot {
     this.node.resetRhythm?.();
   }
 
+  get probe() {
+    return this.node.probe;
+  }
+
   dispose() {
     this.node.dispose();
     for (const n of [this.input, this.output, this.inner, this.bypass]) n.disconnect();
@@ -90,6 +94,11 @@ export class DeviceBay {
     const fresh = order !== this.order ? this.rebuild(list) : new Set<string>();
     // A device that was just built jumps to its settings: gliding from its defaults (0 dB out, 9 dB drive ...) would let a burst through.
     list.forEach((d, i) => this.slots[i]?.update(d, bpm, smooth && !fresh.has(d.id)));
+  }
+
+  /** The analysers of a Meter device in this chain. */
+  probe(id: string): MeterProbe | undefined {
+    return this.slot(id)?.probe;
   }
 
   /** The slot of a device, for automation. */

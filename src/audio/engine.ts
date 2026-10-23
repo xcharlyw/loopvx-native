@@ -13,6 +13,7 @@ import {
   PeriodicWave,
 } from 'react-native-audio-api';
 import { Platform } from 'react-native';
+import type { MeterProbe } from './devicenodes';
 import type { ArpSettings, Clip, OscWave, Project, Sample, SeqSettings, SynthSettings, Track } from '../types';
 import { applyNoteFx } from './notefx';
 import { arrangementSampleIds, playClips, playProject, trackSynth } from '../lib/project';
@@ -581,6 +582,11 @@ export class AudioEngine {
   private master: GainNode | null = null;
   analyser: AnalyserNode | null = null;
   private meterData = new Float32Array(512);
+
+  /** The analysers of a Meter device in the live mix (null until the mix is built or when the device is gone). */
+  meterProbe(deviceId: string): MeterProbe | null {
+    return this.mix?.probe(deviceId) ?? null;
+  }
 
   /** Peak level (linear) of a track's output right now, for the mixer meters; 0 while nothing plays. */
   trackPeak(trackId: string): number {

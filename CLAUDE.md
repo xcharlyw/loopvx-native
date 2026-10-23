@@ -385,6 +385,27 @@ functions, a knob drag is one undo step) and `SynthPage.tsx` (OSC A/B with wavet
 and is titled SYNTH / SAMPLER / DRUMS. Knob maths is pure (`lib/knobMath.ts`); the live scopes (`audio/scopes.ts`: wave, the real filter response, envelope, LFO) are unchanged. Not in the design boards' layout (they are only half-rendered templates): ENV 2 / LFO 1 / MACROS as
 separate cards (they live in the MOD panel), the POLY readout. Checked in Chromium (desktop window and iPhone viewport); not heard or touched on a phone.
 
+## Meter device (MiniMeters style)
+
+Device type `meter` (group Werkzeuge, also on the master): passes the signal untouched (measured: -77 dB difference) and taps it twice (`buildMeter` in devicenodes.ts:
+an analyser, and one behind the BS.1770 K-weighting = +4 dB high shelf at 1.68 kHz and a 38 Hz high-pass). `DeviceNode.probe` → `DeviceBay.probe` → `MixGraph.probe` →
+`engine.meterProbe(deviceId)` (live mix only). Pure maths in `audio/meterMath.ts` (tested): `LoudnessMeter` (momentary 0.4 s, short-term 3 s, integrated with the -70 LUFS / -10 LU
+gates of EBU R128), `logBands` (72 log bands, power average, +3 dB/oct tilt), `holdPeaks`, `bandShares`. `ui/synth/meterReader.ts` turns a frame into numbers; `MeterView.web.tsx` draws
+it on a `<canvas>` at 30 fps (read-out short-term big + MOM / INT / PEAK / MAX / PLR / ZIEL, a bar against the target, the waveform coloured by bass red / mids lime / highs cyan,
+the spectrum with a falling peak line), `MeterView.tsx` (native) shows the numbers only. Param `target` (-14 Streaming / -9 Club / -6 Hard Techno). The card is 380 px wide in the chain.
+**Pitfalls**: react-native-audio-api's analyser fills only 2048 samples / 1024 bins whatever a bigger `fftSize` says (unfilled entries read as 0 dB: a "wall" in the treble); size
+the arrays from `frequencyBinCount`. An analyser gives the mono downmix (L+R)/2, so the loudness is `stereoMs` = 2x its mean square (exact for correlated material, up to 3 dB
+low for wide uncorrelated stereo; there is no channel splitter for a correlation meter). Calibrated in Chromium: a sine at 0.5 reads -6.1 LUFS at 100 Hz and -6.3 at 997 Hz (BS.1770: -6.0).
+
+## Level audit of presets and devices
+
+Every sound preset and every device (each factory preset, on 909 drums and on a pad) was rendered offline through the real engine (a temporary debug hook in the web build, not
+committed). All sound, none NaN. Fixed from that: the older presets were 6..9 dB quieter and mono, so `LEVEL_TRIM` (presets.ts, the smaller of "peak to 0.45" and "RMS to
+-21 dBFS", 0..9 dB on `synth.gainDb`) and `STEREO_WIDTH` (Lead 0.5, Pad 0.8, Pluck & Stab 0.45, only with unison, never bass) are applied in `polished()`; peaks now median 0.43
+(was 0.24), 51 of 70 stereo (was 30). Saturator default output -6 dB (it was +6.5..8 dB louder; its presets' outputs trimmed too), compressor default makeup 4 dB and higher preset
+makeups (they lost 3..7 dB), the filter's Band Wah wider (it lost 20 dB, now ~8), the transient presets trimmed under 0 dBFS. Devices keep `params: {}` for defaults, so a changed
+default also changes existing default devices.
+
 ## Track types
 
 `Track.kind` is `'audio' | 'midi'` (optional: old projects derive it via `trackKind()`: a synth or clips with
@@ -579,7 +600,11 @@ server prompt demands German texts (`summary`, `notes`) and low temperature; the
 no tracks added, no markers/loop/tempo change, no confirm) or `full` (a whole arrangement; if clips exist the app first asks "Vorhandene Clips ersetzen?" with the AI's summary).
 The prompt says "when in doubt fx_only"; `parsePlan` turns an `fx_only` answer into a plan without structure (and rejects it when it has no usable effect). In `full` plans new
 tracks come only from `addRoles` and automation only when `plan.automation` is true: **what the plan does not mention is not done**. After a run the panel offers "Anderes Ergebnis"
-(`Anderes Sample` for fx_only; same plan, new seed, no AI call) and "Anhören"; everything is one undo step. `arrange()` itself still works without `sections` (default `sectionsFor(128)`), tests rely on it. Offline renders: the three added tracks come out at peaks 0.5 / 0.2 / 0.3 and the drop at 0.55 on the master.
+(`Anderes Sample` for fx_only; same plan, new seed, no AI call) and "Anhören"; everything is one undo step. **Own material** (Karl: "momentan nicht brauchbar": the arranger threw his loops away and put random library samples / generated patterns on his tracks): a track's
+first playing clip (`ownMaterial`) is now repeated (`tile`, copies at its own length, offset/gain kept) over the sections its role plays in; only empty tracks get a library sample
+or a generated pattern. Tracks without a category are read from their name; sampler / synth-kick / noise MIDI tracks with notes play as kickLoop or topLoop. The request tells
+Gemini what is on each track ("own loop \"<name>\"", "own MIDI pattern", "empty") and the prompt makes the plan about **when** each loop plays (mute per section, no extra
+roles the loops already cover). The confirm reads "Arrangement neu verteilen?". `arrange()` itself still works without `sections` (default `sectionsFor(128)`), tests rely on it. Offline renders: the three added tracks come out at peaks 0.5 / 0.2 / 0.3 and the drop at 0.55 on the master.
 
 ## Rebuild a tune's structure from its stems
 

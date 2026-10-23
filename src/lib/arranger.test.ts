@@ -278,3 +278,54 @@ describe('fx with a key and a loop length', () => {
     expect(r.fx[0]).toMatchObject({ bar: 97, bars: 32 });
   });
 });
+
+describe('arranging the user\'s own material', () => {
+  // Karl's workflow: his own loops on the default tracks, an AI vocal, a sampler kick with his notes. The arrangement must play those.
+  const project = (): Project => {
+    const p = base();
+    const [kick, top, synth, vocal] = p.tracks;
+    const sampler = { ...createTrack('other', 8, 'Industrial Kick', 'midi'), synth: { ...trackSynth(createTrack('other', 8)), wave: 'sample' as const, sampleId: 'ik' } };
+    return {
+      ...p,
+      tracks: [
+        { ...kick, clips: [{ id: 'k', sampleId: 'my-kick', start: 0, length: 4, offset: 0, gainDb: -2 }] },
+        { ...top, clips: [{ id: 't', sampleId: 'my-top', start: 2, length: 2, offset: 1 }] },
+        { ...synth, clips: [] },
+        { ...vocal, clips: [{ id: 'v', sampleId: 'my-vocal', start: 8, length: 8, offset: 0 }] },
+        { ...sampler, clips: [{ id: 's', sampleId: '', start: 0, length: 1, offset: 0, notes: [{ pitch: 60, start: 0, length: 0.25, velocity: 1 }] }] },
+      ],
+    };
+  };
+  const library = [sample('lib-kick', 'kick', { bpm: 150 }), sample('lib-top', 'top', { bpm: 150 }), sample('lib-synth', 'synth', { bpm: 150, key: 'F minor' }), sample('lib-vocal', 'vocal', { bpm: 150 })];
+  const r = arrange(project(), library, { ...opts, addMissingTracks: false });
+  const track = (name: string) => r.project.tracks.find((t) => t.name === name)!;
+
+  it('repeats each track\'s own loop instead of a library sample, with its offset and gain', () => {
+    const kick = r.project.tracks[0];
+    expect(kick.clips.length).toBeGreaterThan(10);
+    expect(kick.clips.every((c) => c.sampleId === 'my-kick' && c.length <= 4 && c.gainDb === -2)).toBe(true);
+    const top = r.project.tracks[1];
+    expect(top.clips.every((c) => c.sampleId === 'my-top' && c.offset === 1 && c.length <= 2)).toBe(true);
+    expect(r.project.tracks[3].clips.every((c) => c.sampleId === 'my-vocal')).toBe(true);
+    for (const t of r.project.tracks) expect(overlaps(t)).toBe(false);
+  });
+
+  it('fills only the empty track from the library', () => {
+    expect(r.project.tracks[2].clips.length).toBeGreaterThan(0);
+    expect(r.project.tracks[2].clips.every((c) => c.sampleId === 'lib-synth')).toBe(true);
+  });
+
+  it('arranges a sampler drum track with the notes the user wrote', () => {
+    const s = track('Industrial Kick');
+    expect(roleOf(project().tracks[4])).toBe('kickLoop');
+    expect(s.clips.length).toBeGreaterThan(10);
+    expect(s.clips.every((c) => c.notes?.length === 1 && c.notes[0].pitch === 60)).toBe(true);
+  });
+
+  it('keeps the drums out of the break and the vocal in the drop', () => {
+    const brk = r.sections.find((x) => x.id === 'break')!;
+    const drop = r.sections.find((x) => x.id === 'drop')!;
+    expect(r.project.tracks[0].clips.some((c) => c.start >= brk.start && c.start < brk.start + brk.bars)).toBe(false);
+    expect(r.project.tracks[3].clips.some((c) => c.start >= drop.start && c.start < drop.start + drop.bars)).toBe(true);
+  });
+});

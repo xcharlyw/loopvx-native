@@ -78,7 +78,7 @@ export const DEVICE_DEFS: Record<DeviceType, DeviceDef> = {
       P('attack', 'Attack', 1, 100, 10, 'ms', { curve: 'log' }),
       P('release', 'Release', 20, 1000, 120, 'ms', { curve: 'log' }),
       P('knee', 'Knee', 0, 24, 6, 'db', { step: 0.5 }),
-      P('makeup', 'Makeup', 0, 24, 0, 'db', { step: 0.5 }),
+      P('makeup', 'Makeup', 0, 24, 4, 'db', { step: 0.5 }),
       P('mix', 'Mix', 0, 1, 1, 'pct'),
     ],
   },
@@ -91,7 +91,8 @@ export const DEVICE_DEFS: Record<DeviceType, DeviceDef> = {
       P('mode', 'Typ', 0, 3, 0, 'enum', { step: 1, options: SAT_MODES }),
       P('drive', 'Drive', 0, 24, 9, 'db', { step: 0.5 }),
       P('tone', 'Tone', 1000, 20000, 20000, 'hz', { curve: 'log' }),
-      P('out', 'Output', -24, 6, 0, 'db', { step: 0.5 }),
+      // 9 dB of drive makes a soft clip ~6 dB louder: the default output takes that back, so adding it does not jump in level
+      P('out', 'Output', -24, 6, -6, 'db', { step: 0.5 }),
       P('mix', 'Mix', 0, 1, 1, 'pct'),
     ],
   },
@@ -192,6 +193,13 @@ export const DEVICE_DEFS: Record<DeviceType, DeviceDef> = {
     blurb: 'Weicher Limiter: Gain rein, Ceiling fest',
     group: 'dynamics',
     params: [P('gain', 'Gain', 0, 24, 0, 'db', { step: 0.5 }), P('ceiling', 'Ceiling', -12, 0, -0.3, 'db', { step: 0.1 })],
+  },
+  meter: {
+    type: 'meter',
+    label: 'Meter',
+    blurb: 'LUFS, Peak, Spektrum und Wellenform wie MiniMeters (verändert den Klang nicht)',
+    group: 'utility',
+    params: [P('target', 'Ziel', 0, 2, 1, 'enum', { step: 1, options: ['-14 LUFS Streaming', '-9 LUFS Club', '-6 LUFS Hard Techno'] })],
   },
   utility: {
     type: 'utility',
@@ -318,6 +326,8 @@ export function deviceSummary(device: Pick<Device, 'type' | 'params'>): string {
       return `Gain ${f('gain')} · Ceiling ${f('ceiling')}`;
     case 'splice':
       return 'Katalog-Suche';
+    case 'meter':
+      return `Ziel ${f('target')}`;
     case 'transient':
       return `Attack ${f('attack')} · Sustain ${f('sustain')}`;
     case 'kickstart':

@@ -688,6 +688,11 @@ kit** before anything is laid out (`ArrangerPanel.apply`, and top loop + vocal +
   kick, percussion, the full CMin synth, the CMin vocal, project key C minor, the gappy loop listed as left out, riser = the uplifter, impact = the RY impact; swapping synth or vocal says
   there is no other one in C minor. **Not heard**: the app cannot listen; it measures.
 
+**Arrangement moves like Karl's sets** (`playRanges` in arranger.ts, tested): kick loop and bass stop **one bar before every drop** (the pre-drop gap), and a vocal in a drop
+plays as **4-bar chops at the start of every 8-bar phrase** (his vocal hook chops) instead of one loop running through; the break keeps the whole phrase. "Ausführen" now also
+gets the transitions of "Track bauen" (`transitionFx` in trackBuildRun.ts: impact on each drop, uplifter + snare build ending on it, from the library's material by name), except
+kinds the AI plan already places. Checked in Chromium with the Projekt-13 files: kick 1+16, 17+15 (gap at bar 32), 33+32 …; vocal 41+4, 49+4 in drop 1, 69+12 in the break.
+
 ## Track bauen (a whole tune from the AI) and Mix & Master
 
 Karl: "tell Gemini to build me a track: kick + rumble or kick + bass 4/4, offbeat hihat, top loop, synth (MIDI rave melody, synth or sampler), vocal AI or

@@ -9,8 +9,9 @@ import { arrange, type ArrangeResult } from '../lib/arranger';
 import { fetchMissingFx, type FxSources } from '../lib/fxDrive';
 import { spliceAvailable } from '../lib/splice';
 import { planSections, userSearchWords, type ArrangePlan } from '../lib/arrangePlan';
-import { KIT_LABEL, KIT_ROLES, chooseKit, kitKey, kitText, swapOptions, type Kit, type KitOptions, type KitRole } from '../lib/kit';
+import { KIT_LABEL, KIT_ROLES, chooseKit, isMaterial, kitKey, kitText, swapOptions, type Kit, type KitOptions, type KitRole } from '../lib/kit';
 import { prepareKit } from '../lib/kitRun';
+import { transitionFx } from '../lib/trackBuildRun';
 import type { Project } from '../types';
 import { errorText, getState, setState, toast, updateProject, useStore } from '../lib/store';
 import { confirmDestructive } from './confirm';
@@ -87,6 +88,14 @@ export function ArrangerPanel() {
     }
     setKit(chosen);
     const source = fxOnly ? current : { ...current, bpm: p.bpm ?? current.bpm, key: key ?? current.key, ...(key && key !== current.key ? { scale: undefined } : {}) };
+    // Impact, uplifter and snare build into every drop (what the plan already places itself is left to the plan).
+    let fx = p.fx;
+    if (!fxOnly) {
+      const sections = planSections(p);
+      const trans = await transitionFx(sections, pool.filter(isMaterial), source.bpm, Math.floor(Math.random() * 2 ** 31), p.fx.map((h) => h.kind));
+      fx = [...p.fx, ...trans.hits];
+      pool = [...pool, ...trans.picked.filter((x) => !pool.some((y) => y.id === x.id))];
+    }
     const result = arrange(source, pool, {
       seed: Math.floor(Math.random() * 2 ** 31),
       addMissingTracks: true,
@@ -94,7 +103,7 @@ export function ArrangerPanel() {
       sections: planSections(p),
       styles: p.styles,
       addRoles: p.addRoles,
-      fx: p.fx,
+      fx,
       fxOnly,
       ...(chosen ? { kit: chosen.kit } : {}),
     });

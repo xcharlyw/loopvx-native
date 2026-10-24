@@ -306,6 +306,24 @@ export function tile(source: Clip, start: number, length: number): Clip[] {
   return out;
 }
 
+/**
+ * Where a role's span in a section really plays, like in Karl's sets: kick and bass stop one bar before a drop (the classic pre-drop
+ * gap, the drop hits harder), and a vocal in a drop comes as 4-bar chops at the start of every 8-bar phrase (call and response) instead
+ * of one loop running through. Everything else plays its whole span.
+ */
+export function playRanges(role: Role, sections: Section[], index: number, start: number, length: number): { start: number; length: number }[] {
+  const sec = sections[index];
+  const next = sections[index + 1];
+  const intoDrop = !!next && (next.id === 'drop' || next.id === 'drop2') && start + length >= next.start;
+  if ((role === 'kickLoop' || role === 'bass') && intoDrop && length >= 4) return [{ start, length: length - 1 }];
+  if (role === 'vocal' && (sec.id === 'drop' || sec.id === 'drop2') && length > 4) {
+    const out: { start: number; length: number }[] = [];
+    for (let at = 0; at < length; at += 8) out.push({ start: start + at, length: Math.min(4, length - at) });
+    return out;
+  }
+  return [{ start, length }];
+}
+
 /** The clips of one track: a span per section it plays in. */
 function clipsFor(role: Role, track: Track, sections: Section[], project: Project, samples: Sample[], rand: () => number, seed: number, kickLoop: boolean, styles?: ArrangeStyles, kit?: Kit): { clips: Clip[]; missing: boolean } {
   const clips: Clip[] = [];
@@ -318,13 +336,14 @@ function clipsFor(role: Role, track: Track, sections: Section[], project: Projec
   if (own) {
     const ownSample = own.notes ? undefined : samples.find((s) => s.id === own.sampleId);
     const hit = hitOf(ownSample);
-    for (const sec of sections) {
+    sections.forEach((sec, i) => {
       const span = SPANS[role][sec.id];
-      if (!span || sec.mute?.includes(role)) continue;
-      const start = sec.start + Math.round(span[0] * sec.bars);
-      const length = Math.round((span[1] - span[0]) * sec.bars);
-      if (length >= 1) clips.push(...(hit && ownSample ? hitClips(own, hit, start, length, sampleBars(ownSample, project.bpm)) : tile(own, start, length)));
-    }
+      if (!span || sec.mute?.includes(role)) return;
+      const from = sec.start + Math.round(span[0] * sec.bars);
+      const bars = Math.round((span[1] - span[0]) * sec.bars);
+      if (bars < 1) return;
+      for (const { start, length } of playRanges(role, sections, i, from, bars)) clips.push(...(hit && ownSample ? hitClips(own, hit, start, length, sampleBars(ownSample, project.bpm)) : tile(own, start, length)));
+    });
     return { clips, missing: false };
   }
   let sample: Sample | undefined;
@@ -343,15 +362,18 @@ function clipsFor(role: Role, track: Track, sections: Section[], project: Projec
     if (!sample) return { clips, missing: true };
   }
   const sampleHit = hitOf(sample);
-  for (const sec of sections) {
+  for (const [i, sec] of sections.entries()) {
     const span = SPANS[role][sec.id];
     if (!span || sec.mute?.includes(role)) continue;
-    const start = sec.start + Math.round(span[0] * sec.bars);
-    const length = Math.round((span[1] - span[0]) * sec.bars);
+    const from = sec.start + Math.round(span[0] * sec.bars);
+    const ranges = playRanges(role, sections, i, from, Math.round((span[1] - span[0]) * sec.bars));
+    const { start, length } = ranges[0];
     if (length < 1) continue;
     if (sample) {
-      if (sampleHit) clips.push(...hitClips({ sampleId: sample.id }, sampleHit, start, length, sampleBars(sample, project.bpm)));
-      else clips.push({ id: uid(), sampleId: sample.id, start, length, offset: 0 }); // the sample loops over the clip's whole length
+      for (const r of ranges) {
+        if (sampleHit) clips.push(...hitClips({ sampleId: sample.id }, sampleHit, r.start, r.length, sampleBars(sample, project.bpm)));
+        else clips.push({ id: uid(), sampleId: sample.id, start: r.start, length: r.length, offset: 0 }); // the sample loops over the clip's whole length
+      }
       continue;
     }
     const style = styleFor(role, sec.id, track, styles);

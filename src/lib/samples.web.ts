@@ -31,12 +31,26 @@ async function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => I
 export async function importSamplesFromDevice(): Promise<Sample[]> {
   const result = await DocumentPicker.getDocumentAsync({ type: 'audio/*', multiple: true, base64: false });
   if (result.canceled) return [];
+  if (result.assets.some((a) => /\.midi?$/i.test(a.name))) throw new Error('MIDI-Dateien sind keine Samples: auf eine MIDI-Spur ziehen oder in der Spur „.mid laden“ wählen.');
   const samples: Sample[] = [];
   for (const picked of result.assets) {
     const blob: Blob = picked.file ?? (await (await fetch(picked.uri)).blob());
     const id = `local:${uid()}`;
     await tx('readwrite', (st) => st.put(blob, id));
     const sample: Sample = { ...parseSampleName(picked.name), id, name: picked.name, folder: 'Uploads', size: picked.size, addedAt: Date.now() };
+    await db.putSample(sample);
+    samples.push(sample);
+  }
+  return samples;
+}
+
+/** Files dropped onto the page (web): the audio ones join the library like an upload. */
+export async function importDroppedFiles(files: File[]): Promise<Sample[]> {
+  const samples: Sample[] = [];
+  for (const file of files) {
+    const id = `local:${uid()}`;
+    await tx('readwrite', (st) => st.put(file, id));
+    const sample: Sample = { ...parseSampleName(file.name), id, name: file.name, folder: 'Uploads', size: file.size, addedAt: Date.now() };
     await db.putSample(sample);
     samples.push(sample);
   }

@@ -1,6 +1,6 @@
 import type { Project, Sample, Track } from '../types';
 import { laneOf, laneValue } from './automation';
-import { arrange, candidates, findFxSample, materialKey, roleOf, sectionsFor } from './arranger';
+import { arrange, candidates, findFxSample, materialKey, offKeyLoops, ownMaterial, roleOf, sectionsFor } from './arranger';
 import { planSections, withUserWords } from './arrangePlan';
 import { createProject, createTrack, trackSynth } from './project';
 
@@ -375,5 +375,32 @@ describe('one-shots and the key of the user\'s loops (Karl: "the kick does not h
   it('reads the key of the user\'s synth loop', () => {
     expect(materialKey(project(), library)).toBe('F# minor');
     expect(materialKey(project(), library.map((s) => ({ ...s, key: undefined })))).toBeUndefined();
+  });
+});
+
+describe('recordings and keys (Karl: "no kick and nothing in key")', () => {
+  it('a take recorded onto the kick track is neither a kick candidate nor the kick track’s own material', () => {
+    const rec = sample('rec:1', 'kick', { name: 'Aufnahme 18.10. 22:36.wav', folder: 'Aufnahmen', bpm: 150 });
+    const kick = sample('k', 'kick', { name: 'Kick Loop 150.wav', bpm: 150 });
+    const p = base();
+    expect(candidates([rec, kick], 'kick', p).map((s) => s.id)).toEqual(['k']);
+    p.tracks[0] = { ...p.tracks[0], clips: [{ id: 'c', sampleId: 'rec:1', start: 0, length: 8, offset: 0 }] };
+    expect(ownMaterial(p.tracks[0])).toBeUndefined();
+    const out = arrange(p, [rec, kick], opts).project;
+    expect(out.tracks[0].clips.every((c) => c.sampleId === 'k')).toBe(true);
+    // on a vocal track a take is the user's vocal
+    const v = createTrack('vocal', 8);
+    expect(ownMaterial({ ...v, clips: [{ id: 'c', sampleId: 'rec:2', start: 0, length: 4, offset: 0 }] })?.sampleId).toBe('rec:2');
+  });
+
+  it('library loops in another key are not picked; own loops in another key are named', () => {
+    const p = base(); // F minor
+    const am = sample('am', 'synth', { name: 'SYNTH_LOOP_150_BPM_AMin.wav', bpm: 150, key: 'A minor' });
+    const fm = sample('fm', 'synth', { name: 'SYNTH_LOOP_150_BPM_FMin.wav', bpm: 150, key: 'F minor' });
+    expect(candidates([am, fm], 'synth', p).map((s) => s.id)).toEqual(['fm']);
+    const vocal = sample('v', 'vocal', { name: 'VOCAL_D#Min.wav', key: 'D# minor' });
+    p.tracks[3] = { ...p.tracks[3], clips: [{ id: 'c', sampleId: 'v', start: 0, length: 8, offset: 0 }] };
+    expect(offKeyLoops(p, [vocal])).toEqual(['Vocals (D# minor)']);
+    expect(offKeyLoops({ ...p, key: 'D# minor' }, [vocal])).toEqual([]);
   });
 });

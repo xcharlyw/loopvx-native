@@ -657,6 +657,17 @@ tracks (own material and library picks); library picks take loops first, a top t
 (`materialKey`: from its name; else `detectKey`, `audio/keyDetect.ts`, tested on synthetic chords: chromagram 60 Hz–2 kHz + Krumhansl-Kessler profiles, null for drums/noise or a tie)
 and sets the project key, so the generated MIDI parts play in it (the toast says where the key came from). Not run on Karl's real PYREZ samples (not in the sandbox). `arrange()` itself still works without `sections` (default `sectionsFor(128)`), tests rely on it. Offline renders: the three added tracks come out at peaks 0.5 / 0.2 / 0.3 and the drop at 0.55 on the master.
 
+**"No kick and nothing in key"** (Karl, screenshot of "Ai tune #1", F minor: "Kick + Bass" played "Aufnahme 18.10. 22:36", the synth loop was "…_AMin", the vocal
+"…_D#Min"). Causes and fixes: (1) `parseKey` (timing.ts) only knew a lower-case quality, so PYREZ names ("AMin", "D#Min", "FMAJ") had **no key** and `keysFit` let them
+through as "fits everything"; the quality is now read in any case (a lone capital "M" stays unread: major or minor is unclear), and `boot` fills the key of stored samples
+that lack one from their name once (`withNameKeys`, libraryFilter.ts, stored with `updatedAt` so the sync carries it). (2) A take recorded onto a track gets that track's
+category and the project tempo, so a take on "Kick + Bass" was a "kick loop": recordings (`isRecording`: `rec:` id or folder "Aufnahmen") are never `candidates`, and
+`ownMaterial` of an audio kick/top track ignores take clips (the track gets a library kick; the builder replaces such a track in place). (3) `requestPlan` drops the
+plan's `key`/`bpm` unless the text asks for one (`keyFromPrompt`, "tonart"/"key", "bpm"/"tempo"): the model's own suggestion beat the key of the user's loops.
+`prepareArrange` measures the key (`detectKey`) of the first melodic candidates (synth, vocal) whose name gives none, for that run. Own loops in another key stay (the
+user's choice) but are named: `offKeyLoops` → `ArrangeResult.offKey`, red line in the panel and the toast. Checked in Chromium with Karl's file names (no audio): keys filled
+at boot, Kick + Bass got the PYREZ kick loop instead of the take, synth FMin (not AMin), vocal CMin (not D#Min), the model's "150 BPM" ignored.
+
 ## Track bauen (a whole tune from the AI) and Mix & Master
 
 Karl: "tell Gemini to build me a track: kick + rumble or kick + bass 4/4, offbeat hihat, top loop, synth (MIDI rave melody, synth or sampler), vocal AI or

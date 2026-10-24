@@ -184,7 +184,9 @@ export interface ParsedName {
   category: SampleCategory;
 }
 
-const KEY_TOKEN = /^([A-Ga-g])([#b]?)(maj|major|min|minor|m)?$/;
+// Root, accidental and quality; the quality in any case ("AMin", "D#Min", "CMAJ" from packs like PYREZ), but a lone "m" only in lower case
+// (a capital "M" is used for major as often as for minor).
+const KEY_TOKEN = /^([A-Ga-g])([#b]?)(m|[Mm][Aa][Jj](?:[Oo][Rr])?|[Mm][Ii][Nn](?:[Oo][Rr])?|[Mm][Oo][Ll][Ll]|[Dd][Uu][Rr])?$/;
 
 export function parseKey(token: string): string | undefined {
   const m = KEY_TOKEN.exec(token);
@@ -192,7 +194,7 @@ export function parseKey(token: string): string | undefined {
   const root = m[1].toUpperCase() + m[2];
   const quality = m[3]?.toLowerCase();
   if (!quality) return root;
-  if (quality.startsWith('maj')) return `${root} major`;
+  if (quality.startsWith('maj') || quality === 'dur') return `${root} major`;
   return `${root} minor`;
 }
 

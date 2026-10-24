@@ -84,6 +84,7 @@ export function BuildReportView({ report }: { report: BuildReport }) {
         <Txt key={n} style={[s.note, { color: C.muted }]}>{n}</Txt>
       ))}
       {outcome.result.missingSamples.length > 0 && <Txt style={[s.note, { color: C.muted }]}>{`Ohne passende Library-Samples geblieben: ${outcome.result.missingSamples.join(', ')}.`}</Txt>}
+      {outcome.result.offKey.length > 0 && <Txt style={[s.note, { color: C.danger }]}>{`Passt nicht zur Tonart ${outcome.result.project.key}: ${outcome.result.offKey.join(', ')}. Das sind deine eigenen Loops, sie bleiben drin: tausch sie gegen einen Loop in passender Tonart oder lösch die Clips.`}</Txt>}
       {report.vocal ? <Txt style={s.note}>{`✓ AI-Vocal „${report.vocal}“ im Break${outcome.sections.some((x) => x.id === 'drop2') ? ' und am Anfang von Drop 2' : ''}.`}</Txt> : null}
       {report.vocalError ? <Txt style={[s.note, { color: C.danger }]}>{`AI-Vocal fehlgeschlagen: ${report.vocalError}`}</Txt> : null}
       {mix ? (

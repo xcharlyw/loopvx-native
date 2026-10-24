@@ -2,7 +2,7 @@ import { SUGGESTED_PRESET, applyPreset, presetById } from '../audio/presets';
 import { sampleLengthBars } from '../audio/timing';
 import type { AutoPoint, Clip, Note, Project, Sample, Track } from '../types';
 import { joinPoints, ramp, setLane, throwAt } from './automation';
-import { keyPitch, keysFit } from './libraryFilter';
+import { isRecording, keyPitch, keysFit } from './libraryFilter';
 import { withMarkers } from './markers';
 import { drumHitOf, hitClips, isOneShot, sampleBars } from './oneShots';
 import { generatePattern, seededRandom, type PatternStyle } from './patterns';
@@ -118,7 +118,8 @@ function snareRoll(): Note[] {
 
 /** Library samples that fit a role: right category, tempo within ±8 BPM of the project (or unknown), key that mixes. */
 export function candidates(samples: Sample[], category: Sample['category'], project: Pick<Project, 'bpm' | 'key'>): Sample[] {
-  const fits = samples.filter((s) => s.category === category && (!s.bpm || Math.abs(s.bpm - project.bpm) <= 8) && (category === 'kick' || category === 'top' || keysFit(s.key, project.key)));
+  // Recordings are never picked: a take recorded onto the kick track carries its category and the project tempo, but it is no kick loop.
+  const fits = samples.filter((s) => s.category === category && !isRecording(s) && (!s.bpm || Math.abs(s.bpm - project.bpm) <= 8) && (category === 'kick' || category === 'top' || keysFit(s.key, project.key)));
   return fits.sort((a, b) => Math.abs((a.bpm ?? project.bpm) - project.bpm) - Math.abs((b.bpm ?? project.bpm) - project.bpm) || a.name.localeCompare(b.name));
 }
 
@@ -231,6 +232,8 @@ export interface ArrangeResult {
   /** The effects that were placed (bar is 1-based, as shown) and those without a matching library sample. */
   fx: { track: string; bar: number; sample: string; bars: number }[];
   fxMissing: string[];
+  /** The user's own melodic loops whose key (from the name) does not mix with the project key: "Vocals (D# minor)". */
+  offKey: string[];
 }
 
 /** The tracks the arranger adds where a role is missing, with fader levels that sit together (the bass carries the track). */
@@ -246,7 +249,9 @@ const MISSING: { role: Role; name: string; preset: string; category: Track['cate
  * sections instead of replacing it with a library sample or a generated pattern: Karl brings his own loops, the arrangement is about where they play.
  */
 export function ownMaterial(track: Track): Clip | undefined {
-  const playing = track.clips.filter((c) => !c.muted && (c.notes ? c.notes.length > 0 : !!c.sampleId) && c.length > 0);
+  // A microphone take on a drum track (Karl's "Aufnahme" on "Kick + Bass" was repeated as the kick) is not a groove to repeat.
+  const drums = trackKind(track) === 'audio' && (track.category === 'kick' || track.category === 'top');
+  const playing = track.clips.filter((c) => !c.muted && (c.notes ? c.notes.length > 0 : !!c.sampleId && !(drums && c.sampleId.startsWith('rec:'))) && c.length > 0);
   return playing.sort((a, b) => a.start - b.start)[0];
 }
 
@@ -413,7 +418,7 @@ export function arrange(project: Project, samples: Sample[], opts: ArrangeOption
   // Only effects: the arrangement stays exactly as it is (no clips replaced, no tracks added, no markers or loop changed).
   if (opts.fxOnly) {
     const only = placeFx(project.tracks, project, samples, opts.fx ?? [], rand);
-    return { project: { ...project, tracks: only.tracks }, sections: [], added: only.added, missingSamples: [], fx: only.fx, fxMissing: only.fxMissing };
+    return { project: { ...project, tracks: only.tracks }, sections: [], added: only.added, missingSamples: [], fx: only.fx, fxMissing: only.fxMissing, offKey: [] };
   }
   const sections = opts.sections?.length ? opts.sections : sectionsFor(opts.length ?? 128);
   const end = sections.reduce((e, sec) => Math.max(e, sec.start + sec.bars), 0);
@@ -462,6 +467,18 @@ export function arrange(project: Project, samples: Sample[], opts: ArrangeOption
   if (drums) tracks = tracks.map((t) => (['bass', 'lead', 'pad'].includes(roleOf(t) ?? '') && t.fx?.pump && !t.fx.pumpFrom ? { ...t, fx: { ...t.fx, pumpFrom: drums.id } } : t));
   // The sections become markers in the ruler, so the structure stays visible.
   const marked = withMarkers({ ...project, tracks, loop: { enabled: false, start: 0, end } }, sections.map((s) => ({ bar: s.start, name: s.label })));
-  return { project: marked, sections, added, missingSamples, fx, fxMissing };
+  return { project: marked, sections, added, missingSamples, fx, fxMissing, offKey: offKeyLoops(marked, samples) };
+}
+
+/** Own melodic loops (synth, vocal) whose known key does not mix with the project key: they stay (the user's choice), but are named. */
+export function offKeyLoops(project: Project, samples: Sample[]): string[] {
+  const out: string[] = [];
+  for (const t of project.tracks) {
+    if (trackKind(t) !== 'audio' || !['synthLoop', 'vocal'].includes(roleOf(t) ?? '')) continue;
+    const own = ownMaterial(t);
+    const key = own?.sampleId ? samples.find((x) => x.id === own.sampleId)?.key : undefined;
+    if (key && !keysFit(key, project.key)) out.push(`${t.name} (${key})`);
+  }
+  return out;
 }
 

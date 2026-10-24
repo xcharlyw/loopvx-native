@@ -1,3 +1,4 @@
+import { parseKey, parseSampleName } from '../audio/timing';
 import type { Sample } from '../types';
 
 // Which samples fit the project (tempo and key) and the ways the library can be ordered. Pure, so it is tested.
@@ -23,6 +24,23 @@ export function keyPitch(key?: string): Pitch | null {
 }
 
 const wrap = (n: number) => ((n % 12) + 12) % 12;
+
+/** A take from the microphone (library recorder or a recording onto a track): never a drum loop or a library pick for the arranger. */
+export const isRecording = (s: Pick<Sample, 'id' | 'folder'>) => s.id.startsWith('rec:') || s.folder === 'Aufnahmen';
+
+/**
+ * Samples whose name says the key but that have none stored (imported before the name parser read "AMin" / "D#Min"): the same samples
+ * with the key from the name and `updatedAt` touched, so the Drive sync carries it. Only the changed ones.
+ */
+export function withNameKeys(samples: Sample[], now = Date.now()): Sample[] {
+  const out: Sample[] = [];
+  for (const s of samples) {
+    if (s.key) continue;
+    const key = parseSampleName(s.name).key;
+    if (key && parseKey(key.split(' ')[0])) out.push({ ...s, key, updatedAt: now });
+  }
+  return out;
+}
 
 /**
  * Whether two keys mix well: the same key, its relative major/minor, or a neighbour on the circle of fifths (the

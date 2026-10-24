@@ -219,7 +219,8 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
   /** Puts `made` in place of the track an earlier build made for the slot, or of an empty track `ok` accepts, else after the last slot so far. */
   const place = (slot: NonNullable<Track['built']>, made: Track, ok: (t: Track) => boolean) => {
     const volume: Track = { ...made, volume: START_VOLUME[slot], built: slot };
-    const spare = tracks.find((t) => t.built === slot && !taken.has(t.id)) ?? find((t) => empty(t) && ok(t));
+    // "Empty" = nothing to repeat: also a drum track that only holds a microphone take.
+    const spare = tracks.find((t) => t.built === slot && !taken.has(t.id)) ?? find((t) => (empty(t) || !ownMaterial(t)) && ok(t));
     if (spare) {
       tracks[tracks.indexOf(spare)] = volume;
     } else {

@@ -1,7 +1,7 @@
 import { ARRANGE_ENDPOINT } from '../config';
 import type { Project, Sample } from '../types';
 import { candidates, ownMaterial, roleOf } from './arranger';
-import { keepNamedSamples, parsePlan, withPromptKey, withUserWords, type ArrangePlan } from './arrangePlan';
+import { keepNamedSamples, keyFromPrompt, parsePlan, withPromptKey, withUserWords, type ArrangePlan } from './arrangePlan';
 import { getSession } from './supabase';
 import { barsForMinutes, type BuildRecipe } from './trackBuild';
 
@@ -36,6 +36,10 @@ export async function requestPlan(prompt: string, project: Project, samples: Sam
   const raw = build && answer.plan && typeof answer.plan === 'object' ? { ...(answer.plan as Record<string, unknown>), scope: 'track' } : answer.plan;
   const parsed = parsePlan(raw);
   if (!parsed) throw new Error('Die KI hat keinen brauchbaren Plan geliefert, bitte nochmal versuchen.');
-  const plan = build && parsed.build ? { ...parsed, build: { ...parsed.build, ...build } } : parsed;
+  // Tempo and key change only when the text asks for them: a model likes to "suggest" a key, and that put the generated parts out of the
+  // key of the user's own loops (they decide the key, `prepareArrange`).
+  const asked = { key: !!keyFromPrompt(prompt) || /\b(tonart|key)\b/i.test(prompt), bpm: /\b(bpm|tempo)\b|\d\s*bpm\b/i.test(prompt) };
+  const kept = { ...parsed, key: asked.key ? parsed.key : undefined, bpm: asked.bpm ? parsed.bpm : undefined };
+  const plan = build && kept.build ? { ...kept, build: { ...kept.build, ...build } } : kept;
   return { ...plan, fx: withPromptKey(withUserWords(keepNamedSamples(plan.fx, prompt), prompt, samples), prompt), ...(typeof answer.model === 'string' ? { model: answer.model } : {}) };
 }

@@ -174,6 +174,14 @@ describe('buildSkeleton', () => {
     expect(again.slots.top).toBe(first.slots.top);
   });
 
+  it('a microphone take on the kick track is no kick: the track becomes the library kick', () => {
+    const p = base();
+    p.tracks[0] = { ...p.tracks[0], clips: [{ id: 'r', sampleId: 'rec:1', start: 0, length: 8, offset: 0 }] };
+    const { project, slots } = buildSkeleton(p, LIB, recipe(), { seed: 9 });
+    expect(project.tracks.filter((t) => roleOf(t) === 'kickLoop')).toHaveLength(1);
+    expect(project.tracks.find((t) => t.id === slots.kick)!.clips[0].sampleId).toBe('k1');
+  });
+
   it('a sampler synth plays a library one-shot and is arranged as the lead', () => {
     const { project, slots } = buildSkeleton(base(), LIB, recipe({ synth: 'sampler' }), { seed: 4 });
     const synth = project.tracks.find((t) => t.id === slots.synth)!;

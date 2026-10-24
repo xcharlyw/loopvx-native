@@ -1,5 +1,5 @@
 import type { Sample } from '../types';
-import { keyPitch, keysFit, sortSamples } from './libraryFilter';
+import { isRecording, keyPitch, keysFit, sortSamples, withNameKeys } from './libraryFilter';
 
 const sample = (name: string, extra: Partial<Sample> = {}): Sample => ({ id: name, name, category: 'other', addedAt: 1, ...extra });
 
@@ -51,5 +51,22 @@ describe('sortSamples', () => {
     const copy = [...list];
     sortSamples(list, 'bpm');
     expect(list).toEqual(copy);
+  });
+});
+
+describe('withNameKeys', () => {
+  it('fills keys the name gives but the stored sample lacks, and leaves the rest alone', () => {
+    const lib: Sample[] = [
+      { id: 'a', name: '002_PSP_PYREZ_MELODIC_SYNTH_LOOP_155_BPM_AMin.wav', category: 'synth', addedAt: 1 },
+      { id: 'b', name: 'Vocal_D#Min.wav', category: 'vocal', addedAt: 1, key: 'E minor' },
+      { id: 'c', name: 'Top Loop 155.wav', category: 'top', addedAt: 1 },
+    ];
+    expect(withNameKeys(lib, 5)).toEqual([{ ...lib[0], key: 'A minor', updatedAt: 5 }]);
+  });
+
+  it('isRecording', () => {
+    expect(isRecording({ id: 'rec:1' })).toBe(true);
+    expect(isRecording({ id: 'x', folder: 'Aufnahmen' })).toBe(true);
+    expect(isRecording({ id: 'drive:1', folder: 'Packs' })).toBe(false);
   });
 });

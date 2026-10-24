@@ -76,7 +76,8 @@ export function ArrangerPanel() {
     setLast(result);
     if (!fxOnly) setCursor(0);
     const lacking = [...result.missingSamples, ...result.fxMissing];
-    toast((lacking.length ? `Fertig. Keine passenden Samples für: ${lacking.join(', ')}.` : fromDrive.length ? `Fertig, neu geladen: ${fromDrive.map((x) => x.name).join(', ')}.` : 'Fertig.') + keyNote);
+    const offKey = result.offKey.length ? ` Nicht in ${result.project.key}: ${result.offKey.join(', ')}.` : '';
+    toast((lacking.length ? `Fertig. Keine passenden Samples für: ${lacking.join(', ')}.` : fromDrive.length ? `Fertig, neu geladen: ${fromDrive.map((x) => x.name).join(', ')}.` : 'Fertig.') + keyNote + offKey);
   };
 
   const go = async () => {
@@ -208,6 +209,7 @@ export function ArrangerPanel() {
             <Txt style={[s.note, { color: C.danger }]}>{`Kein Sample in deiner Library gefunden für: ${last.fxMissing.join(', ')}. Probier ein anderes Wort (z. B. „Boom“ statt „Impact“) oder schreib den Sample-Namen in die Anfrage.`}</Txt>
           )}
           {last && !fxOnly && last.missingSamples.length > 0 && <Txt style={[s.note, { color: C.muted }]}>{`Ohne passende Library-Samples geblieben: ${last.missingSamples.join(', ')}.`}</Txt>}
+          {last && last.offKey.length > 0 && <Txt style={[s.note, { color: C.danger }]}>{`Passt nicht zur Tonart ${last.project.key}: ${last.offKey.join(', ')}. Das sind deine eigenen Loops, sie bleiben drin: tausch sie gegen einen Loop in passender Tonart oder lösch die Clips.`}</Txt>}
           {notes.map((n) => (
             <Txt key={n} style={[s.note, { color: C.muted }]}>{n}</Txt>
           ))}

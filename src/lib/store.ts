@@ -4,6 +4,7 @@ import { engine } from '../audio/engine';
 import { db } from '../storage/db';
 import type { Project, Sample } from '../types';
 import { History } from './history';
+import { withNameKeys } from './libraryFilter';
 import { createProject, invalidateFrozen, isProject, repairProject } from './project';
 import { clampUiScale } from './uiScale';
 import { DEFAULT_CC_MAP, cleanCcMap, type CcMap, type CcTarget } from './midiIn';
@@ -432,7 +433,11 @@ export async function boot() {
   setState({ uiScale: clampUiScale(uiScale), recSettings: clampRecSettings(recSettings), ccMap: cleanCcMap(ccMap), devicePresets: cleanUserPresets(devicePresets), browserW: typeof browserW === 'number' && Number.isFinite(browserW) ? browserW : null });
   if (metronome) setMetronome(true);
   if (typeof previewDb === 'number' && Number.isFinite(previewDb)) setPreviewDb(previewDb);
-  setSamples(samples);
+  // Keys the name parser learned to read later ("AMin", "D#Min"): filled in once and stored.
+  const keyed = withNameKeys(samples);
+  if (keyed.length) void db.putSamples(keyed).catch(() => undefined);
+  const ids = new Set(keyed.map((s) => s.id));
+  setSamples(keyed.length ? [...samples.filter((s) => !ids.has(s.id)), ...keyed] : samples);
   // Damaged entries (never written by this app, but storage can be edited) are skipped, not fatal.
   const valid = projects.filter(isProject);
   if (valid.length < projects.length) toast(`${projects.length - valid.length} beschädigte(s) Projekt(e) übersprungen.`, 'error');

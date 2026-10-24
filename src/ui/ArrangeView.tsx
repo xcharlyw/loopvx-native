@@ -19,6 +19,7 @@ import { usePlayhead, useSmall } from './hooks';
 import { Plus } from './icons';
 import { Mono, MsButton, ROW_SLOP, Txt } from './kit';
 import { tapX } from './events';
+import { ctxProps } from './ctxProps';
 import { useDrag, web, type DragPhase, type DragPoint } from './drag';
 import { cancelSampleDrag, endSampleDrag, overDropTarget, startSampleDrag, useDropTarget } from './dnd';
 import { addDeviceFrom, loadSound } from '../lib/browserActions';
@@ -416,6 +417,7 @@ export function ArrangeView() {
                 <View style={reorder?.id === track.id ? { zIndex: 5, opacity: 0.85, transform: [{ translateY: reorder.dy }] } : undefined}>
                 <HeaderDrop track={track}>
                 <Pressable
+                  {...ctxProps('track', track.id)}
                   style={[s.trackHeader, { height: rowH }, small && s.trackHeaderSm, selected && s.trackHeaderSelected, groupOf(project, track) && { borderLeftWidth: 4, borderLeftColor: groupOf(project, track)!.color }]}
                   onPress={() => setState({ selectedTrackId: track.id })}
                   onLongPress={() => setState({ selectedTrackId: track.id, selectedClipId: null, panel: 'track' })}
@@ -518,6 +520,7 @@ export function ArrangeView() {
               {project.tracks.map((track, index) => (
                 <Fragment key={track.id}>
                 <Pressable
+                  {...ctxProps('lane', track.id)}
                   style={[
                     s.lane,
                     { width, height: rowH },
@@ -698,6 +701,7 @@ function ClipView({ clip, color, name, zoom, height, projectBpm, sampleBpm, sele
   return (
     <View
       {...body}
+      {...ctxProps('clip', clip.id)}
       style={[
         s.clip,
         { left: clip.start * zoom, width: w, backgroundColor: clip.muted ? '#3a3a42' : color, transform: [{ translateY: liftY }] },

@@ -11,7 +11,8 @@ export const MENU_BAR_H = 30;
 
 const inGroup = (g: MenuGroup) => COMMANDS.filter((c) => c.group === g);
 
-function Item({ cmd, onDone }: { cmd: Command; onDone: () => void }) {
+/** One menu row: the label, the shortcut at the right, greyed out when it does not apply. Also used by the context menu. */
+export function MenuItem({ cmd, onDone }: { cmd: Command; onDone: () => void }) {
   // Read live state so items grey out when they do not apply (no clip selected ...).
   useStore((st) => `${st.selectedClipId}|${st.selectedTrackId}|${st.view}`);
   const enabled = !cmd.enabled || cmd.enabled();
@@ -56,7 +57,7 @@ export function MenuBar() {
               {inGroup(g).map((cmd) => (
                 <View key={cmd.id}>
                   {cmd.separator && <View style={s.sep} />}
-                  <Item cmd={cmd} onDone={() => setOpen(null)} />
+                  <MenuItem cmd={cmd} onDone={() => setOpen(null)} />
                 </View>
               ))}
             </View>
@@ -77,7 +78,7 @@ export function MenuPanel() {
           <Txt style={s.groupTitle}>{g}</Txt>
           {inGroup(g).map((cmd) => (
             <View key={cmd.id}>
-              <Item cmd={cmd} onDone={close} />
+              <MenuItem cmd={cmd} onDone={close} />
             </View>
           ))}
         </View>

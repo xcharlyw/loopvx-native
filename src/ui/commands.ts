@@ -4,6 +4,8 @@ import {
   consolidateSelectedClip,
   copySelectedClips,
   createMidiClipOnTrack,
+  cutSelectedClips,
+  deleteSelectedTrack,
   deleteSelectedClip,
   duplicateSelection,
   duplicateSelectedTrack,
@@ -32,6 +34,7 @@ import { createMidiTrack, createProject, createTrack, findClip, quantizeNotes, u
 import { flushSave, getState, openProject, redo, setMetronome, setState, setUiScale, toast, undo, updateProject, type AppState, type Panel } from '../lib/store';
 import { db } from '../storage/db';
 import { MAX_ZOOM, MIN_ZOOM } from './ArrangeView';
+import { confirmDestructive } from './confirm';
 import { focusBrowserSearch } from './LibraryPanel';
 import type { BrowserCat } from '../lib/browser';
 
@@ -140,7 +143,8 @@ export const COMMANDS: Command[] = [
   // Bearbeiten
   { id: 'undo', label: 'Rückgängig', group: 'Bearbeiten', keys: [{ letter: 'z', mod: true }], run: undo },
   { id: 'redo', label: 'Wiederherstellen', group: 'Bearbeiten', keys: [{ letter: 'z', mod: true, shift: true }, { letter: 'y', mod: true }], run: redo },
-  { id: 'copy', label: 'Kopieren', group: 'Bearbeiten', separator: true, keys: [{ letter: 'c', mod: true }], run: copySelectedClips, enabled: hasClip },
+  { id: 'cut', label: 'Ausschneiden', group: 'Bearbeiten', separator: true, keys: [{ letter: 'x', mod: true }], run: cutSelectedClips, enabled: hasClip },
+  { id: 'copy', label: 'Kopieren', group: 'Bearbeiten', keys: [{ letter: 'c', mod: true }], run: copySelectedClips, enabled: hasClip },
   { id: 'paste', label: 'Einfügen', group: 'Bearbeiten', keys: [{ letter: 'v', mod: true }], run: pasteClipsAtCursor, enabled: arrange },
   { id: 'duplicate', label: 'Duplizieren (Clip oder Spur)', group: 'Bearbeiten', keys: [{ letter: 'd', mod: true }], run: duplicateSelection, enabled: () => arrange() && (!!getState().selectedClipId || !!selectedTrack()) },
   { id: 'groupTrack', label: 'Spur gruppieren', group: 'Erstellen', keys: [{ letter: 'g', mod: true }], run: groupSelectedTrack, enabled: () => !!selectedTrack() },
@@ -155,6 +159,9 @@ export const COMMANDS: Command[] = [
   { id: 'quantize', label: 'Quantisieren (1/16)', group: 'Bearbeiten', keys: [{ letter: 'u', mod: true }], run: quantize, enabled: hasClip },
   { id: 'loopSel', label: 'Loop auf Auswahl', group: 'Bearbeiten', keys: [{ letter: 'l', mod: true }], run: loopSelection, enabled: hasClip },
   { id: 'selectAll', label: 'Alle Clips der Spur auswählen', group: 'Bearbeiten', keys: [{ letter: 'a', mod: true }], run: selectAllClipsOfTrack, enabled: arrange },
+  { id: 'deleteTrack', label: 'Spur löschen', group: null, run: () => void deleteSelectedTrack(confirmDestructive), enabled: () => !!selectedTrack() },
+  { id: 'clipProps', label: 'Clip-Eigenschaften …', group: null, run: () => setState({ panel: 'clip' }), enabled: hasClip },
+  { id: 'pianoRoll', label: 'Noten bearbeiten (Piano Roll)', group: null, run: () => setState({ panel: 'piano' }), enabled: hasClip },
   { id: 'rename', label: 'Spur umbenennen …', group: 'Bearbeiten', keys: [{ letter: 'r', mod: true }], run: () => selectedTrack() && setState({ panel: 'track' }), enabled: () => !!selectedTrack() },
 
   // Erstellen

@@ -4,7 +4,7 @@ import { sampleLengthBars } from '../audio/timing';
 import { lufsOf, peakDbOf } from '../audio/lufs';
 import type { Device, Project, Sample } from '../types';
 import { setCursor } from './actions';
-import { arrange, type ArrangeResult, type ArrangeStyles, type Section } from './arranger';
+import { arrange, type ArrangeResult, type ArrangeStyles, type FxHit, type Section } from './arranger';
 import { planSections, type ArrangePlan } from './arrangePlan';
 import { prepareArrange } from './arrangePrep';
 import { startProgress } from './exportProgressRun';
@@ -67,6 +67,27 @@ export function bassStyle(recipe: BuildRecipe, styles: ArrangeStyles): NonNullab
 }
 
 /**
+ * Impact on every drop, uplifter and snare build into it (Karl's sets), from the library's material by name (impacts may be filed as
+ * vocals). The samples' lengths are measured so the risers end exactly on the drop. Used by "Track bauen" and by "Ausführen".
+ */
+export async function transitionFx(sections: Section[], material: Sample[], bpm: number, seed: number, skip: FxHit['kind'][] = []): Promise<{ hits: FxHit[]; picked: Sample[] }> {
+  const rand = seededRandom(seed + 3);
+  const picks: Partial<Record<TransitionKind, { name: string; bars: number }>> = {};
+  const picked: Sample[] = [];
+  for (const kind of Object.keys(TRANSITIONS) as TransitionKind[]) {
+    if (skip.includes(TRANSITIONS[kind].kind)) continue;
+    const s = pickTransition(material, kind, rand);
+    if (!s) continue;
+    let seconds = s.duration;
+    if (!seconds) seconds = await engine.loadBuffer(s.id).then((b) => b.duration).catch(() => undefined);
+    if (!seconds) continue; // no audio on this device
+    picks[kind] = { name: s.name, bars: sampleLengthBars(seconds, bpm, s.bpm) };
+    picked.push(s);
+  }
+  return { hits: transitionHits(sections, picks), picked };
+}
+
+/**
  * Builds the tune of `plan` on the open project and puts it in place (one undo step). The AI vocal and the mix come after. With
  * reference tunes the structure keeps their proportions (`follow` = take one reference's sections as they are, else the plan's,
  * which Gemini made from the references), and the references sit muted on top of the project.
@@ -104,19 +125,8 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   const shape = follow !== null && refs[follow] ? refs[follow].sections : plan.sections;
   const sections = planSections({ sections: refs.length ? scaleSections(shape, bars) : fitSections(shape, bars) });
   // Transitions like in Karl's sets: impact on the drop, uplifter and snare build into it (from the whole library: impacts were imported as vocals).
-  const rand = seededRandom(seed + 3);
-  const picks: Partial<Record<TransitionKind, { name: string; bars: number }>> = {};
-  const picked: Sample[] = [];
-  for (const kind of Object.keys(TRANSITIONS) as TransitionKind[]) {
-    const s = pickTransition(material, kind, rand);
-    if (!s) continue;
-    let seconds = s.duration;
-    if (!seconds) seconds = await engine.loadBuffer(s.id).then((b) => b.duration).catch(() => undefined);
-    if (!seconds) continue; // no audio on this device
-    picks[kind] = { name: s.name, bars: sampleLengthBars(seconds, bpm, s.bpm) };
-    picked.push(s);
-  }
-  const fx = [...plan.fx, ...transitionHits(sections, picks)];
+  const { hits, picked } = await transitionFx(sections, material, bpm, seed);
+  const fx = [...plan.fx, ...hits];
   const arrangeSamples = [...kitRes.samples, ...picked.filter((s) => !kitRes.samples.some((x) => x.id === s.id))];
   const arranged = arrange(source, arrangeSamples, { seed, addMissingTracks: plan.addRoles.includes('pad'), addRoles: ['pad'], automation: true, sections, styles, fx, kit });
   // Transition tracks belong to this build: building again replaces them.

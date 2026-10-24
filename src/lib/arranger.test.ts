@@ -1,6 +1,6 @@
 import type { Project, Sample, Track } from '../types';
 import { laneOf, laneValue } from './automation';
-import { arrange, candidates, findFxSample, materialKey, offKeyLoops, ownMaterial, roleOf, sectionsFor } from './arranger';
+import { arrange, candidates, findFxSample, materialKey, offKeyLoops, ownMaterial, playRanges, roleOf, sectionsFor } from './arranger';
 import { planSections, withUserWords } from './arrangePlan';
 import { createProject, createTrack, trackSynth } from './project';
 
@@ -426,5 +426,27 @@ describe('Projekt 13: stems, AI vocals and the kit', () => {
     expect(candidates([stem, loop], 'kick', base()).map((s) => s.id)).toEqual(['loop']);
     const out = arrange(base(), [stem, loop, other], { ...opts, kit: { kick: other } }).project;
     expect(new Set(out.tracks[0].clips.map((c) => c.sampleId))).toEqual(new Set(['other']));
+  });
+});
+
+describe('playRanges (pre-drop gap, vocal chops)', () => {
+  const secs = sectionsFor(128); // intro 16, build 16, drop 32, break 12, build2 4, drop2 32, outro 16
+  it('kick and bass stop one bar before a drop', () => {
+    expect(playRanges('kickLoop', secs, 1, 16, 16)).toEqual([{ start: 16, length: 15 }]);
+    expect(playRanges('bass', secs, 1, 24, 8)).toEqual([{ start: 24, length: 7 }]);
+    expect(playRanges('topLoop', secs, 1, 16, 16)).toEqual([{ start: 16, length: 16 }]);
+    expect(playRanges('kickLoop', secs, 0, 0, 16)).toEqual([{ start: 0, length: 16 }]); // intro → build: no gap
+  });
+  it('a vocal in a drop plays as 4-bar chops every 8 bars', () => {
+    expect(playRanges('vocal', secs, 2, 40, 16)).toEqual([{ start: 40, length: 4 }, { start: 48, length: 4 }]);
+    expect(playRanges('vocal', secs, 3, 67, 9)).toEqual([{ start: 67, length: 9 }]); // the break keeps the whole phrase
+  });
+  it('in a whole arrangement the kick loop has a one-bar hole before each drop', () => {
+    const kick = sample('k', 'kick', { name: 'Kick Loop 150.wav', bpm: 150 });
+    const out = arrange(base(), [kick], { ...opts, addMissingTracks: false }).project;
+    const covered = (bar: number) => out.tracks[0].clips.some((c) => c.start <= bar && c.start + c.length > bar);
+    expect(covered(31)).toBe(false); // the bar before drop 1 (bar 32)
+    expect(covered(30)).toBe(true);
+    expect(covered(32)).toBe(true);
   });
 });

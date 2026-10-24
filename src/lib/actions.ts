@@ -250,6 +250,14 @@ export function copySelectedClips() {
   if (clipboard.length) toast(`${clipboard.length} ${clipboard.length === 1 ? 'Clip' : 'Clips'} kopiert`);
 }
 
+/** Cut the selected clips (Ctrl/Cmd+X): copied, then removed. */
+export function cutSelectedClips() {
+  clipboard = copyClips(getState().project, selectedClipIds());
+  if (!clipboard.length) return;
+  deleteSelectedClip();
+  toast(`${clipboard.length} ${clipboard.length === 1 ? 'Clip' : 'Clips'} ausgeschnitten`);
+}
+
 /** Paste the copied clips at the playhead (Ctrl/Cmd+V), the block's top on the selected track when it fits. */
 export function pasteClipsAtCursor() {
   if (!clipboard.length) {

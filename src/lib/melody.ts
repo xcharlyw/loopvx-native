@@ -285,6 +285,107 @@ export function arpLine(o: MelodyOpts): Note[] {
   return fit(out, o.bars);
 }
 
+// ---------------------------------------------------------------- Rave hook (hard techno)
+
+/**
+ * One-bar rhythms of a rave hook as [start step, length in steps]: short, syncopated 16ths that sit between the kicks (steps 0, 4, 8, 12
+ * are the kicks, so most hits land on the "e" and "a"), one or two longer notes as the hook's "word".
+ */
+const HOOK_RHYTHMS: [number, number][][] = [
+  [[0, 2], [3, 1], [6, 2], [8, 2], [10, 1], [12, 1], [14, 2]],
+  [[0, 1], [2, 1], [3, 2], [6, 1], [8, 2], [11, 1], [14, 2]],
+  [[0, 3], [3, 1], [6, 2], [10, 2], [12, 1], [14, 1]],
+  [[0, 1], [1, 1], [3, 1], [4, 1], [6, 2], [8, 1], [9, 1], [11, 1], [12, 4]],
+  [[0, 2], [6, 2], [8, 2], [11, 1], [12, 1], [14, 1], [15, 1]],
+];
+
+/** Scale degrees a hook uses, by weight: the root rules, then the fifth, the third, the seventh and the octave. */
+const HOOK_TONES = [0, 0, 0, 0, 4, 4, 2, 2, 6, 6, 7, 7, 1, 3];
+
+interface HookNote {
+  at: number;
+  len: number;
+  degree: number;
+}
+
+/**
+ * A hard techno rave hook (Karl: "better melodies"): a one-bar idea of 6-10 short notes on root, third, fifth, seventh and octave,
+ * played twice, answered in bar 3-4 with the last notes changed and a rest at the end for the breath before the loop restarts.
+ * Four bars repeat; from the fifth bar the hook moves to the second chord of the progression for two bars and comes back, so the tune
+ * has a turn without losing the hook. Repeated notes and a few jumps give the hammering rave feel; strong steps are accented.
+ */
+export function raveHook(o: MelodyOpts): Note[] {
+  const prog = progressionFor(o);
+  const base = rootPitch(o.root, 60);
+  const rhythm = pick(HOOK_RHYTHMS, o.rand);
+  // The idea: a walk over the hook tones, mostly staying or stepping, now and then jumping (the fifth, the octave).
+  const idea: HookNote[] = [];
+  let degree = 0;
+  rhythm.forEach(([at, len], i) => {
+    if (i > 0) {
+      const r = o.rand();
+      degree = r < 0.35 ? degree : r < 0.65 ? degree + pick([-1, 1], o.rand) : pick(HOOK_TONES, o.rand);
+    }
+    degree = Math.max(-2, Math.min(9, degree));
+    idea.push({ at, len, degree });
+  });
+  idea[0].degree = 0;
+  // The answer: same rhythm, the last third of the notes changed, ending on the fifth (open) or the root (closed).
+  const answer = idea.map((h, i) => (i >= Math.floor(idea.length * 0.6) ? { ...h, degree: i === idea.length - 1 ? 4 : h.degree + pick([-2, -1, 1, 2], o.rand) } : h));
+  const closing = answer.map((h, i) => (i === answer.length - 1 ? { ...h, degree: 0 } : h));
+  const out: Note[] = [];
+  for (let bar = 0; bar < o.bars; bar++) {
+    const inPhrase = bar % 4;
+    const cell = inPhrase === 0 || inPhrase === 2 ? idea : inPhrase === 1 ? answer : bar % 8 === 7 ? closing : answer;
+    // Bars 5 and 6 of every eight play over the second chord (a diatonic shift), bars 7 and 8 return.
+    const turn = bar % 8 === 4 || bar % 8 === 5 ? prog[1] : 0;
+    const shift = turn > 3 ? turn - 7 : turn;
+    for (const h of cell) {
+      if (inPhrase === 3 && h.at >= 13) continue; // the breath at the end of the fourth bar
+      const strong = h.at % 8 === 0;
+      const vel = strong ? 0.98 : h.len >= 2 ? 0.86 : h.at % 4 === 0 ? 0.8 : 0.68;
+      out.push(note(degreePitch(o.scale, h.degree + shift, base), bar * 16 + h.at, Math.min(h.len, 16 - h.at), vel));
+    }
+  }
+  return fit(out, o.bars);
+}
+
+// ---------------------------------------------------------------- Rolling arp (hard techno)
+
+/** Which chord tone (0 root, 1 third, 2 fifth, 3 octave) each of the 16 steps plays: the root and its octave bounce, with a few runs. */
+const ROLL_SHAPES = [
+  [0, 3, 0, 3, 1, 3, 1, 3, 0, 3, 0, 3, 2, 3, 1, 3],
+  [0, 0, 3, 0, 1, 0, 3, 0, 2, 0, 3, 0, 1, 0, 3, 2],
+  [0, 3, 2, 3, 0, 3, 1, 3, 0, 3, 2, 3, 1, 2, 3, 2],
+];
+/** The steps a rolling arp accents: 3 + 3 + 2 + 3 + 3 + 2, the pattern that makes a 16th line swing against the kick. */
+const ROLL_ACCENTS = new Set([0, 3, 6, 8, 11, 14]);
+
+/**
+ * A rolling 16th arpeggio for hard techno builds and breaks: the chord's root bouncing against its octave and fifth, accented on the
+ * 3+3+2 steps (the others quiet, a few gated out), one chord per bar from the progression, and a run up through the chord in the last
+ * beat of every fourth bar to lead into the next phrase.
+ */
+export function rollArp(o: MelodyOpts): Note[] {
+  const prog = progressionFor(o);
+  const shape = pick(ROLL_SHAPES, o.rand);
+  const base = rootPitch(o.root, 60);
+  const out: Note[] = [];
+  for (let bar = 0; bar < o.bars; bar++) {
+    const deg = prog[bar % 4];
+    const d = deg >= 4 ? deg - 7 : deg; // V, VI, VII below the root, like arpLine
+    const tones = [d, d + 2, d + 4, d + 7];
+    for (let i = 0; i < 16; i++) {
+      const accent = ROLL_ACCENTS.has(i);
+      const run = bar % 4 === 3 && i >= 12;
+      if (!accent && !run && o.rand() < 0.12) continue;
+      const tone = run ? tones[i - 12] : tones[shape[i]];
+      out.push(note(degreePitch(o.scale, tone, base), bar * 16 + i, 1, run ? 0.7 + 0.08 * (i - 12) : accent ? 0.96 : 0.58));
+    }
+  }
+  return fit(out, o.bars);
+}
+
 // ---------------------------------------------------------------- Pad chords
 
 /** Seventh/ninth chords, one per bar (or per two bars), voiced wide: root low, the rest above. */

@@ -67,9 +67,9 @@ describe('recipe', () => {
 
   it('the melody style follows the sound when the plan names none', () => {
     expect(leadStyleFor('ht-rave-stab')).toBe('rave');
-    expect(leadStyleFor('ht-screech-siren')).toBe('hypnotic');
-    expect(leadStyleFor('ht-rave-lead')).toBe('trance');
-    expect(leadStyleFor(undefined)).toBe('trance');
+    expect(leadStyleFor('ht-screech-siren')).toBe('hook');
+    expect(leadStyleFor('ht-rave-lead')).toBe('hook');
+    expect(leadStyleFor(undefined)).toBe('hook');
   });
 
   it('turns minutes into whole 8-bar phrases', () => {
@@ -124,26 +124,27 @@ describe('sample picks', () => {
 describe('buildSkeleton', () => {
   it('replaces the default project’s empty tracks in place and adds what is missing', () => {
     const { project, slots, added } = buildSkeleton(base(), LIB, recipe(), { seed: 1 });
-    expect(project.tracks.map((t) => t.name)).toEqual(['Kick', 'Rumble', 'Offbeat Hat', 'Top Loop', 'Rave Synth', 'Vocals']);
-    expect(added).toEqual(['Kick', 'Rumble', 'Offbeat Hat', 'Rave Synth']);
+    expect(project.tracks.map((t) => t.name)).toEqual(['Kick', 'Offbeat Hat', 'Top Loop', 'Rave Synth', 'Vocals']);
+    expect(added).toEqual(['Kick', 'Offbeat Hat', 'Rave Synth']);
+    // The kick is an empty audio track the arranger fills with a finished kick sample; there is no rumble or bass track.
     const kick = project.tracks.find((t) => t.id === slots.kick)!;
     expect(trackKind(kick)).toBe('audio');
-    expect(kick.clips[0].sampleId).toBe('k1');
+    expect(kick.clips).toHaveLength(0);
     expect(roleOf(kick)).toBe('kickLoop');
-    const low = project.tracks.find((t) => t.id === slots.low)!;
-    expect(trackSynth(low).preset).toBe('bass-rumble-long');
-    expect(roleOf(low)).toBe('bass');
+    expect(project.tracks.some((t) => roleOf(t) === 'bass')).toBe(false);
     expect(project.tracks.find((t) => t.id === slots.hat)!.clips[0].sampleId).toBe('h1');
     expect(trackSynth(project.tracks.find((t) => t.id === slots.synth)!).preset).toBe('ht-rave-lead');
-    expect(Object.keys(slots).sort()).toEqual(['hat', 'kick', 'low', 'synth', 'top', 'vocal']);
+    expect(Object.keys(slots).sort()).toEqual(['hat', 'kick', 'synth', 'top', 'vocal']);
   });
 
-  it('without a library: synth kick, noise hat, a 909 groove without kick as the top loop', () => {
+  it('without a library: no synthetic kick (the track stays empty and says so), noise hat, a 909 groove without kick as the top loop', () => {
     const { project, slots, notes } = buildSkeleton(base(), [], recipe({ low: 'bass', vocal: 'none' }), { seed: 2, bass: 'reese' });
     const kick = project.tracks.find((t) => t.id === slots.kick)!;
-    expect(trackSynth(kick).wave).toBe('kick');
+    expect(trackKind(kick)).toBe('audio');
+    expect(kick.clips).toHaveLength(0);
     expect(roleOf(kick)).toBe('kickLoop');
-    expect(trackSynth(project.tracks.find((t) => t.id === slots.low)!).preset).toBe('ht-reese');
+    expect(notes.some((n) => /Keine Kick/.test(n))).toBe(true);
+    expect(slots.low).toBeUndefined();
     expect(trackSynth(project.tracks.find((t) => t.id === slots.hat)!).wave).toBe('noise');
     const top = project.tracks.find((t) => t.id === slots.top)!;
     expect(trackSynth(top).wave).toBe('kit909');
@@ -165,24 +166,23 @@ describe('buildSkeleton', () => {
   it('building again rebuilds its own tracks in place and keeps the user’s', () => {
     const first = buildSkeleton(base(), LIB, recipe(), { seed: 7 });
     const sections = planSections({ sections: DEFAULT_BUILD_SECTIONS });
-    const arranged = arrange(first.project, LIB, { seed: 7, addMissingTracks: false, automation: true, sections, styles: { bass: 'rumble' } }).project;
+    const arranged = arrange(first.project, LIB, { seed: 7, addMissingTracks: false, sections, styles: { bass: 'rumble' } }).project;
     expect(arranged.tracks.find((t) => t.id === first.slots.synth)!.built).toBe('synth');
     const again = buildSkeleton(arranged, LIB, recipe({ low: 'bass' }), { seed: 8, bass: 'reese' });
-    expect(again.project.tracks.map((t) => t.name)).toEqual(['Kick', 'Bass', 'Offbeat Hat', 'Top Loop', 'Rave Synth', 'Vocals']);
+    expect(again.project.tracks.map((t) => t.name)).toEqual(['Kick', 'Offbeat Hat', 'Top Loop', 'Rave Synth', 'Vocals']);
     const synth = again.project.tracks.find((t) => t.id === again.slots.synth)!;
     expect(synth.id).not.toBe(first.slots.synth);
     expect(synth.clips).toHaveLength(0); // generated per section again, not the old clip repeated
-    expect(trackSynth(again.project.tracks.find((t) => t.id === again.slots.low)!).preset).toBe('ht-reese');
     expect(again.slots.vocal).toBe(first.slots.vocal); // the vocal track is the user's (it may hold a paid AI vocal)
     expect(again.slots.top).toBe(first.slots.top);
   });
 
-  it('a microphone take on the kick track is no kick: the track becomes the library kick', () => {
+  it('a microphone take on the kick track is no kick: the track is rebuilt as the kick track', () => {
     const p = base();
     p.tracks[0] = { ...p.tracks[0], clips: [{ id: 'r', sampleId: 'rec:1', start: 0, length: 8, offset: 0 }] };
     const { project, slots } = buildSkeleton(p, LIB, recipe(), { seed: 9 });
     expect(project.tracks.filter((t) => roleOf(t) === 'kickLoop')).toHaveLength(1);
-    expect(project.tracks.find((t) => t.id === slots.kick)!.clips[0].sampleId).toBe('k1');
+    expect(project.tracks.find((t) => t.id === slots.kick)!.clips).toHaveLength(0); // the arranger fills it with a library kick
   });
 
   it('a sampler synth plays a library one-shot and is arranged as the lead', () => {
@@ -198,21 +198,22 @@ describe('a built tune', () => {
   const build = (r = recipe()) => {
     const sk = buildSkeleton(base(), LIB, r, { seed: 5 });
     const sections = planSections({ sections: fitSections(DEFAULT_BUILD_SECTIONS, barsForMinutes(r.minutes, 150)) });
-    const res = arrange(sk.project, LIB, { seed: 5, addMissingTracks: false, automation: true, sections, styles: { bass: 'rumble', lead: 'rave' } });
+    const res = arrange(sk.project, LIB, { seed: 5, addMissingTracks: false, sections, styles: { bass: 'rumble', lead: 'rave' } });
     return { ...res, slots: sk.slots, sections };
   };
 
-  it('fills the length, kick on the four, no kick and no rumble in the break, a melody in the drops', () => {
+  it('fills the length, a finished kick loop (no bass track), no kick in the break, a melody in the drops', () => {
     const { project, slots, sections } = build();
     const end = Math.max(...project.tracks.flatMap((t) => t.clips.map((c) => c.start + c.length)));
     expect(end).toBeLessThanOrEqual(128);
     expect(end).toBeGreaterThan(120);
     const kick = project.tracks.find((t) => t.id === slots.kick)!;
-    expect(kick.clips.slice(0, 4).map((c) => c.start)).toEqual([0, 0.25, 0.5, 0.75]);
+    expect(kick.clips.length).toBeGreaterThan(0);
+    expect(kick.clips.every((c) => c.sampleId === 'kl')).toBe(true); // the kick LOOP (kick + rumble + bass in one), not the one-shot
+    expect(project.tracks.some((t) => roleOf(t) === 'bass')).toBe(false);
     const brk = sections.find((s) => s.id === 'break')!;
     const inBreak = (t: Track) => t.clips.some((c) => c.start < brk.start + brk.bars && c.start + c.length > brk.start);
     expect(inBreak(kick)).toBe(false);
-    expect(inBreak(project.tracks.find((t) => t.id === slots.low)!)).toBe(false);
     const hat = project.tracks.find((t) => t.id === slots.hat)!;
     expect(hat.clips.some((c) => Math.abs((c.start % 1) - 0.125) < 1e-9)).toBe(true);
     const drop = sections.find((s) => s.id === 'drop')!;
@@ -221,23 +222,15 @@ describe('a built tune', () => {
     expect(project.markers?.map((m) => m.name)).toContain('Break');
   });
 
-  it('mix rules: low cut on everything above the bass, sends, the bass ducks', () => {
+  it('mix rules: low cut on everything but the kick, sends', () => {
     const { project, slots } = build();
     const mixed = withMixRules(project, slots);
     const t = (slot: keyof typeof slots) => mixed.tracks.find((x) => x.id === slots[slot])!;
     expect(t('kick').devices ?? []).toHaveLength(0);
-    expect(t('low').devices?.some((d) => d.type === 'eq')).toBeFalsy();
     for (const slot of ['hat', 'top', 'synth', 'vocal'] as const) expect(t(slot).devices?.find((d) => d.type === 'eq')?.params.hp).toBeGreaterThanOrEqual(150);
-    expect(t('low').fx?.pump).toBeGreaterThan(0);
     expect(t('vocal').fx?.reverb).toBeGreaterThan(0);
     // run twice: nothing doubles
     expect(withMixRules(mixed, slots).tracks.map((x) => x.devices?.length ?? 0)).toEqual(mixed.tracks.map((x) => x.devices?.length ?? 0));
-  });
-
-  it('with a MIDI kick the bass ducks on its hits', () => {
-    const sk = buildSkeleton(base(), [], recipe(), { seed: 6 });
-    const mixed = withMixRules(sk.project, sk.slots);
-    expect(mixed.tracks.find((x) => x.id === sk.slots.low)!.fx?.pumpFrom).toBe(sk.slots.kick);
   });
 });
 
@@ -342,7 +335,7 @@ describe('parsePlan scope track', () => {
     expect(p.scope).toBe('track');
     expect(p.build).toMatchObject({ minutes: 4, low: 'bass', vocal: 'none' });
     expect(p.addRoles).toEqual(['pad']);
-    expect(p.automation).toBe(true);
+    expect(p.automation).toBe(false); // the app writes no automation
     expect(p.sections.map((s) => s.type)).toEqual(DEFAULT_BUILD_SECTIONS.map((s) => s.type));
     const own = parsePlan({ scope: 'track', sections: [{ type: 'intro', bars: 32 }, { type: 'drop', bars: 64 }, { type: 'outro', bars: 32 }] })!;
     expect(own.sections.map((s) => s.bars)).toEqual([32, 64, 32]);

@@ -17,7 +17,7 @@ import { confirmDestructive } from './confirm';
 import { Btn, Chip, Section, Txt } from './kit';
 import { SamplePicker } from './SamplePicker';
 
-// "Track bauen" in the Arrangement panel: the user picks the skeleton (kick + rumble or bass, synth or sampler, vocal, length,
+// "Track bauen" in the Arrangement panel: the user picks the skeleton (kick sample, synth or sampler, vocal, length,
 // loudness), Gemini plans the structure, the styles, the synth sound and the vocal's text around it, and the app builds, mixes and
 // masters the tune (trackBuild.ts / trackBuildRun.ts). "Mix & Master" alone works on any project.
 
@@ -46,7 +46,7 @@ export async function runBuildFlow(plan: ArrangePlan, sources: FxSources, refs: 
   const recipe = plan.build ?? DEFAULT_RECIPE;
   const { project } = getState();
   const bars = barsForMinutes(recipe.minutes, plan.bpm ?? project.bpm);
-  const parts = ['Kick', recipe.low === 'rumble' ? 'Rumble' : 'Bass', 'Offbeat Hat', 'Top Loop', recipe.synth === 'sampler' ? 'Synth (Sampler)' : 'Synth', ...(recipe.vocal !== 'none' ? ['Vocals'] : [])];
+  const parts = ['Kick (fertiges Kick-Sample)', 'Offbeat Hat', 'Top Loop', recipe.synth === 'sampler' ? 'Synth (Sampler)' : 'Synth', ...(recipe.vocal !== 'none' ? ['Vocals'] : [])];
   if (project.tracks.some((t) => t.clips.length > 0)) {
     const ok = await confirmDestructive(
       'Neuen Track bauen?',
@@ -223,11 +223,6 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
         )}
       </View>
       {picking && <SamplePicker samples={samples} value={null} onChange={(id) => void addRef(id)} />}
-      <View style={s.row}>
-        <Txt style={s.label}>Low End</Txt>
-        {chip('low', 'rumble', 'Kick + Rumble')}
-        {chip('low', 'bass', 'Kick + Bass')}
-      </View>
       <View style={s.row}>
         <Txt style={s.label}>Melodie</Txt>
         {chip('synth', 'synth', 'Synth')}

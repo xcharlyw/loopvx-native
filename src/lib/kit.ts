@@ -102,7 +102,7 @@ export function chooseKit(samples: Sample[], opts: KitOptions): Kit {
     for (const s of pool) {
       let score = base(s) + (pack && packOf(s) === pack ? 2 : 0);
       if (role === 'vocal' && key && s.key) score += 1.5; // a known fitting key beats an unknown one
-      if (role === 'kick' && !isOneShot(s, opts.bpm)) score += 0.5; // a kick (+ bass) loop carries the groove better than a single hit
+      if (role === 'kick' && !isOneShot(s, opts.bpm)) score += 3; // Karl's finished kick samples (kick + rumble + bass in one loop) beat a single hit
       if (!best || score > best.score) best = { s, score };
     }
     return best?.s;

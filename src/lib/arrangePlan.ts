@@ -42,9 +42,9 @@ export interface ArrangePlan {
 
 const TYPES: PlanSectionType[] = ['intro', 'build', 'drop', 'break', 'outro'];
 const ROLES: Role[] = ['drums', 'bass', 'lead', 'pad', 'kickLoop', 'topLoop', 'synthLoop', 'vocal'];
-const ADDABLE: Role[] = ['drums', 'bass', 'lead', 'pad'];
+const ADDABLE: Role[] = ['drums', 'lead', 'pad']; // never a bass: the user's kick samples carry the low end
 const BASS = ['rumble', 'offbeat', 'reese', 'acid'] as const;
-const LEAD = ['trance', 'hypnotic', 'arp', 'prog', 'stabs', 'rave'] as const;
+const LEAD = ['hook', 'rollarp', 'trance', 'hypnotic', 'arp', 'prog', 'stabs', 'rave'] as const;
 const DRUMS = ['kit-techno', 'kit-rolling', 'kit-minimal'] as const;
 
 export const PLAN_LIMITS = { maxFx: 12, maxSections: 16, minBars: 4, maxBars: 64, maxTotal: 256, minBpm: 120, maxBpm: 200 };
@@ -135,9 +135,9 @@ export function parsePlan(raw: unknown): ArrangePlan | null {
   const notes = Array.isArray(r.notes) ? r.notes.filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 6).map((x) => x.trim().slice(0, 200)) : [];
   if (track) {
     // The builder makes its own tracks: only a pad may be added on top.
-    return { scope: 'track', build: parseBuild(r.build), sections, bpm, key: normalizeKey(r.key), styles, addRoles: addRoles.filter((x) => x === 'pad'), automation: true, fx: parseFx(r.fx), ...(notes.length ? { notes } : {}), ...(summary ? { summary } : {}) };
+    return { scope: 'track', build: parseBuild(r.build), sections, bpm, key: normalizeKey(r.key), styles, addRoles: addRoles.filter((x) => x === 'pad'), automation: false, fx: parseFx(r.fx), ...(notes.length ? { notes } : {}), ...(summary ? { summary } : {}) };
   }
-  return { scope: 'full', sections, bpm, key: normalizeKey(r.key), styles, addRoles, automation: r.automation === true, fx: parseFx(r.fx), ...(notes.length ? { notes } : {}), ...(summary ? { summary } : {}) };
+  return { scope: 'full', sections, bpm, key: normalizeKey(r.key), styles, addRoles, automation: false, fx: parseFx(r.fx), ...(notes.length ? { notes } : {}), ...(summary ? { summary } : {}) };
 }
 
 /** The plan's sections laid out in bars. A second drop or build plays the arranger's "2" variant (reese bass, the drop's vocal half). */

@@ -1,12 +1,16 @@
 import type { Project, Sample, Track } from '../types';
-import { laneOf, laneValue } from './automation';
 import { arrange, candidates, findFxSample, materialKey, offKeyLoops, ownMaterial, playRanges, roleOf, sectionsFor } from './arranger';
 import { planSections, withUserWords } from './arrangePlan';
+import { applyPreset, presetById } from '../audio/presets';
 import { createProject, createTrack, trackSynth } from './project';
 
 const sample = (id: string, category: Sample['category'], extra: Partial<Sample> = {}): Sample => ({ id, name: `${id}.wav`, category, addedAt: 1, ...extra });
-const base = (): Project => createProject('T', 150, 'F minor');
-const opts = { length: 128 as const, seed: 7, addMissingTracks: true, automation: true };
+// The arranger adds no bass (Karl's kick samples carry it), so a bass here is a track the user made.
+const base = (): Project => {
+  const p = createProject('T', 150, 'F minor');
+  return { ...p, tracks: [...p.tracks, applyPreset(createTrack('synth', p.sceneCount, 'Rumble Bass', 'midi'), presetById('rumble-saw')!)] };
+};
+const opts = { length: 128 as const, seed: 7, addMissingTracks: true };
 const overlaps = (t: Track) => t.clips.some((a, i) => t.clips.some((b, j) => i < j && a.start < b.start + b.length - 1e-9 && b.start < a.start + a.length - 1e-9));
 
 describe('sectionsFor', () => {
@@ -35,8 +39,8 @@ describe('roleOf', () => {
 
 describe('arrange without a library', () => {
   const r = arrange(base(), [], opts);
-  it('adds drums, bass and lead tracks and fills them', () => {
-    expect(r.added).toEqual(['Drums 909', 'Rumble Bass', 'Lead', 'Pad']);
+  it('adds drums, lead and pad tracks (never a bass) and fills them, and the user\'s bass', () => {
+    expect(r.added).toEqual(['Drums 909', 'Lead', 'Pad']);
     const names = r.project.tracks.map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining(['Drums 909', 'Rumble Bass', 'Lead', 'Pad']));
     for (const name of ['Drums 909', 'Rumble Bass', 'Lead', 'Pad']) {
@@ -46,6 +50,7 @@ describe('arrange without a library', () => {
       expect(overlaps(t)).toBe(false);
     }
     expect(r.missingSamples).toEqual(['Kick + Bass', 'Top Loop', 'Synth / Lead', 'Vocals']);
+    expect(r.project.tracks.filter((t) => t.name.toLowerCase().includes('bass') && t.name !== 'Kick + Bass' && t.name !== 'Rumble Bass')).toEqual([]);
   });
   it('leaves the break without kick and bass and opens the drops with a crash', () => {
     const drums = r.project.tracks.find((t) => t.name === 'Drums 909')!;
@@ -71,27 +76,15 @@ describe('arrange without a library', () => {
     expect(pitches(arrange(base(), [], opts))).toBe(pitches(arrange(base(), [], opts)));
     expect(pitches(arrange(base(), [], { ...opts, seed: 99 }))).not.toBe(pitches(r));
   });
-  it('builds the automation: a filter that opens into the drop, a reverb throw and a fade-out', () => {
-    const lead = r.project.tracks.find((t) => t.name === 'Lead')!;
-    const build = r.sections.find((s) => s.id === 'build')!;
-    const drop = r.sections.find((s) => s.id === 'drop')!;
-    const filter = laneOf(lead, 'filter');
-    expect(laneValue(filter, build.start)).toBeLessThan(-0.7);
-    expect(laneValue(filter, drop.start)).toBeCloseTo(0, 5);
-    const reverb = laneOf(lead, 'reverb');
-    expect(laneValue(reverb, drop.start - 1)).toBeGreaterThan(0.2);
-    expect(laneValue(reverb, drop.start + 1)).toBeLessThan(0.15);
-    const vol = laneOf(r.project.tracks.find((t) => t.name === 'Drums 909')!, 'volume');
-    expect(laneValue(vol, 128)).toBe(0);
-    expect(laneValue(vol, 100)).toBe(1);
+  it('never writes automation (Karl: the arranger cannot do that well)', () => {
+    expect(r.project.tracks.every((t) => !t.automation?.length)).toBe(true);
   });
   it('names the sections as markers', () => {
     expect(r.project.markers!.map((m) => [m.bar, m.name])).toEqual(r.sections.map((s) => [s.start, s.label]));
   });
-  it('can skip the automation and the extra tracks', () => {
-    const plain = arrange(base(), [], { ...opts, automation: false, addMissingTracks: false });
+  it('can skip the extra tracks', () => {
+    const plain = arrange(base(), [], { ...opts, addMissingTracks: false });
     expect(plain.added).toEqual([]);
-    expect(plain.project.tracks.every((t) => !t.automation)).toBe(true);
   });
   it('gives the bass a pump on the 909 kick and keeps instruments', () => {
     const res = arrange(base(), [], opts).project;
@@ -154,7 +147,7 @@ describe('arrange from a plan', () => {
   const track = (name: string) => r.project.tracks.find((t) => t.name === name)!;
 
   it('uses the plan length, its markers and only the roles asked for', () => {
-    expect(r.added).toEqual(['Drums 909', 'Rumble Bass', 'Pad']);
+    expect(r.added).toEqual(['Drums 909', 'Pad']);
     expect(r.project.markers?.map((m) => m.name)).toEqual(['Intro', 'Drop 1', 'Break', 'Finale', 'Outro']);
     const end = Math.max(...r.project.tracks.flatMap((t) => t.clips.map((c) => c.start + c.length)));
     expect(end).toBeLessThanOrEqual(64);
@@ -353,7 +346,7 @@ describe('one-shots and the key of the user\'s loops (Karl: "the kick does not h
   ];
 
   it('plays a one-shot kick on every beat from the one, each hit as long as the sample, never looping in itself', () => {
-    const r = arrange(project(), library, { ...opts, addMissingTracks: false, automation: false });
+    const r = arrange(project(), library, { ...opts, addMissingTracks: false });
     const drop = r.sections.find((s) => s.id === 'drop')!;
     const hits = r.project.tracks[0].clips.filter((c) => c.start >= drop.start && c.start < drop.start + 1);
     expect(hits.map((c) => c.start - drop.start)).toEqual([0, 0.25, 0.5, 0.75]);
@@ -361,7 +354,7 @@ describe('one-shots and the key of the user\'s loops (Karl: "the kick does not h
   });
 
   it('puts a clap one-shot from the library on 2 and 4 when there is no top loop', () => {
-    const r = arrange(project(), library, { ...opts, addMissingTracks: false, automation: false });
+    const r = arrange(project(), library, { ...opts, addMissingTracks: false });
     const drop = r.sections.find((s) => s.id === 'drop')!;
     const top = r.project.tracks[1].clips.filter((c) => c.start >= drop.start && c.start < drop.start + 1);
     expect(top.map((c) => c.start - drop.start)).toEqual([0.25, 0.75]);
@@ -369,7 +362,7 @@ describe('one-shots and the key of the user\'s loops (Karl: "the kick does not h
 
   it('takes a top loop before a one-shot', () => {
     const loop = sample('toploop', 'top', { name: 'Hard Top Loop 150.wav', bpm: 150, duration: (240 / 150) * 2 });
-    const r = arrange(project(), [...library, loop], { ...opts, addMissingTracks: false, automation: false });
+    const r = arrange(project(), [...library, loop], { ...opts, addMissingTracks: false });
     expect(r.project.tracks[1].clips.every((c) => c.sampleId === 'toploop')).toBe(true);
   });
 

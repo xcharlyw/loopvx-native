@@ -934,6 +934,8 @@ export const SUGGESTED_PRESET: Record<string, string> = {
   pad: 'warm-pad',
   stabs: 'rave-stab',
   rave: 'rave-stab',
+  hook: 'ht-rave-lead',
+  rollarp: 'arp-pluck',
   kick: 'kick-hard',
   hat: 'hat-open',
   clap: 'clap',

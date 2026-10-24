@@ -6,6 +6,7 @@ import type { Clip, Device, Project, Sample, Track } from '../types';
 import { candidates, ownMaterial, roleOf, type ArrangeStyles, type FxHit, type FxKind, type Role, type Section } from './arranger';
 import { laneOf, laneValue } from './automation';
 import type { PlanSection } from './arrangePlan';
+import { isMaterial } from './kit';
 import { isOneShot } from './oneShots';
 import { generatePattern, seededRandom } from './patterns';
 import { createMidiClip, createTrack, trackKind, trackSynth, uid } from './project';
@@ -47,11 +48,9 @@ export const DEFAULT_RECIPE: BuildRecipe = { minutes: 3.5, low: 'rumble', synth:
 export const BUILD_SOUNDS = ['ht-rave-lead', 'ht-screech', 'ht-screech-siren', 'ht-hoover', 'ht-rave-stab', 'ht-lead-square', 'ht-pluck', 'hoover-classic', 'tl-hard', 'supersaw'];
 export const DEFAULT_SOUND = 'ht-rave-lead';
 
-/** The melody's style when the plan names none: chord stabs for a stab sound, a hypnotic line for a screech, else a trance lead. */
+/** The melody's style when the plan names none: chord stabs for a stab sound, else the rave hook (the same hook in every drop). */
 export function leadStyleFor(sound: string | undefined): NonNullable<ArrangeStyles['lead']> {
-  if (/stab/.test(sound ?? '')) return 'rave';
-  if (/screech/.test(sound ?? '')) return 'hypnotic';
-  return 'trance';
+  return /stab/.test(sound ?? '') ? 'rave' : 'hook';
 }
 
 /** The bass preset per bass style. */
@@ -287,23 +286,20 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
     taken.add(t.id);
   };
 
-  // Kick: the user's own kick (or 909 with notes), else a library one-shot, else the synth kick.
+  // Kick: the user's own kick, else a finished kick sample from the library (Karl: "only ready-made kick samples, the bass and rumble are
+  // already in them"). The track stays empty here and the arranger fills it with the kit's kick loop (or a kick one-shot on the grid when
+  // the library has no loop); there is no synthesized kick, and no bass or rumble track on top.
   const ownKick = find((t) => (roleOf(t) === 'kickLoop' || roleOf(t) === 'drums') && !!ownMaterial(t));
   if (ownKick) keep('kick', ownKick);
   else {
-    const shot = pickDrumShot(samples, 'kick', project.bpm, rand);
-    const made = shot
-      ? { ...createTrack('kick', sc, 'Kick', 'audio'), clips: [materialClip(shot.id)] }
-      : { ...applyPreset(createTrack('kick', sc, 'Kick', 'midi'), presetById('kick-hard')!), clips: [midiMaterial(generatePattern('kick', { root: 0, bars: 2, seed: opts.seed }).filter((n) => n.velocity >= 0.9), 2)] };
-    if (!shot) notes.push('Keine Kick-One-Shot in der Library: die Kick ist synthetisch.');
-    place('kick', made, (t) => roleOf(t) === 'kickLoop' && trackKind(t) === 'audio');
+    const hasKick = samples.some((s) => s.category === 'kick' && isMaterial(s));
+    if (!hasKick) notes.push('Keine Kick in der Library: die Kick-Spur bleibt leer (die App baut keine synthetische Kick).');
+    place('kick', createTrack('kick', sc, 'Kick', 'audio'), (t) => roleOf(t) === 'kickLoop' && trackKind(t) === 'audio');
   }
 
-  // Rumble or bass: a MIDI track the arranger writes per section.
-  const style = opts.bass ?? (recipe.low === 'rumble' ? 'rumble' : 'offbeat');
+  // A bass is only ever the user's own track: no Rumble / Bass track is made.
   const ownBass = find((t) => roleOf(t) === 'bass');
   if (ownBass) keep('low', ownBass);
-  else place('low', applyPreset(createTrack('synth', sc, recipe.low === 'rumble' ? 'Rumble' : 'Bass', 'midi'), presetById(LOW_PRESET[style])!), () => false);
 
   // Offbeat hat: a library hat one-shot on the off-beats, else the noise hat.
   const ownHat = find((t) => /\bhats?\b|hihat|hi-hat/i.test(t.name) && !!ownMaterial(t));

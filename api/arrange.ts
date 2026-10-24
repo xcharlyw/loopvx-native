@@ -21,6 +21,8 @@ interface Body {
   samples?: { name?: string; category?: string; bpm?: number }[];
   /** "Track bauen" in the app: the user's choices (they win over the model's) and the length in bars they give. */
   build?: { minutes?: number; low?: string; synth?: string; vocal?: string; loudness?: string; bars?: number };
+  /** Reference tunes the user builds from, measured by the app: their structure bar by bar. */
+  references?: { name?: string; bpm?: number; bars?: number; structure?: string }[];
 }
 
 /** Synth presets the model may pick for a built tune's melody (mirrors BUILD_SOUNDS in src/lib/trackBuild.ts). */
@@ -80,6 +82,10 @@ a build that adds the bass and the synth, drop 1 with everything, a break withou
 a short build, drop 2 (styles may change), an outro of drums only to mix out. Roles of the built tracks for "mute": kick = "kickLoop", rumble/bass =
 "bass", offbeat hat and top loop = "topLoop", synth = "lead", vocal = "vocal". The section bars roughly fill the minutes (bars = minutes * BPM / 4);
 the app fits them exactly. "addRoles" may only contain "pad". The melody plays styles.lead ("rave" fits rave/raveyard, "trance" uplifting, "hypnotic" dark).
+When REFERENCE TUNES are given (measured from finished tracks the user picked as inspiration), the "sections" follow them: the same
+order of section types and the same shape (where the kick drops out, how long intro, breaks and drops are relative to the tune, which
+parts are left out = "mute"), averaged over the references, scaled to the requested length (the app keeps the proportions). Name the
+sections like the references' parts ("Intro", "Drop 1", "Break", ...). Say in "summary" which reference shaped what.
 When in doubt choose "fx_only": a request like "impact fx at bar 65 on a new track" must NOT rebuild the arrangement.
 The app does exactly what the JSON says and nothing else: "summary" must only describe what is in the JSON. A single sound at one position (impact,
 riser, downlifter, crash) goes into "fx", never into "sections". Anything the JSON cannot express goes into "notes", do not pretend.
@@ -112,9 +118,17 @@ export function buildUserText(b: Body): string {
     `Library samples that fit the tempo: ${lib || 'none'}.`,
     ...(names ? [`Library sample names (for "sample" in fx, effect-like first): ${names}.`] : []),
     ...(b.build ? [buildText(b.build, Number(b.bpm) || 150)] : []),
+    ...referencesText(b.references),
     `Request: ${String(b.prompt ?? '').trim().slice(0, 1500) || (b.build ? 'Build a peak-time hard techno tune.' : 'A classic peak-time hard techno arrangement.')}`,
     'Answer "summary" and "notes" in German.',
   ].join('\n');
+}
+
+/** The measured structures of the user's reference tunes, one line each (at most 3). */
+export function referencesText(refs: Body['references']): string[] {
+  const clean = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001f"]/g, ' ').trim().slice(0, max);
+  const lines = (refs ?? []).slice(0, 3).filter((r) => r && r.structure).map((r, i) => `${i + 1}) "${clean(r.name, 60)}", ${Number(r.bpm) || '?'} BPM, ${Number(r.bars) || '?'} bars: ${clean(r.structure, 600)}`);
+  return lines.length ? ['REFERENCE TUNES (structure measured by the app; build like these):', ...lines] : [];
 }
 
 /** The user's own choices for a tune to build: they are fixed, the model plans around them. */

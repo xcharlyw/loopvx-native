@@ -10,8 +10,12 @@ import { fetchMissingFx, type FxSources } from '../lib/fxDrive';
 import { errorText, getState, toast, useStore } from '../lib/store';
 import { DEFAULT_RECIPE, LOUDNESS_LUFS, SLOT_LABEL, barsForMinutes, durationText, type BuildRecipe, type Slot } from '../lib/trackBuild';
 import { addAiVocal, buildTune, mixAndMaster, type BuildOutcome, type MixReport } from '../lib/trackBuildRun';
+import { analyzeReference, type RefAnalysis } from '../lib/refRun';
+import { refStructureText } from '../lib/refTunes';
+import type { PlanSectionType } from '../lib/arrangePlan';
 import { confirmDestructive } from './confirm';
 import { Btn, Chip, Section, Txt } from './kit';
+import { SamplePicker } from './SamplePicker';
 
 // "Track bauen" in the Arrangement panel: the user picks the skeleton (kick + rumble or bass, synth or sampler, vocal, length,
 // loudness), Gemini plans the structure, the styles, the synth sound and the vocal's text around it, and the app builds, mixes and
@@ -20,6 +24,12 @@ import { Btn, Chip, Section, Txt } from './kit';
 type Picks = Pick<BuildRecipe, 'minutes' | 'low' | 'synth' | 'vocal' | 'loudness'>;
 // Kept while the app runs, like the sound sources.
 let chosen: Picks = { minutes: DEFAULT_RECIPE.minutes, low: DEFAULT_RECIPE.low, synth: DEFAULT_RECIPE.synth, vocal: DEFAULT_RECIPE.vocal, loudness: DEFAULT_RECIPE.loudness };
+// The reference tunes and which one is followed exactly (null = Gemini blends them); kept while the app runs.
+let chosenRefs: RefAnalysis[] = [];
+let chosenFollow: number | null = null;
+const MAX_REFS = 3;
+/** The chosen references, for a free-text request in the panel ("bau mir einen Track …"). */
+export const currentRefs = () => ({ refs: chosenRefs, follow: chosenFollow });
 
 export interface BuildReport {
   plan: ArrangePlan;
@@ -32,7 +42,7 @@ export interface BuildReport {
 }
 
 /** Builds the tune of a 'track' plan: asks before replacing clips and before spending ElevenLabs credits, then builds, adds the vocal, mixes and masters. */
-export async function runBuildFlow(plan: ArrangePlan, sources: FxSources): Promise<BuildReport | null> {
+export async function runBuildFlow(plan: ArrangePlan, sources: FxSources, refs: RefAnalysis[] = [], follow: number | null = null): Promise<BuildReport | null> {
   const recipe = plan.build ?? DEFAULT_RECIPE;
   const { project } = getState();
   const bars = barsForMinutes(recipe.minutes, plan.bpm ?? project.bpm);
@@ -40,7 +50,7 @@ export async function runBuildFlow(plan: ArrangePlan, sources: FxSources): Promi
   if (project.tracks.some((t) => t.clips.length > 0)) {
     const ok = await confirmDestructive(
       'Neuen Track bauen?',
-      `${plan.summary ? `${plan.summary}\n\n` : ''}Die App legt ${parts.join(', ')} an, verteilt alles über ${bars} Takte (${durationText(bars, plan.bpm ?? project.bpm)}), mischt und mastert. Spuren aus einem früheren „Track bauen“ werden neu gebaut, deine eigenen Loops und Vocals bleiben und werden mitverteilt, die Master-Kette wird ersetzt. Mit „Rückgängig“ (↩) kommst du zurück.`,
+      `${plan.summary ? `${plan.summary}\n\n` : ''}Die App legt ${parts.join(', ')} an, verteilt alles über ${bars} Takte (${durationText(bars, plan.bpm ?? project.bpm)}), mischt und mastert. ${refs.length ? `Der Aufbau folgt ${follow !== null && refs[follow] ? `„${refs[follow].name}“` : `deinen ${refs.length} Referenzen`}, sie liegen stumm oben zum Vergleichen. ` : ''}Spuren aus einem früheren „Track bauen“ werden neu gebaut, deine eigenen Loops und Vocals bleiben und werden mitverteilt, die Master-Kette wird ersetzt. Mit „Rückgängig“ (↩) kommst du zurück.`,
       'Bauen',
     );
     if (!ok) return null;
@@ -52,7 +62,7 @@ export async function runBuildFlow(plan: ArrangePlan, sources: FxSources): Promi
   const got = await fetchMissingFx(plan.fx, getState().project, sources, (name) => confirmDestructive(`„${name}“ von Splice laden?`, 'Der erste Download eines Sounds kostet einen Splice-Credit, danach ist er kostenlos.', 'Laden'));
   const pool = sources.library ? getState().samples : got.pool;
   const report: BuildReport = { plan, notes: [...got.notes, ...(recipe.vocal === 'ai' && hasVocal ? ['Die Vocal-Spur hat schon ein Vocal: es wird wieder verwendet (für ein neues AI-Vocal die Clips der Vocal-Spur vorher löschen).'] : [])] };
-  report.outcome = await buildTune(plan, pool);
+  report.outcome = await buildTune(plan, pool, refs, follow);
   if (aiVocal) {
     toast('AI-Vocal wird generiert, das kann bis zu einer Minute dauern …');
     try {
@@ -84,6 +94,9 @@ export function BuildReportView({ report }: { report: BuildReport }) {
         <Txt key={n} style={[s.note, { color: C.muted }]}>{n}</Txt>
       ))}
       {outcome.result.missingSamples.length > 0 && <Txt style={[s.note, { color: C.muted }]}>{`Ohne passende Library-Samples geblieben: ${outcome.result.missingSamples.join(', ')}.`}</Txt>}
+      {outcome.result.offKey.length > 0 && <Txt style={[s.note, { color: C.danger }]}>{`Passt nicht zur Tonart ${outcome.result.project.key}: ${outcome.result.offKey.join(', ')}. Das sind deine eigenen Loops, sie bleiben drin: tausch sie gegen einen Loop in passender Tonart oder lösch die Clips.`}</Txt>}
+      {outcome.result.fx.length > 0 && <Txt style={s.note}>{`Übergänge: ${[...new Set(outcome.result.fx.map((f) => f.track))].map((t) => `${t} bei Takt ${outcome.result.fx.filter((f) => f.track === t).map((f) => f.bar).join(', ')}`).join(' · ')}`}</Txt>}
+      {outcome.refs.length > 0 && <Txt style={s.note}>{`Referenzen: ${outcome.refs.map((r) => r.name).join(', ')} (stumm oben, zum Vergleichen einschalten).`}</Txt>}
       {report.vocal ? <Txt style={s.note}>{`✓ AI-Vocal „${report.vocal}“ im Break${outcome.sections.some((x) => x.id === 'drop2') ? ' und am Anfang von Drop 2' : ''}.`}</Txt> : null}
       {report.vocalError ? <Txt style={[s.note, { color: C.danger }]}>{`AI-Vocal fehlgeschlagen: ${report.vocalError}`}</Txt> : null}
       {mix ? (
@@ -106,12 +119,37 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
     setPicks(chosen);
   };
   const bars = barsForMinutes(picks.minutes, project.bpm);
+  const samples = useStore((st) => st.samples);
+  const [refs, setRefsState] = useState<RefAnalysis[]>(chosenRefs);
+  const [follow, setFollowState] = useState<number | null>(chosenFollow);
+  const [picking, setPicking] = useState(false);
+  const [reading, setReading] = useState(false);
+  const setRefs = (next: RefAnalysis[], f: number | null) => {
+    chosenRefs = next;
+    chosenFollow = f !== null && f < next.length ? f : null;
+    setRefsState(next);
+    setFollowState(chosenFollow);
+  };
+  const addRef = async (id: string) => {
+    const sample = getState().samples.find((x) => x.id === id);
+    if (!sample || refs.some((r) => r.sampleId === id)) return;
+    setPicking(false);
+    setReading(true);
+    try {
+      const r = await analyzeReference(sample);
+      setRefs([...chosenRefs, r].slice(0, MAX_REFS), chosenFollow);
+    } catch (e) {
+      toast(errorText(e), 'error');
+    } finally {
+      setReading(false);
+    }
+  };
 
   const build = async () => {
     setBusy(true);
     try {
-      const plan = await requestPlan(prompt, getState().project, getState().samples, picks);
-      const report = await runBuildFlow(plan, sources);
+      const plan = await requestPlan(prompt, getState().project, getState().samples, picks, refs);
+      const report = await runBuildFlow(plan, sources, refs, follow);
       if (!report) return;
       onReport(report);
       toast(report.mixError || report.vocalError ? 'Track gebaut, mit Hinweisen (siehe Ergebnis).' : `Track gebaut: ${durationText(report.outcome?.bars ?? bars, getState().project.bpm)}, gemischt und gemastert.${report.outcome?.keyNote ?? ''}`);
@@ -149,6 +187,42 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
   return (
     <Section title="Track bauen" style={{ marginTop: 4, marginBottom: 12 }}>
       <Txt style={s.note}>Die KI plant Aufbau, Melodie-Sound und Vocal-Text, die App baut die Spuren, verteilt sie, mischt und mastert. Das Textfeld unten ist dein Stil (z. B. „dunkel, Raveyard, Neo Rave“).</Txt>
+      <Txt style={s.head}>Referenz-Tunes</Txt>
+      <Txt style={s.note}>{`Wie in Ableton: 1–${MAX_REFS} fertige Tunes aus deiner Library als Vorlage. Die App liest ihren Aufbau (wo die Kick aussetzt, Intro, Breaks, Drops) und legt sie stumm oben ins Projekt zum Vergleichen.`}</Txt>
+      {refs.map((r, i) => (
+        <View key={r.sampleId} style={s.ref}>
+          <View style={s.refHead}>
+            <Txt style={s.refName} numberOfLines={1}>{r.name}</Txt>
+            <Chip variant="ghost" onPress={() => setRefs(refs.filter((x) => x !== r), follow === i ? null : follow !== null && follow > i ? follow - 1 : follow)} accessibilityLabel={`Referenz ${r.name} entfernen`}>
+              ✕
+            </Chip>
+          </View>
+          <Txt style={[s.note, { marginBottom: 4 }]}>{`${r.bpm} BPM · ${r.bars} Takte · ${durationText(r.bars, r.bpm)}`}</Txt>
+          <StructureStrip sections={r.sections} />
+          <Txt style={[s.note, { marginTop: 4 }]}>{refStructureText(r.sections, 'de')}</Txt>
+          <View style={[s.row, { marginBottom: 0 }]}>
+            <Chip variant={follow === i ? 'on' : 'ghost'} onPress={() => setRefs(refs, follow === i ? null : i)} accessibilityLabel={`Aufbau genau wie ${r.name}`}>
+              Aufbau genau so
+            </Chip>
+          </View>
+        </View>
+      ))}
+      {refs.length > 1 && (
+        <View style={s.row}>
+          <Chip variant={follow === null ? 'on' : 'ghost'} onPress={() => setRefs(refs, null)} accessibilityLabel="KI mischt die Referenzen">
+            KI mischt die Referenzen
+          </Chip>
+        </View>
+      )}
+      <View style={s.row}>
+        {refs.length < MAX_REFS && (
+          <Btn disabled={busy || reading} accessibilityLabel="Referenz-Tune wählen" onPress={() => setPicking(!picking)}>
+            {reading ? <ActivityIndicator size="small" color={C.text} /> : null}
+            {reading ? 'Liest den Aufbau …' : picking ? 'Auswahl schließen' : '＋ Referenz-Tune'}
+          </Btn>
+        )}
+      </View>
+      {picking && <SamplePicker samples={samples} value={null} onChange={(id) => void addRef(id)} />}
       <View style={s.row}>
         <Txt style={s.label}>Low End</Txt>
         {chip('low', 'rumble', 'Kick + Rumble')}
@@ -191,7 +265,25 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
   );
 }
 
+const SECTION_COLOR: Record<PlanSectionType, string> = { intro: '#5a5f66', build: '#ff9f43', drop: C.accent, break: '#4cc9f0', outro: '#5a5f66' };
+
+/** A reference's sections as one bar, each section as wide as its bars (like the arrangement overview in Ableton). */
+function StructureStrip({ sections }: { sections: RefAnalysis['sections'] }) {
+  return (
+    <View style={s.strip}>
+      {sections.map((x, i) => (
+        <View key={i} style={{ flex: x.bars, backgroundColor: SECTION_COLOR[x.type], opacity: x.mute?.includes('kickLoop') ? 0.55 : 1 }} />
+      ))}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  head: { color: C.text, fontSize: 13, marginBottom: 4 },
+  ref: { borderWidth: 1, borderColor: C.line, borderRadius: 10, padding: 8, marginBottom: 8, gap: 2 },
+  refHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  refName: { color: C.text, fontSize: 13, flex: 1 },
+  strip: { flexDirection: 'row', height: 10, borderRadius: 3, overflow: 'hidden', gap: 1 },
   note: { color: C.muted, fontSize: 12, lineHeight: 17, marginBottom: 8 },
   label: { color: C.dim, fontSize: 12, width: 64 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8, alignItems: 'center' },

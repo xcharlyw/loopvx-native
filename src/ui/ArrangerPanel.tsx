@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, TextInput, View } from 'react-native';
 import { engine } from '../audio/engine';
 import { C, font } from '../constants/theme';
@@ -8,13 +8,16 @@ import { prepareArrange } from '../lib/arrangePrep';
 import { arrange, type ArrangeResult } from '../lib/arranger';
 import { fetchMissingFx, type FxSources } from '../lib/fxDrive';
 import { spliceAvailable } from '../lib/splice';
-import { planSections, type ArrangePlan } from '../lib/arrangePlan';
+import { planSections, userSearchWords, type ArrangePlan } from '../lib/arrangePlan';
+import { KIT_LABEL, KIT_ROLES, chooseKit, kitKey, kitText, swapOptions, type Kit, type KitOptions, type KitRole } from '../lib/kit';
+import { prepareKit } from '../lib/kitRun';
+import type { Project } from '../types';
 import { errorText, getState, setState, toast, updateProject, useStore } from '../lib/store';
 import { confirmDestructive } from './confirm';
 import { Btn, Chip, Section, Txt } from './kit';
 import { ReferenceRebuild } from './ReferenceRebuild';
 import { Sheet } from './Sheet';
-import { BuildReportView, TrackBuilder, runBuildFlow, type BuildReport } from './TrackBuilder';
+import { BuildReportView, TrackBuilder, currentRefs, runBuildFlow, type BuildReport } from './TrackBuilder';
 
 // Where the AI may take sounds from; kept while the app runs. Splice is off by default (the first download costs a credit).
 let chosenSources: FxSources = { library: true, drive: true, splice: false };
@@ -33,6 +36,10 @@ export function ArrangerPanel() {
   const [sources, setSources] = useState<FxSources>(chosenSources);
   const [notes, setNotes] = useState<string[]>([]);
   const [built, setBuilt] = useState<BuildReport | null>(null);
+  // The sound kit of the last arrangement and how it was chosen (for "… tauschen"), and the project as it was before the AI laid it out:
+  // another result or a swapped part starts from there, not from the clips of the last result (they would count as own material).
+  const [kit, setKit] = useState<{ kit: Kit; rejected: string[]; opts: KitOptions } | null>(null);
+  const base = useRef<Project | null>(null);
   const toggle = (k: keyof FxSources) => {
     const next = { ...sources, [k]: !sources[k] };
     if (!next.library && !next.drive && !next.splice) return; // at least one source
@@ -40,7 +47,7 @@ export function ArrangerPanel() {
     setSources(next);
   };
 
-  const apply = async (p: ArrangePlan) => {
+  const apply = async (p: ArrangePlan, from?: Project, kitWith?: Partial<KitOptions>) => {
     const fxOnly = p.scope === 'fx_only';
     if (engine.playing) engine.stop();
     // Sounds that are not in the library yet are looked up in the user's Drive and imported first.
@@ -50,9 +57,11 @@ export function ArrangerPanel() {
     let pool = sources.library ? getState().samples : got.pool;
     // A full plan may set tempo and key; they change with the arrangement (one undo step). Without a key from the plan the generated
     // MIDI parts take the key of the user's own synth loop (its name, else measured), so they do not clash with it.
-    const current = getState().project;
+    const current = from ?? getState().project;
+    if (!fxOnly) base.current = current;
     let key = p.key;
     let keyNote = '';
+    let chosen: { kit: Kit; rejected: string[]; opts: KitOptions } | null = null;
     if (!fxOnly) {
       const prep = await prepareArrange(current, pool, !p.key);
       pool = prep.samples;
@@ -60,7 +69,23 @@ export function ArrangerPanel() {
         key = prep.key;
         keyNote = ` Tonart ${prep.key} ${prep.keyFrom === 'name' ? 'aus dem Namen deines Synth-Loops' : 'aus deinem Synth-Loop erkannt'}.`;
       }
+      // One kit that belongs together (kit.ts): the key is the one asked for or of the user's own loops, else the kit's synth loop decides it.
+      const opts: KitOptions = { bpm: p.bpm ?? current.bpm, key: p.key ?? prep.key, seed: Math.floor(Math.random() * 2 ** 31), style: userSearchWords(prompt, pool), ...kitWith };
+      const res = await prepareKit(pool, opts);
+      pool = res.samples;
+      // A swap that found nothing usable keeps the part it was to replace.
+      const prev = kit?.kit;
+      const kept = kitWith?.keep && prev ? KIT_ROLES.filter((r) => prev[r] && !res.kit[r]) : [];
+      for (const r of kept) res.kit[r] = prev![r];
+      if (kept.length) toast(`Kein anderer brauchbarer ${kept.map((r) => KIT_LABEL[r]).join(', ')}-Loop: der bisherige bleibt.`);
+      chosen = { kit: res.kit, rejected: [...(kitWith?.keep ? (kit?.rejected ?? []) : []), ...res.rejected], opts: { ...opts, skip: new Set([...(opts.skip ?? []), ...res.skipped]) } };
+      const fromKit = !key ? kitKey(res.kit, current) : undefined;
+      if (fromKit) {
+        key = fromKit;
+        keyNote = ` Tonart ${fromKit} vom Synth-Loop des Kits.`;
+      }
     }
+    setKit(chosen);
     const source = fxOnly ? current : { ...current, bpm: p.bpm ?? current.bpm, key: key ?? current.key, ...(key && key !== current.key ? { scale: undefined } : {}) };
     const result = arrange(source, pool, {
       seed: Math.floor(Math.random() * 2 ** 31),
@@ -71,24 +96,29 @@ export function ArrangerPanel() {
       addRoles: p.addRoles,
       fx: p.fx,
       fxOnly,
+      ...(chosen ? { kit: chosen.kit } : {}),
     });
     updateProject(() => result.project);
     setLast(result);
     if (!fxOnly) setCursor(0);
     const lacking = [...result.missingSamples, ...result.fxMissing];
-    toast((lacking.length ? `Fertig. Keine passenden Samples für: ${lacking.join(', ')}.` : fromDrive.length ? `Fertig, neu geladen: ${fromDrive.map((x) => x.name).join(', ')}.` : 'Fertig.') + keyNote);
+    const offKey = result.offKey.length ? ` Nicht in ${result.project.key}: ${result.offKey.join(', ')}.` : '';
+    toast((lacking.length ? `Fertig. Keine passenden Samples für: ${lacking.join(', ')}.` : fromDrive.length ? `Fertig, neu geladen: ${fromDrive.map((x) => x.name).join(', ')}.` : 'Fertig.') + keyNote + offKey);
   };
 
   const go = async () => {
     setBusy(true);
     try {
-      const next = await requestPlan(prompt, getState().project, getState().samples);
+      const { refs, follow } = currentRefs();
+      const next = await requestPlan(prompt, getState().project, getState().samples, undefined, refs);
       setPlan(next);
       setLast(null);
       setBuilt(null);
+      setKit(null);
+      base.current = null;
       // The text asked for a whole new tune: the builder makes it (tracks, arrangement, mix, master).
       if (next.scope === 'track') {
-        const report = await runBuildFlow(next, sources);
+        const report = await runBuildFlow(next, sources, refs, follow);
         if (report) setBuilt(report);
         return;
       }
@@ -108,9 +138,27 @@ export function ArrangerPanel() {
   const again = async () => {
     if (!plan || plan.scope === 'track') return;
     try {
-      await apply(plan);
+      await apply(plan, plan.scope === 'fx_only' ? undefined : (base.current ?? undefined));
     } catch (e) {
       toast(errorText(e), 'error');
+    }
+  };
+
+  /** Another sample for one part of the kit, the rest kept (same plan, no AI call). */
+  const swap = async (role: KitRole) => {
+    if (!plan || !kit || !base.current) return;
+    const opts = swapOptions(kit.kit, role, kit.opts);
+    if (!chooseKit(getState().samples, opts)[role]) {
+      toast(`Kein anderer passender ${KIT_LABEL[role]}-Loop in deiner Library${kit.kit.key ? ` (${kit.kit.key})` : ''}.`);
+      return;
+    }
+    setBusy(true);
+    try {
+      await apply(plan, base.current, opts);
+    } catch (e) {
+      toast(errorText(e), 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -204,10 +252,24 @@ export function ArrangerPanel() {
             <Txt key={`${f.track}${f.bar}`} style={s.note}>{`✓ ${f.track}: „${f.sample}“ ab Takt ${f.bar}${f.bars > 4 ? `, ${f.bars} Takte` : ''}`}</Txt>
           ))}
           {last && !fxOnly && last.added.length > 0 && <Txt style={s.note}>{`Neue Spuren: ${last.added.join(', ')}.`}</Txt>}
+          {kit && !fxOnly && (
+            <>
+              <Txt style={[s.note, { color: C.text }]}>{`Sound-Kit${kit.kit.key ? ` in ${kit.kit.key}` : ''}: ${kitText(kit.kit) || 'nichts Passendes in der Library'}`}</Txt>
+              {kit.rejected.length > 0 && <Txt style={[s.note, { color: C.muted }]}>{`Aussortiert: ${kit.rejected.join(', ')}.`}</Txt>}
+              <View style={s.chips}>
+                {KIT_ROLES.filter((r) => kit.kit[r]).map((r) => (
+                  <Chip key={r} variant="ghost" onPress={() => void swap(r)} accessibilityLabel={`${KIT_LABEL[r]} tauschen`}>
+                    {`${KIT_LABEL[r]} tauschen`}
+                  </Chip>
+                ))}
+              </View>
+            </>
+          )}
           {last && last.fxMissing.length > 0 && (
             <Txt style={[s.note, { color: C.danger }]}>{`Kein Sample in deiner Library gefunden für: ${last.fxMissing.join(', ')}. Probier ein anderes Wort (z. B. „Boom“ statt „Impact“) oder schreib den Sample-Namen in die Anfrage.`}</Txt>
           )}
           {last && !fxOnly && last.missingSamples.length > 0 && <Txt style={[s.note, { color: C.muted }]}>{`Ohne passende Library-Samples geblieben: ${last.missingSamples.join(', ')}.`}</Txt>}
+          {last && last.offKey.length > 0 && <Txt style={[s.note, { color: C.danger }]}>{`Passt nicht zur Tonart ${last.project.key}: ${last.offKey.join(', ')}. Das sind deine eigenen Loops, sie bleiben drin: tausch sie gegen einen Loop in passender Tonart oder lösch die Clips.`}</Txt>}
           {notes.map((n) => (
             <Txt key={n} style={[s.note, { color: C.muted }]}>{n}</Txt>
           ))}

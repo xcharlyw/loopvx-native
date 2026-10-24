@@ -147,6 +147,12 @@ describe('parseSampleName', () => {
     expect(parseSampleName('ZEN_PUM_150_lead_synth_dark_C#min.wav')).toEqual({ bpm: 150, key: 'C# minor', category: 'synth' });
     expect(parseSampleName('91V_HT_145_vocal_hook_hold_my_hand_lead_wet_Em.wav')).toEqual({ bpm: 145, key: 'E minor', category: 'vocal' });
     expect(parseSampleName('DS_HT_150_drum_kick_bomber_rumble_C#.wav')).toEqual({ bpm: 150, key: 'C#', category: 'kick' });
+    // Karl's PYREZ packs write the quality with a capital letter
+    expect(parseSampleName('002_PSP_PYREZ_MELODIC_SYNTH_LOOP_155_BPM_AMin.wav')).toEqual({ bpm: 155, key: 'A minor', category: 'synth' });
+    expect(parseSampleName('001_PSP_PYREZ_FULL_VOCAL_155_BPM_D#Min.wav')).toEqual({ bpm: 155, key: 'D# minor', category: 'vocal' });
+    expect(parseSampleName('Lead_150_FMAJ.wav').key).toBe('F major');
+    expect(parseSampleName('Pad_140_Amoll.wav').key).toBe('A minor');
+    expect(parseSampleName('Pad_140_CM.wav').key).toBeUndefined();
   });
 
   it('handles explicit bpm markers and leading numbers', () => {

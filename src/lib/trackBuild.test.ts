@@ -25,6 +25,9 @@ import {
   masterLimiter,
   nextLimiterGain,
   parseBuild,
+  pickTransition,
+  scaleSections,
+  transitionHits,
   pickDrumShot,
   pickSynthShot,
   trackWindow,
@@ -172,6 +175,14 @@ describe('buildSkeleton', () => {
     expect(trackSynth(again.project.tracks.find((t) => t.id === again.slots.low)!).preset).toBe('ht-reese');
     expect(again.slots.vocal).toBe(first.slots.vocal); // the vocal track is the user's (it may hold a paid AI vocal)
     expect(again.slots.top).toBe(first.slots.top);
+  });
+
+  it('a microphone take on the kick track is no kick: the track becomes the library kick', () => {
+    const p = base();
+    p.tracks[0] = { ...p.tracks[0], clips: [{ id: 'r', sampleId: 'rec:1', start: 0, length: 8, offset: 0 }] };
+    const { project, slots } = buildSkeleton(p, LIB, recipe(), { seed: 9 });
+    expect(project.tracks.filter((t) => roleOf(t) === 'kickLoop')).toHaveLength(1);
+    expect(project.tracks.find((t) => t.id === slots.kick)!.clips[0].sampleId).toBe('k1');
   });
 
   it('a sampler synth plays a library one-shot and is arranged as the lead', () => {
@@ -336,5 +347,37 @@ describe('parsePlan scope track', () => {
     const own = parsePlan({ scope: 'track', sections: [{ type: 'intro', bars: 32 }, { type: 'drop', bars: 64 }, { type: 'outro', bars: 32 }] })!;
     expect(own.sections.map((s) => s.bars)).toEqual([32, 64, 32]);
     expect(own.build).toEqual(DEFAULT_RECIPE);
+  });
+});
+
+describe('references and transitions', () => {
+  it('scaleSections keeps a reference’s proportions at the new length', () => {
+    const ref = [{ type: 'intro' as const, bars: 32 }, { type: 'drop' as const, bars: 64 }, { type: 'break' as const, bars: 32 }, { type: 'drop' as const, bars: 32 }, { type: 'outro' as const, bars: 32 }];
+    const s = scaleSections(ref, 128);
+    expect(total(s)).toBe(128);
+    expect(s[1].bars).toBeGreaterThan(s[0].bars); // the long first drop stays the longest part
+    expect(s.map((x) => x.type)).toEqual(ref.map((x) => x.type));
+  });
+
+  it('picks transitions by Karl’s names, whatever their category', () => {
+    const lib = [
+      sample('i', 'RY_HADES_FX_IMPACT_013.wav', 'vocal'),
+      sample('u', 'SMPL_HBVC_160_FX_Uplifter_03.wav', 'other'),
+      sample('s', 'Snare Build 160.wav', 'top'),
+      sample('k', 'Kick Hit.wav', 'kick'),
+    ];
+    expect(pickTransition(lib, 'impact')?.id).toBe('i');
+    expect(pickTransition(lib, 'riser')?.id).toBe('u');
+    expect(pickTransition(lib, 'snare')?.id).toBe('s');
+    expect(pickTransition([lib[3]], 'snare')).toBeUndefined();
+  });
+
+  it('impact on every drop after the first section, uplifter and snare build ending on the drop', () => {
+    const sections = planSections({ sections: DEFAULT_BUILD_SECTIONS }); // drops at 32 and 88
+    const hits = transitionHits(sections, { impact: { name: 'imp', bars: 1.5 }, riser: { name: 'up', bars: 12 }, snare: { name: 'sn', bars: 4 } });
+    const at = (track: string) => hits.filter((h) => h.track === track).map((h) => [h.bar, h.length]);
+    expect(at('Impact FX')).toEqual([[32, 1.5], [88, 1.5]]);
+    expect(at('Uplifter FX')).toEqual([[24, 8], [80, 8]]);
+    expect(at('Snare Build')).toEqual([[28, 4], [84, 4]]);
   });
 });

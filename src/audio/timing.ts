@@ -155,7 +155,8 @@ export function beatsInWindow(fromBar: number, toBar: number, beatsPerBar = BEAT
 
 export function projectEndBars(project: Project): number {
   let end = 0;
-  for (const t of project.tracks) for (const c of t.clips) end = Math.max(end, c.start + c.length);
+  // A reference tune on top (longer than the tune itself) does not make the export longer.
+  for (const t of project.tracks) if (!t.reference) for (const c of t.clips) end = Math.max(end, c.start + c.length);
   return Math.max(end, 4);
 }
 
@@ -184,7 +185,9 @@ export interface ParsedName {
   category: SampleCategory;
 }
 
-const KEY_TOKEN = /^([A-Ga-g])([#b]?)(maj|major|min|minor|m)?$/;
+// Root, accidental and quality; the quality in any case ("AMin", "D#Min", "CMAJ" from packs like PYREZ), but a lone "m" only in lower case
+// (a capital "M" is used for major as often as for minor).
+const KEY_TOKEN = /^([A-Ga-g])([#b]?)(m|[Mm][Aa][Jj](?:[Oo][Rr])?|[Mm][Ii][Nn](?:[Oo][Rr])?|[Mm][Oo][Ll][Ll]|[Dd][Uu][Rr])?$/;
 
 export function parseKey(token: string): string | undefined {
   const m = KEY_TOKEN.exec(token);
@@ -192,7 +195,7 @@ export function parseKey(token: string): string | undefined {
   const root = m[1].toUpperCase() + m[2];
   const quality = m[3]?.toLowerCase();
   if (!quality) return root;
-  if (quality.startsWith('maj')) return `${root} major`;
+  if (quality.startsWith('maj') || quality === 'dur') return `${root} major`;
   return `${root} minor`;
 }
 

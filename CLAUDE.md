@@ -657,6 +657,37 @@ tracks (own material and library picks); library picks take loops first, a top t
 (`materialKey`: from its name; else `detectKey`, `audio/keyDetect.ts`, tested on synthetic chords: chromagram 60 Hz–2 kHz + Krumhansl-Kessler profiles, null for drums/noise or a tie)
 and sets the project key, so the generated MIDI parts play in it (the toast says where the key came from). Not run on Karl's real PYREZ samples (not in the sandbox). `arrange()` itself still works without `sections` (default `sectionsFor(128)`), tests rely on it. Offline renders: the three added tracks come out at peaks 0.5 / 0.2 / 0.3 and the drop at 0.55 on the master.
 
+**"No kick and nothing in key"** (Karl, screenshot of "Ai tune #1", F minor: "Kick + Bass" played "Aufnahme 18.10. 22:36", the synth loop was "…_AMin", the vocal
+"…_D#Min"). Causes and fixes: (1) `parseKey` (timing.ts) only knew a lower-case quality, so PYREZ names ("AMin", "D#Min", "FMAJ") had **no key** and `keysFit` let them
+through as "fits everything"; the quality is now read in any case (a lone capital "M" stays unread: major or minor is unclear), and `boot` fills the key of stored samples
+that lack one from their name once (`withNameKeys`, libraryFilter.ts, stored with `updatedAt` so the sync carries it). (2) A take recorded onto a track gets that track's
+category and the project tempo, so a take on "Kick + Bass" was a "kick loop": recordings (`isRecording`: `rec:` id or folder "Aufnahmen") are never `candidates`, and
+`ownMaterial` of an audio kick/top track ignores take clips (the track gets a library kick; the builder replaces such a track in place). (3) `requestPlan` drops the
+plan's `key`/`bpm` unless the text asks for one (`keyFromPrompt`, "tonart"/"key", "bpm"/"tempo"): the model's own suggestion beat the key of the user's loops.
+`prepareArrange` measures the key (`detectKey`) of the first melodic candidates (synth, vocal) whose name gives none, for that run. Own loops in another key stay (the
+user's choice) but are named: `offKeyLoops` → `ArrangeResult.offKey`, red line in the panel and the toast. Checked in Chromium with Karl's file names (no audio): keys filled
+at boot, Kick + Bass got the PYREZ kick loop instead of the take, synth FMin (not AMin), vocal CMin (not D#Min), the model's "150 BPM" ignored.
+
+**Sound kit first** (Karl's "Projekt 13": "you took some stem kick but its many parts empty, and its hardtekk not techno, for the fx you took two vocals, nothing is in
+tune, the synth is also some part empty"): the arranger used to pick every part on its own from the whole library. Now `lib/kit.ts` (pure, tested) + `kitRun.ts` choose **one
+kit** before anything is laid out (`ArrangerPanel.apply`, and top loop + vocal + key in `buildTune`):
+- **Only material** (`isMaterial`): never stems/splits (folder "Stems Export", " - Drums." names, `split*:`/`kickedit:`), AI vocals and spoken voices (`vocal:`, "AI Vocals", "Stimme …"),
+  takes, frozen/consolidated renders, shared copies, names with tutorial / full mix / original mix / mixdown. `candidates` and `findFxSample` use it too (the riser and impact were AI vocals).
+- **Real loops**: ≤ 16 bars (`MAX_LOOP_BARS`, a longer file is a song part with its own empty bars), ±6 BPM, and on the decoded audio no empty bars (`hasEmptyBars`: a quarter or more of
+  the bars under 15 % of the loop's loud level); a part that fails is skipped and the kit chosen again (`prepareKit`, up to 6 rounds, the result lists "Aussortiert: …").
+- **One key**: every synth loop near the tempo is tried as the centre; its key (or the key the text asks for / the user's own loops have) is the kit's key, the vocal must fit it
+  (`keysFit`), keys missing in the name are measured; the project key becomes the kit's (`kitKey`), so generated MIDI parts play in it too.
+- **One pack**: parts from the synth's pack (`packOf` = top folder) score higher, style words of the text count, other genres (hardtekk, hardstyle, psy, house …) lose.
+- **Swap a part** ("Kick / Top Loop / Synth / Vocal tauschen" under the result): same plan, the other parts **and the key** kept (`swapOptions`); no alternative = a toast, a swap that
+  only finds rejected loops keeps the old part. With a kit the arranger takes **only** the kit's sample for an empty audio track (no fallback to unchecked candidates).
+- **Another result / swap start from the project before the AI laid it out** (`base` ref in ArrangerPanel): from the arranged project the last picks counted as own material and were
+  only repeated.
+- `FX_SYNONYMS` (arranger.ts): the user's words are searched together with the pack names of the same sound (riser ↔ uplifter, impact ↔ boom/downhit/slam), so "riser" finds
+  "SMPL_HBVC_160_FX_Uplifter". Checked in Chromium with uploaded synthetic files named like Karl's (a 64-bar "Hardtekk Tutorial - Drums" stem with empty parts, an AI vocal "Stimme
+  PSP Money – Fierce female rave impact", PYREZ synth loops in CMaj / CMin with empty bars / CMin, a CMin vocal, a kick loop, a percussion loop, an impact, an uplifter): kit = PYREZ
+  kick, percussion, the full CMin synth, the CMin vocal, project key C minor, the gappy loop listed as left out, riser = the uplifter, impact = the RY impact; swapping synth or vocal says
+  there is no other one in C minor. **Not heard**: the app cannot listen; it measures.
+
 ## Track bauen (a whole tune from the AI) and Mix & Master
 
 Karl: "tell Gemini to build me a track: kick + rumble or kick + bass 4/4, offbeat hihat, top loop, synth (MIDI rave melody, synth or sampler), vocal AI or
@@ -690,6 +721,26 @@ Checked in Chromium with a mocked Gemini and ElevenLabs (no library samples, so 
 -1.1 dBFS, ~30 s in the sandbox; a second build with Kick + Bass, AI vocal, 4 min, Club gave 152 bars, a Bass track in place of Rumble, the vocal in the break and drop 2,
 -7.9 LUFS (target -8). **Not heard by anyone; never run against the real Gemini/ElevenLabs; not run with Karl's real samples.** Heavy synth presets (7-voice screeches)
 render slower than real time in the sandbox (the measurement uses 4 bars for that reason).
+
+**Reference tunes** (Karl, with an Ableton screenshot: "that's how I build my tunes: find 2-3 ref tunes, take them as inspiration how to structure the tune and
+what sounds go where, then start my tune"; his set: the refs on top at -8 dB, then kicks, a hihat group, synth leads, vocal chops, an impact on every drop, uplifter
+and snare build into it). "Track bauen" → **Referenz-Tunes** (1-3, `TrackBuilder.tsx`, `SamplePicker` over the Library): `analyzeReference` (`lib/refRun.ts`, cached per
+sample) reads a **finished mix, no stems**: tempo (the sample's, else `detectTempo` after the first 20 s), the grid and bar 1 + the hats from `transcribeDrums`, and per bar
+from the low band (`lowBand`, refTunes.ts): the **kick** = a jump at the beat line (peak up to 60 ms after it ≥ 30 % above the level just before; a transcript's kick onsets
+missed the kicks of a drop with rumble: the rumble left only ~1.4x peak over median) and the **fill** = the bar's median low level (a kick alone decays, a rumble keeps it up).
+`mixBars` + `structureFromMix` (8-bar phrases, majority, merged): kick + full (fill ≥ 40 % of its 90th percentile, or the level ≥ 85 % of its loudest) = drop, no kick = break
+(intro/outro at the ends), kick without full = build before a drop, else intro/outro; mutes from what is missing (no kick: kick/drums/bass, no hats: topLoop, kick without fill:
+bass, intro/outro: lead/vocal). The measured tempo is stored on the sample with `warp: 'stretch'`. The panel shows each reference as a strip (sections as wide as their bars)
+and `refStructureText` ("Intro 16 (Kick + Hats) · Drop 24 (Kick + Bass + Hats + Synth) …"); "Aufbau genau so" follows one reference, otherwise Gemini gets the structures
+(`references` in the request, `referencesText` in api/arrange.ts: same order and shape, averaged) and blends them. With references `scaleSections` keeps the proportions at
+the chosen length. The references are put **muted on top** of the project (`referenceTrack`/`withReferenceTracks`: "Ref: <name>", `Track.reference`, volume 0.45, clip
+from its bar 1 with `offset` = bar 1 in the file), like his Ableton set: unmute to compare. Reference tracks are never arranged (`roleOf` undefined), never counted by the
+builder, Mix & Master, `projectEndBars`, mixdown, stems or the Ableton export (`withoutReferences`). **Transitions** (`TRANSITIONS`, `pickTransition` by name or folder, not by
+category: his impacts were imported as vocals; `transitionHits`): an impact on the first bar of every drop that follows a section, an uplifter and a snare build that end exactly on
+the drop (sample length, at most 8 bars and the section before it), on tracks "Impact FX" / "Uplifter FX" / "Snare Build" marked `built: 'fx'` (rebuilt next time).
+Checked in Chromium with uploaded synthetic WAVs (a 104-bar 150 BPM tune Intro 16 · Drop 24 · Break 16 · Build 8 · Drop 24 · Outro 16 with 0.5 s lead-in, an impact, an
+uplifter, a snare build): read exactly, scaled to 136 bars (Intro 20 · Drop 32 · Break 20 · Build 12 · Drop 32 · Outro 20), rumble only in the drops, impacts on bars 21/85,
+uplifter + snare build from 17/81, the reference muted on top, master -6.3 LUFS. **Never run on a real tune** (Karl's YUNTERÍA / Mr. Polska references are not in the sandbox).
 
 ## Rebuild a tune's structure from its stems
 

@@ -22,7 +22,7 @@ import { consolidateGroups, mergeMidiClips, runSpan } from './consolidate';
 import { slicerTrack } from './sliceTrack';
 import { stopTrackRecording } from './trackRecording';
 import type { Slice } from '../audio/slicing';
-import { thawProject, addClip, mapTrack, trackKind, createMidiClip, editClip, findClip, scaleClip, removeClip, removeTrack, setSlot, splitClip, toggleClipsMuted, duplicateTrack, groupTracks, ungroup, copyProject, trackForSample, uid, updateClip } from './project';
+import { thawProject, addClip, mapTrack, trackKind, createMidiClip, createMidiTrack, editClip, findClip, scaleClip, removeClip, removeTrack, setSlot, splitClip, toggleClipsMuted, duplicateTrack, groupTracks, ungroup, copyProject, trackForSample, uid, updateClip } from './project';
 import { deleteSample, pickFile, readSampleData, storeSampleAudio } from './samples';
 import { errorText, getState, openProject, selectedClipIds, setClipSelection, recordHistory, removeSamples, setSamples, setState, toast, updateProject, upsertSample } from './store';
 
@@ -762,6 +762,29 @@ export async function importMidiToTrack(trackId: string) {
   } catch (e) {
     toast(errorText(e), 'error');
   }
+}
+
+/**
+ * A .mid dropped from the desktop: a MIDI clip on the track it was dropped on (a MIDI track), else the selected MIDI track,
+ * else a new MIDI track; at `bar` (the drop point) or the playhead.
+ */
+export function dropMidiData(name: string, data: ArrayBuffer, trackId?: string, bar?: number) {
+  const { notes, lengthBars } = readMidiFile(new Uint8Array(data));
+  if (!notes.length) return toast('In der MIDI-Datei sind keine Noten.', 'error');
+  const { project, selectedTrackId } = getState();
+  const midi = (id?: string | null) => project.tracks.find((t) => t.id === id && trackKind(t) === 'midi');
+  const target = midi(trackId) ?? midi(selectedTrackId);
+  const clip = { ...createMidiClip(Math.floor(bar ?? getState().cursor), lengthBars), notes };
+  const label = name.replace(/\.[a-z0-9]+$/i, '');
+  if (target) {
+    updateProject((p) => addClip(p, target.id, clip));
+    setState({ selectedClipId: clip.id, selectedTrackId: target.id });
+  } else {
+    const track = { ...createMidiTrack(project.sceneCount, label), clips: [clip] };
+    updateProject((p) => ({ ...p, tracks: [...p.tracks, track] }));
+    setState({ selectedClipId: clip.id, selectedTrackId: track.id });
+  }
+  toast(`${notes.length} Noten aus „${name}“ importiert.`);
 }
 
 /** Save a MIDI clip as a .mid file (for Ableton, Serum and co.). */

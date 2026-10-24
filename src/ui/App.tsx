@@ -33,6 +33,7 @@ import { TopBar } from './TopBar';
 import { COMMANDS } from './commands';
 import { SampleDragGhost } from './dnd';
 import { ContextMenuHost } from './ContextMenu';
+import { FileDropHost } from './FileDrop';
 import { MENU_BAR_H, MenuBar, MenuPanel, ShortcutsPanel } from './MenuBar';
 import { SlicePanel } from './SlicePanel';
 import { RecordPanel } from './RecordPanel';
@@ -206,6 +207,7 @@ function Shell() {
       <ExportProgressCard bottom={96 + insets.bottom} />
       <SampleDragGhost />
       <ContextMenuHost />
+      <FileDropHost />
     </View>
   );
 }

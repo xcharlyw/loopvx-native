@@ -60,6 +60,11 @@ export async function previewSource(id: string, data: ArrayBuffer, ext: string):
   return file.uri;
 }
 
+/** Dropping files onto the page exists on the web only. */
+export async function importDroppedFiles(_files: unknown[]): Promise<Sample[]> {
+  return [];
+}
+
 /** Let the user pick any one file (e.g. a .loopvx project backup) and read it. */
 export async function pickFile(): Promise<{ name: string; data: ArrayBuffer } | null> {
   const result = await DocumentPicker.getDocumentAsync({ type: '*/*', multiple: false, copyToCacheDirectory: true });

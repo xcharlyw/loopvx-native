@@ -108,6 +108,11 @@ lane: Einfügen, Marker, Spuren einfügen), `menuPosition` keeps it on screen. T
 `data-ctxid`), one capture listener finds them with `elementsFromPoint` (so a right click on the open menu's backdrop opens the menu for what is below). New commands for it:
 `cut` (Cmd/Ctrl+X, `cutSelectedClips`), `deleteTrack`, `clipProps`, `pianoRoll`. Checked in Chromium with right clicks (Ctrl+click on a Mac not tried: no Mac in the sandbox).
 
+**Files dropped from the desktop** (Karl: "loading MIDI onto a track says unable to load audio data, and I want to drag samples in too"): `FileDrop.tsx` (web, mounted in `Shell`) takes files dragged onto the page. A `.mid`
+(browsers call it `audio/midi`, so audio detection must exclude it: that was the "Unable to decode audio data") becomes a MIDI clip via `dropMidiData` (actions.ts) on the MIDI track it was dropped on, else the
+selected MIDI track, else a new MIDI track, at the drop bar on a lane; audio files join the library (`importDroppedFiles`, folder "Uploads", tempo detection) and `placeSample` puts them on the track under the drop
+(`data-ctx` marks of the context menu) or the track they belong on. The library's "Vom Gerät hochladen" says so when a .mid is picked there. Checked in Chromium with synthetic `DragEvent`s (a real OS drag not tried).
+
 ## Plugin skin (mixer and device cards)
 
 `src/ui/skin.tsx`: `PluginFrame` (vertical gradient panel with a lit top edge, `SKIN` colours), `Lcd` (green-on-black read-out), `LedMeter` (segmented ladder -48..+3 dB, yellow

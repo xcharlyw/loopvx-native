@@ -19,13 +19,29 @@ interface Body {
   library?: Record<string, number>;
   /** Names of library samples (effect-like ones first), so effects can be picked by name. */
   samples?: { name?: string; category?: string; bpm?: number }[];
+  /** "Track bauen" in the app: the user's choices (they win over the model's) and the length in bars they give. */
+  build?: { minutes?: number; low?: string; synth?: string; vocal?: string; loudness?: string; bars?: number };
 }
+
+/** Synth presets the model may pick for a built tune's melody (mirrors BUILD_SOUNDS in src/lib/trackBuild.ts). */
+export const BUILD_SOUNDS = ['ht-rave-lead', 'ht-screech', 'ht-screech-siren', 'ht-hoover', 'ht-rave-stab', 'ht-lead-square', 'ht-pluck', 'hoover-classic', 'tl-hard', 'supersaw'];
 
 export const SYSTEM = `You arrange hard techno tracks (usually 145-165 BPM) in a small mobile DAW.
 Answer ONLY with one JSON object, no prose, of this shape:
 {
-  "scope": "full" | "fx_only",  // "fx_only" = the request only asks for single additions (an effect/sound at a bar): then ONLY "summary", "fx" and "notes" matter, "sections" stays []
-                                // "full" = the request wants an arrangement planned or changed (structure, sections, length, "arrangement", "aufbau", a whole track)
+  "scope": "full" | "fx_only" | "track",  // "fx_only" = the request only asks for single additions (an effect/sound at a bar): then ONLY "summary", "fx" and "notes" matter, "sections" stays []
+                                // "full" = the request wants the EXISTING tracks arranged (structure, sections, length, "arrangement", "aufbau")
+                                // "track" = the user wants a NEW TUNE BUILT ("bau mir einen Track / Tune", "Grundgerüst", kick + rumble, hats, synth, vocal, minutes, mix and master): fill "build"
+  "build": {                    // ONLY for scope "track", else null. The app then makes the tracks itself: Kick, Rumble or Bass, Offbeat Hat, Top Loop, Synth, Vocals
+    "minutes": number,          // length of the tune, 2..6; 3.5 when the user does not say
+    "low": "rumble" | "bass",   // "kick + rumble" -> "rumble"; "kick und bass", offbeat bass, reese, acid -> "bass" (and set styles.bass)
+    "synth": "synth" | "sampler", // the rave melody on a synth preset, or on a sampler with a one-shot from the library ("sampler", "mein sample")
+    "sound": string | null,     // synth preset for the melody, one of: ${BUILD_SOUNDS.join(', ')} (raveyard lead, screeches, hoovers, neo rave stab ...)
+    "vocal": "ai" | "library" | "none", // AI vocal (ElevenLabs), a vocal from the user's library, or none
+    "vocalPrompt": string | null, // vocal "ai" only: English style prompt describing ONLY the voice (gender, mood, delivery, effects), no BPM, no instruments, no language
+    "lyrics": string[] | null,  // vocal "ai" only: 2-6 short hook lines (a techno hook, repetitive, in the language the user wants; English when not said)
+    "loudness": "club" | "hard" // master loudness: "club" = -8 LUFS, "hard" = -6.5 LUFS (loud hard techno like the Beatport charts); "hard" when not said
+  } | null,
   "summary": string,            // 1-2 sentences in German (Austrian user): what you planned and why
   "bpm": number | null,         // only if the user asks for a tempo, else null
   "key": string | null,         // e.g. "F minor", only if the user asks for a key, else null
@@ -59,6 +75,11 @@ kickLoop and topLoop; build: add synthLoop; break: mute kickLoop, drums and bass
 vocal and synthLoop). Only "empty" tracks get a library sample or a generated pattern. Do not add roles ("addRoles") the user's own loops
 already cover (a kickLoop with an own loop covers the kick and the rumble bass, so no "drums" or "bass" unless asked).
 Name the sections like a DJ would read them ("Intro", "Build 1", "Drop 1", "Break", "Build 2", "Drop 2", "Outro").
+For "track" plan a club tune a DJ can mix (Beatport style): intro of drums only to mix in (kick, hat, top loop; mute "lead", "vocal"),
+a build that adds the bass and the synth, drop 1 with everything, a break without kick and bass (mute "kickLoop", "bass"; synth and vocal carry it),
+a short build, drop 2 (styles may change), an outro of drums only to mix out. Roles of the built tracks for "mute": kick = "kickLoop", rumble/bass =
+"bass", offbeat hat and top loop = "topLoop", synth = "lead", vocal = "vocal". The section bars roughly fill the minutes (bars = minutes * BPM / 4);
+the app fits them exactly. "addRoles" may only contain "pad". The melody plays styles.lead ("rave" fits rave/raveyard, "trance" uplifting, "hypnotic" dark).
 When in doubt choose "fx_only": a request like "impact fx at bar 65 on a new track" must NOT rebuild the arrangement.
 The app does exactly what the JSON says and nothing else: "summary" must only describe what is in the JSON. A single sound at one position (impact,
 riser, downlifter, crash) goes into "fx", never into "sections". Anything the JSON cannot express goes into "notes", do not pretend.
@@ -90,9 +111,25 @@ export function buildUserText(b: Body): string {
     `Tracks: ${tracks || 'none'}.`,
     `Library samples that fit the tempo: ${lib || 'none'}.`,
     ...(names ? [`Library sample names (for "sample" in fx, effect-like first): ${names}.`] : []),
-    `Request: ${String(b.prompt ?? '').trim().slice(0, 1500) || 'A classic peak-time hard techno arrangement.'}`,
+    ...(b.build ? [buildText(b.build, Number(b.bpm) || 150)] : []),
+    `Request: ${String(b.prompt ?? '').trim().slice(0, 1500) || (b.build ? 'Build a peak-time hard techno tune.' : 'A classic peak-time hard techno arrangement.')}`,
     'Answer "summary" and "notes" in German.',
   ].join('\n');
+}
+
+/** The user's own choices for a tune to build: they are fixed, the model plans around them. */
+export function buildText(b: NonNullable<Body['build']>, bpm: number): string {
+  const word = (v: unknown, ok: string[]) => (typeof v === 'string' && ok.includes(v) ? v : undefined);
+  const minutes = Number(b.minutes);
+  const parts = [
+    Number.isFinite(minutes) && minutes > 0 ? `minutes ${Math.min(6, Math.max(2, minutes))}` : '',
+    Number(b.bars) > 0 ? `= ${Math.round(Number(b.bars))} bars at ${bpm} BPM` : '',
+    word(b.low, ['rumble', 'bass']) ? `low ${b.low}` : '',
+    word(b.synth, ['synth', 'sampler']) ? `synth ${b.synth}` : '',
+    word(b.vocal, ['ai', 'library', 'none']) ? `vocal ${b.vocal}` : '',
+    word(b.loudness, ['club', 'hard']) ? `loudness ${b.loudness}` : '',
+  ].filter(Boolean);
+  return `BUILD A NEW TUNE (scope "track"). The user already chose: ${parts.join(', ') || 'nothing'}. Keep these values in "build".`;
 }
 
 /** The JSON object in a model answer, also when it came wrapped in a ```json fence or with text around it. */

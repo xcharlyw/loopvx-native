@@ -14,6 +14,7 @@ import { confirmDestructive } from './confirm';
 import { Btn, Chip, Section, Txt } from './kit';
 import { ReferenceRebuild } from './ReferenceRebuild';
 import { Sheet } from './Sheet';
+import { BuildReportView, TrackBuilder, runBuildFlow, type BuildReport } from './TrackBuilder';
 
 // Where the AI may take sounds from; kept while the app runs. Splice is off by default (the first download costs a credit).
 let chosenSources: FxSources = { library: true, drive: true, splice: false };
@@ -31,6 +32,7 @@ export function ArrangerPanel() {
   const [busy, setBusy] = useState(false);
   const [sources, setSources] = useState<FxSources>(chosenSources);
   const [notes, setNotes] = useState<string[]>([]);
+  const [built, setBuilt] = useState<BuildReport | null>(null);
   const toggle = (k: keyof FxSources) => {
     const next = { ...sources, [k]: !sources[k] };
     if (!next.library && !next.drive && !next.splice) return; // at least one source
@@ -83,6 +85,13 @@ export function ArrangerPanel() {
       const next = await requestPlan(prompt, getState().project, getState().samples);
       setPlan(next);
       setLast(null);
+      setBuilt(null);
+      // The text asked for a whole new tune: the builder makes it (tracks, arrangement, mix, master).
+      if (next.scope === 'track') {
+        const report = await runBuildFlow(next, sources);
+        if (report) setBuilt(report);
+        return;
+      }
       // Only a whole new arrangement replaces clips: ask first (after the AI has said what it would do).
       if (next.scope === 'full' && getState().project.tracks.some((t) => t.clips.length > 0)) {
         const ok = await confirmDestructive('Arrangement neu verteilen?', `${next.summary ?? 'Die KI plant ein neues Arrangement.'}\n\nDeine eigenen Loops und Noten bleiben: sie werden über die Abschnitte verteilt. Nur leere Spuren bekommen Samples aus der Library oder generierte Muster. Mit „Rückgängig“ (↩) bekommst du dein altes Arrangement zurück.`, 'Arrangieren');
@@ -97,7 +106,7 @@ export function ArrangerPanel() {
   };
 
   const again = async () => {
-    if (!plan) return;
+    if (!plan || plan.scope === 'track') return;
     try {
       await apply(plan);
     } catch (e) {
@@ -115,8 +124,20 @@ export function ArrangerPanel() {
   return (
     <Sheet title="Arrangement">
       <Txt style={s.note}>
-        {`Schreib, was die KI machen soll (${project.bpm} BPM, ${project.key}). Sie setzt es sofort um, z. B. „Impact FX bei Takt 65 auf neuer Spur“ oder „baue ein 128-Takte-Arrangement mit langem Break“. Mit „Rückgängig“ (↩) nimmst du alles zurück.`}
+        {`Schreib, was die KI machen soll (${project.bpm} BPM, ${project.key}). Sie setzt es sofort um, z. B. „Impact FX bei Takt 65 auf neuer Spur“, „baue ein 128-Takte-Arrangement mit langem Break“ oder „bau mir einen Track mit Kick + Rumble und Rave-Synth“. Mit „Rückgängig“ (↩) nimmst du alles zurück.`}
       </Txt>
+
+      <TrackBuilder
+        prompt={prompt}
+        sources={sources}
+        busy={busy}
+        setBusy={setBusy}
+        onReport={(r) => {
+          setBuilt(r);
+          setPlan(r.plan.sections.length ? r.plan : null);
+          setLast(null);
+        }}
+      />
 
       <View style={s.chips}>
         <Txt style={[s.note, { marginBottom: 0 }]}>Sounds aus:</Txt>
@@ -150,19 +171,32 @@ export function ArrangerPanel() {
           {busy ? <ActivityIndicator size="small" color={C.accentInk} /> : null}
           {busy ? 'KI arbeitet …' : 'Ausführen'}
         </Btn>
-        {last && (
+        {last && plan?.scope !== 'track' && (
           <Btn accessibilityLabel={fxOnly ? 'Anderes Sample' : 'Anderes Ergebnis'} disabled={busy} onPress={() => void again()}>
             {fxOnly ? 'Anderes Sample' : 'Anderes Ergebnis'}
           </Btn>
         )}
-        {last && !fxOnly && (
+        {(built?.outcome || (last && !fxOnly)) && (
           <Btn accessibilityLabel="Arrangement anhören" onPress={listen}>
             Anhören
           </Btn>
         )}
       </View>
 
-      {plan && (
+      {built && (
+        <Section title="Track" style={{ marginTop: 12 }}>
+          {built.plan.summary ? <Txt style={[s.note, { color: C.text }]}>{built.plan.summary}</Txt> : null}
+          <BuildReportView report={built} />
+          {built.notes.map((n) => (
+            <Txt key={n} style={[s.note, { color: C.muted }]}>{n}</Txt>
+          ))}
+          {built.plan.notes?.map((n) => (
+            <Txt key={n} style={[s.note, { color: C.muted }]}>{`Nicht umgesetzt: ${n}`}</Txt>
+          ))}
+          {built.plan.model ? <Txt style={[s.note, { color: C.dim }]}>{`Geplant mit ${built.plan.model}.`}</Txt> : null}
+        </Section>
+      )}
+      {plan && !built && (
         <Section title="Ergebnis" style={{ marginTop: 12 }}>
           {/* For single additions only what the app really did counts (the model's own summary may promise more). */}
           {plan.summary && !fxOnly ? <Txt style={[s.note, { color: C.text }]}>{plan.summary}</Txt> : null}

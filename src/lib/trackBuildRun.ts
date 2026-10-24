@@ -1,0 +1,214 @@
+import { createDevice, deviceParams } from '../audio/devices';
+import { engine } from '../audio/engine';
+import { lufsOf, peakDbOf } from '../audio/lufs';
+import type { Device, Project, Sample } from '../types';
+import { setCursor } from './actions';
+import { arrange, type ArrangeResult, type ArrangeStyles, type Section } from './arranger';
+import { planSections, type ArrangePlan } from './arrangePlan';
+import { prepareArrange } from './arrangePrep';
+import { startProgress } from './exportProgressRun';
+import { trackKind, uid } from './project';
+import { getState, setState, updateProject } from './store';
+import {
+  DEFAULT_RECIPE,
+  LOUDNESS_LUFS,
+  MIX_LEVEL,
+  autoFaders,
+  barsForMinutes,
+  buildSkeleton,
+  busiestWindow,
+  findLimiterGain,
+  fitSections,
+  leadStyleFor,
+  levelClass,
+  masterChain,
+  masterLimiter,
+  nextLimiterGain,
+  trackWindow,
+  withMasterChain,
+  withMixRules,
+  type BuildRecipe,
+  type LoudnessTarget,
+  type Measured,
+  type Skeleton,
+} from './trackBuild';
+import { generateVocal } from './vocals';
+
+// "Track bauen", the part that needs the engine: build the skeleton and the arrangement (one undo step), an AI vocal on request, then
+// the mix and the master by measuring offline renders (the faders and the limiter gain, one more undo step). The rules are in trackBuild.ts.
+
+export interface BuildOutcome {
+  result: ArrangeResult;
+  skeleton: Skeleton;
+  sections: Section[];
+  bars: number;
+  recipe: BuildRecipe;
+  /** Where the project key came from when the builder changed it (German, for the toast). */
+  keyNote: string;
+}
+
+/** The bass style a recipe plays: "rumble" for kick + rumble, else what the plan chose (offbeat when it chose rumble or nothing). */
+export function bassStyle(recipe: BuildRecipe, styles: ArrangeStyles): NonNullable<ArrangeStyles['bass']> {
+  if (recipe.low === 'rumble') return 'rumble';
+  return styles.bass && styles.bass !== 'rumble' ? styles.bass : 'offbeat';
+}
+
+/** Builds the tune of `plan` on the open project and puts it in place (one undo step). The AI vocal and the mix come after. */
+export async function buildTune(plan: ArrangePlan, pool: Sample[]): Promise<BuildOutcome> {
+  const recipe = plan.build ?? DEFAULT_RECIPE;
+  const current = getState().project;
+  const bpm = plan.bpm ?? current.bpm;
+  const seed = Math.floor(Math.random() * 2 ** 31);
+  // Library vocals only when they were asked for: an AI vocal is made afterwards, "none" means none.
+  const usable = recipe.vocal === 'library' ? pool : pool.filter((s) => s.category !== 'vocal');
+  const styles: ArrangeStyles = { ...plan.styles, bass: bassStyle(recipe, plan.styles), lead: plan.styles.lead ?? leadStyleFor(recipe.synth === 'synth' ? recipe.sound : undefined) };
+  const base: Project = { ...current, bpm, ...(plan.key && plan.key !== current.key ? { key: plan.key, scale: undefined } : {}) };
+  const skeleton = buildSkeleton(base, usable, recipe, { seed, bass: styles.bass });
+  // Lengths of the one-shots (they are placed hit by hit) and, without a key from the plan, the key of the user's own synth loop.
+  const prep = await prepareArrange(skeleton.project, usable, !plan.key);
+  let keyNote = '';
+  let source = skeleton.project;
+  if (!plan.key && prep.key && prep.key !== base.key) {
+    source = { ...source, key: prep.key, scale: undefined };
+    keyNote = ` Tonart ${prep.key} ${prep.keyFrom === 'name' ? 'aus dem Namen deines Synth-Loops' : 'aus deinem Synth-Loop erkannt'}.`;
+  }
+  const bars = barsForMinutes(recipe.minutes, bpm);
+  const sections = planSections({ sections: fitSections(plan.sections, bars) });
+  const result = arrange(source, prep.samples, { seed, addMissingTracks: plan.addRoles.includes('pad'), addRoles: ['pad'], automation: true, sections, styles, fx: plan.fx });
+  const vocalId = skeleton.slots.vocal;
+  // The vocal track waits for its AI vocal: not a missing library sample.
+  const missing = recipe.vocal === 'library' ? result.missingSamples : result.missingSamples.filter((name) => name !== result.project.tracks.find((t) => t.id === vocalId)?.name);
+  const mixed = withMixRules(result.project, skeleton.slots);
+  const project = withMasterChain(mixed, recipe.loudness);
+  updateProject(() => project);
+  setCursor(0);
+  return { result: { ...result, project, missingSamples: missing }, skeleton, sections, bars, recipe, keyNote };
+}
+
+/**
+ * An AI vocal (ElevenLabs) on the tune's vocal track: made for the break, repeated at the start of the second drop. Costs credits:
+ * the caller asks first.
+ */
+export async function addAiVocal(outcome: BuildOutcome): Promise<string> {
+  const { recipe, sections, skeleton } = outcome;
+  const trackId = skeleton.slots.vocal;
+  const at = sections.find((s) => s.id === 'break') ?? sections.find((s) => s.id === 'drop');
+  if (!trackId || !at) return '';
+  setState({ selectedTrackId: trackId });
+  setCursor(at.start);
+  const made = await generateVocal({
+    prompt: recipe.vocalPrompt ?? 'female techno vocal, dark and hypnotic, breathy, short repeated phrases, no singing runs',
+    lyrics: recipe.lyrics ?? '',
+    bars: Math.max(4, Math.min(16, at.bars)),
+    vocalsOnly: true,
+    genre: 'hard-techno',
+  });
+  const drop2 = sections.find((s) => s.id === 'drop2');
+  if (drop2) {
+    updateProject((p) => ({
+      ...p,
+      tracks: p.tracks.map((t) => {
+        const clip = t.id === trackId ? t.clips.find((c) => c.sampleId === made.sample.id) : undefined;
+        if (!clip || t.clips.some((c) => c.start < drop2.start + clip.length && c.start + c.length > drop2.start)) return t;
+        return { ...t, clips: [...t.clips, { ...clip, id: uid(), start: drop2.start }] };
+      }),
+    }));
+  }
+  setCursor(0);
+  return made.sample.name;
+}
+
+export interface MixReport {
+  /** New fader levels (dB) per track name. */
+  faders: { name: string; db: number }[];
+  /** Loudness and peak of the master in the busiest bars, and the limiter gain that got it there. */
+  lufs: number;
+  peakDb: number;
+  limiterGain: number;
+  target: number;
+}
+
+/** Headroom of the pre-limiter render (dB). */
+const PAD_DB = 12;
+const channelsOf = (b: { numberOfChannels: number; getChannelData: (c: number) => Float32Array }) => Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c));
+const dbOf = (v: number) => Math.round(20 * Math.log10(Math.max(v, 1e-4)) * 10) / 10;
+
+/**
+ * Mix and master by measuring: every track that plays is rendered alone in its busiest bars, its loudness (LUFS) sets its fader
+ * against the kick (MIX_LEVEL); then the mix is rendered once in front of the master limiter (added with the builder's chain when the
+ * master has none) and the limiter gain that meets the loudness target is computed on it. One undo step; null when nothing plays.
+ */
+export async function mixAndMaster(target: LoudnessTarget, slots: Skeleton['slots'] = {}): Promise<MixReport | null> {
+  const start = getState().project;
+  const tracks = start.tracks.filter((t) => trackKind(t) !== 'group' && !t.muted && t.volume > 0 && t.clips.some((c) => !c.muted));
+  if (!tracks.length) return null;
+  const busiest = busiestWindow(start);
+  const bar = startProgress('Mix & Master', tracks.length + 4);
+  try {
+    const measured: Measured[] = [];
+    for (const [i, t] of tracks.entries()) {
+      await bar.step(`Spur ${i + 1} von ${tracks.length} messen: ${t.name}`);
+      const window = trackWindow(t, busiest);
+      if (window) {
+        // Alone, without its group: its own level, sends included.
+        const buffer = await engine.render({ ...start, tracks: [{ ...t, solo: false, muted: false, groupId: undefined }], master: undefined }, window);
+        const ch = channelsOf(buffer);
+        measured.push({ id: t.id, volume: t.volume, lufs: lufsOf(ch, buffer.sampleRate), peakDb: peakDbOf(ch), level: MIX_LEVEL[levelClass(t, slots)] });
+      }
+      bar.advance(1);
+    }
+    const ref = slots.kick ?? tracks.find((t) => levelClass(t, slots) === 'kick')?.id;
+    const faders = autoFaders(measured, ref);
+    const withFaders = (p: Project): Project => ({ ...p, tracks: p.tracks.map((t) => (faders[t.id] !== undefined ? { ...t, volume: faders[t.id] } : t)) });
+
+    // The master: its own limiter if it has one, else the builder's chain.
+    let mastered = withFaders(start);
+    if (!masterLimiter(mastered)) mastered = { ...mastered, master: { ...mastered.master, devices: [...(mastered.master?.devices ?? []).filter((d) => d.type !== 'meter'), ...masterChain(target)] } };
+    const goal = LOUDNESS_LUFS[target];
+    const limiter = masterLimiter(mastered)!;
+    const ceiling = deviceParams(limiter).ceiling;
+    let gain = deviceParams(limiter).gain;
+    let lufs = -Infinity;
+    let peakDb = -Infinity;
+    const setGain = (p: Project, g: number): Project => ({ ...p, master: { ...p.master, devices: (p.master?.devices ?? []).map((d): Device => (d.id === limiter.id ? { ...d, on: true, params: { ...d.params, gain: g } } : d)) } });
+    const chain = mastered.master?.devices ?? [];
+    const at = chain.findIndex((d) => d.id === limiter.id);
+    if (chain.slice(at + 1).every((d) => d.type === 'meter' || !d.on)) {
+      // One render of the mix in front of the limiter (12 dB down, so the safety limiter never touches it), the limiter is computed.
+      await bar.step(`Master auf ${goal} LUFS`);
+      const pad = { ...createDevice('utility', uid()), params: { gain: -PAD_DB } };
+      const buffer = await engine.render({ ...mastered, master: { ...mastered.master, devices: [...chain.slice(0, at), pad] } }, busiest);
+      const up = Math.pow(10, PAD_DB / 20);
+      const ch = channelsOf(buffer).map((c) => c.map((v) => v * up));
+      ({ gain, lufs, peakDb } = findLimiterGain(ch, buffer.sampleRate, ceiling, goal));
+      bar.advance(4);
+    } else {
+      // Devices after the limiter: measure the whole chain and move the gain until it fits.
+      for (let round = 0; round < 4; round++) {
+        await bar.step(`Master auf ${goal} LUFS (Durchgang ${round + 1})`);
+        const buffer = await engine.render(setGain(mastered, gain), busiest);
+        const ch = channelsOf(buffer);
+        lufs = lufsOf(ch, buffer.sampleRate);
+        peakDb = peakDbOf(ch);
+        bar.advance(1);
+        const next = nextLimiterGain(gain, lufs, goal);
+        if (Math.abs(lufs - goal) < 0.5 || next === gain) break;
+        gain = next;
+      }
+    }
+    mastered = setGain(mastered, gain);
+    // Onto the project as it is now (the renders took a while): only the faders and the master chain change.
+    updateProject((p) => ({ ...withFaders(p), master: mastered.master }));
+    bar.finish(`Fertig: ${Number.isFinite(lufs) ? `${lufs.toFixed(1)} LUFS` : 'gemessen'}`);
+    return {
+      faders: start.tracks.filter((t) => faders[t.id] !== undefined).map((t) => ({ name: t.name, db: dbOf(faders[t.id]) })),
+      lufs,
+      peakDb,
+      limiterGain: gain,
+      target: goal,
+    };
+  } catch (e) {
+    bar.fail();
+    throw e;
+  }
+}

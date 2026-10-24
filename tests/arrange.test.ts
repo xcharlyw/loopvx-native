@@ -20,6 +20,17 @@ describe('arrange prompt', () => {
     expect(SYSTEM).toMatch(/never in English/);
   });
 
+  it('a tune to build: the choices of the user go into the text, the prompt explains scope "track"', () => {
+    const t = buildUserText({ prompt: 'dark rave', bpm: 155, build: { minutes: 3.5, low: 'rumble', synth: 'sampler', vocal: 'ai', loudness: 'hard', bars: 136 } });
+    expect(t).toContain('BUILD A NEW TUNE');
+    expect(t).toContain('minutes 3.5, = 136 bars at 155 BPM, low rumble, synth sampler, vocal ai, loudness hard');
+    expect(buildUserText({ build: { low: 'nonsense' } })).toContain('chose: nothing');
+    expect(buildUserText({ build: {} })).toContain('Build a peak-time hard techno tune');
+    expect(SYSTEM).toContain('"track"');
+    expect(SYSTEM).toContain('"build"');
+    expect(SYSTEM).toContain('ht-rave-lead');
+  });
+
   it('finds the JSON in fenced or chatty answers', () => {
     expect(extractJson('```json\n{"a":1}\n```')).toEqual({ a: 1 });
     expect(extractJson('Here: {"a":{"b":2}} done')).toEqual({ a: { b: 2 } });

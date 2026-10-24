@@ -155,7 +155,8 @@ export function beatsInWindow(fromBar: number, toBar: number, beatsPerBar = BEAT
 
 export function projectEndBars(project: Project): number {
   let end = 0;
-  for (const t of project.tracks) for (const c of t.clips) end = Math.max(end, c.start + c.length);
+  // A reference tune on top (longer than the tune itself) does not make the export longer.
+  for (const t of project.tracks) if (!t.reference) for (const c of t.clips) end = Math.max(end, c.start + c.length);
   return Math.max(end, 4);
 }
 

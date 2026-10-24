@@ -14,7 +14,7 @@ import { confirmDestructive } from './confirm';
 import { Btn, Chip, Section, Txt } from './kit';
 import { ReferenceRebuild } from './ReferenceRebuild';
 import { Sheet } from './Sheet';
-import { BuildReportView, TrackBuilder, runBuildFlow, type BuildReport } from './TrackBuilder';
+import { BuildReportView, TrackBuilder, currentRefs, runBuildFlow, type BuildReport } from './TrackBuilder';
 
 // Where the AI may take sounds from; kept while the app runs. Splice is off by default (the first download costs a credit).
 let chosenSources: FxSources = { library: true, drive: true, splice: false };
@@ -83,13 +83,14 @@ export function ArrangerPanel() {
   const go = async () => {
     setBusy(true);
     try {
-      const next = await requestPlan(prompt, getState().project, getState().samples);
+      const { refs, follow } = currentRefs();
+      const next = await requestPlan(prompt, getState().project, getState().samples, undefined, refs);
       setPlan(next);
       setLast(null);
       setBuilt(null);
       // The text asked for a whole new tune: the builder makes it (tracks, arrangement, mix, master).
       if (next.scope === 'track') {
-        const report = await runBuildFlow(next, sources);
+        const report = await runBuildFlow(next, sources, refs, follow);
         if (report) setBuilt(report);
         return;
       }

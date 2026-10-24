@@ -1,5 +1,6 @@
 import { createDevice, deviceParams } from '../audio/devices';
 import { engine } from '../audio/engine';
+import { sampleLengthBars } from '../audio/timing';
 import { lufsOf, peakDbOf } from '../audio/lufs';
 import type { Device, Project, Sample } from '../types';
 import { setCursor } from './actions';
@@ -8,6 +9,9 @@ import { planSections, type ArrangePlan } from './arrangePlan';
 import { prepareArrange } from './arrangePrep';
 import { startProgress } from './exportProgressRun';
 import { trackKind, uid } from './project';
+import type { RefAnalysis } from './refRun';
+import { referenceTrack, withReferenceTracks, withoutReferences } from './refTunes';
+import { seededRandom } from './patterns';
 import { getState, setState, updateProject } from './store';
 import {
   DEFAULT_RECIPE,
@@ -24,7 +28,12 @@ import {
   masterChain,
   masterLimiter,
   nextLimiterGain,
+  pickTransition,
+  scaleSections,
+  TRANSITIONS,
   trackWindow,
+  transitionHits,
+  type TransitionKind,
   withMasterChain,
   withMixRules,
   type BuildRecipe,
@@ -45,6 +54,8 @@ export interface BuildOutcome {
   recipe: BuildRecipe;
   /** Where the project key came from when the builder changed it (German, for the toast). */
   keyNote: string;
+  /** The reference tunes it was built from. */
+  refs: RefAnalysis[];
 }
 
 /** The bass style a recipe plays: "rumble" for kick + rumble, else what the plan chose (offbeat when it chose rumble or nothing). */
@@ -53,8 +64,12 @@ export function bassStyle(recipe: BuildRecipe, styles: ArrangeStyles): NonNullab
   return styles.bass && styles.bass !== 'rumble' ? styles.bass : 'offbeat';
 }
 
-/** Builds the tune of `plan` on the open project and puts it in place (one undo step). The AI vocal and the mix come after. */
-export async function buildTune(plan: ArrangePlan, pool: Sample[]): Promise<BuildOutcome> {
+/**
+ * Builds the tune of `plan` on the open project and puts it in place (one undo step). The AI vocal and the mix come after. With
+ * reference tunes the structure keeps their proportions (`follow` = take one reference's sections as they are, else the plan's,
+ * which Gemini made from the references), and the references sit muted on top of the project.
+ */
+export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnalysis[] = [], follow: number | null = null): Promise<BuildOutcome> {
   const recipe = plan.build ?? DEFAULT_RECIPE;
   const current = getState().project;
   const bpm = plan.bpm ?? current.bpm;
@@ -73,16 +88,40 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[]): Promise<Buil
     keyNote = ` Tonart ${prep.key} ${prep.keyFrom === 'name' ? 'aus dem Namen deines Synth-Loops' : 'aus deinem Synth-Loop erkannt'}.`;
   }
   const bars = barsForMinutes(recipe.minutes, bpm);
-  const sections = planSections({ sections: fitSections(plan.sections, bars) });
-  const result = arrange(source, prep.samples, { seed, addMissingTracks: plan.addRoles.includes('pad'), addRoles: ['pad'], automation: true, sections, styles, fx: plan.fx });
+  const shape = follow !== null && refs[follow] ? refs[follow].sections : plan.sections;
+  const sections = planSections({ sections: refs.length ? scaleSections(shape, bars) : fitSections(shape, bars) });
+  // Transitions like in Karl's sets: impact on the drop, uplifter and snare build into it (from the whole library: impacts were imported as vocals).
+  const rand = seededRandom(seed + 3);
+  const picks: Partial<Record<TransitionKind, { name: string; bars: number }>> = {};
+  const picked: Sample[] = [];
+  for (const kind of Object.keys(TRANSITIONS) as TransitionKind[]) {
+    const s = pickTransition(pool, kind, rand);
+    if (!s) continue;
+    let seconds = s.duration;
+    if (!seconds) seconds = await engine.loadBuffer(s.id).then((b) => b.duration).catch(() => undefined);
+    if (!seconds) continue; // no audio on this device
+    picks[kind] = { name: s.name, bars: sampleLengthBars(seconds, bpm, s.bpm) };
+    picked.push(s);
+  }
+  const fx = [...plan.fx, ...transitionHits(sections, picks)];
+  const arrangeSamples = [...prep.samples, ...picked.filter((s) => !prep.samples.some((x) => x.id === s.id))];
+  const arranged = arrange(source, arrangeSamples, { seed, addMissingTracks: plan.addRoles.includes('pad'), addRoles: ['pad'], automation: true, sections, styles, fx });
+  // Transition tracks belong to this build: building again replaces them.
+  const fxTracks = new Set(Object.values(TRANSITIONS).map((t) => t.track));
+  const result = { ...arranged, project: { ...arranged.project, tracks: arranged.project.tracks.map((t) => (fxTracks.has(t.name) && trackKind(t) === 'audio' && !t.built ? { ...t, built: 'fx' as const } : t)) } };
   const vocalId = skeleton.slots.vocal;
   // The vocal track waits for its AI vocal: not a missing library sample.
   const missing = recipe.vocal === 'library' ? result.missingSamples : result.missingSamples.filter((name) => name !== result.project.tracks.find((t) => t.id === vocalId)?.name);
   const mixed = withMixRules(result.project, skeleton.slots);
-  const project = withMasterChain(mixed, recipe.loudness);
+  const refTracks = refs.flatMap((r) => {
+    const sample = getState().samples.find((x) => x.id === r.sampleId);
+    return sample ? [referenceTrack(sample, r, mixed.sceneCount)] : [];
+  });
+  const mastered = withMasterChain(mixed, recipe.loudness);
+  const project = refTracks.length ? withReferenceTracks(mastered, refTracks) : mastered;
   updateProject(() => project);
   setCursor(0);
-  return { result: { ...result, project, missingSamples: missing }, skeleton, sections, bars, recipe, keyNote };
+  return { result: { ...result, project, missingSamples: missing }, skeleton, sections, bars, recipe, keyNote, refs };
 }
 
 /**
@@ -140,9 +179,9 @@ const dbOf = (v: number) => Math.round(20 * Math.log10(Math.max(v, 1e-4)) * 10) 
  */
 export async function mixAndMaster(target: LoudnessTarget, slots: Skeleton['slots'] = {}): Promise<MixReport | null> {
   const start = getState().project;
-  const tracks = start.tracks.filter((t) => trackKind(t) !== 'group' && !t.muted && t.volume > 0 && t.clips.some((c) => !c.muted));
+  const tracks = start.tracks.filter((t) => trackKind(t) !== 'group' && !t.reference && !t.muted && t.volume > 0 && t.clips.some((c) => !c.muted));
   if (!tracks.length) return null;
-  const busiest = busiestWindow(start);
+  const busiest = busiestWindow(withoutReferences(start));
   const bar = startProgress('Mix & Master', tracks.length + 4);
   try {
     const measured: Measured[] = [];
@@ -162,7 +201,8 @@ export async function mixAndMaster(target: LoudnessTarget, slots: Skeleton['slot
     const withFaders = (p: Project): Project => ({ ...p, tracks: p.tracks.map((t) => (faders[t.id] !== undefined ? { ...t, volume: faders[t.id] } : t)) });
 
     // The master: its own limiter if it has one, else the builder's chain.
-    let mastered = withFaders(start);
+    // A reference switched on to compare must not count into the master's loudness.
+    let mastered = withoutReferences(withFaders(start));
     if (!masterLimiter(mastered)) mastered = { ...mastered, master: { ...mastered.master, devices: [...(mastered.master?.devices ?? []).filter((d) => d.type !== 'meter'), ...masterChain(target)] } };
     const goal = LOUDNESS_LUFS[target];
     const limiter = masterLimiter(mastered)!;

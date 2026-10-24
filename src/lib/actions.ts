@@ -1,3 +1,4 @@
+import { withoutReferences } from './refTunes';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { strToU8, zipSync } from 'fflate';
@@ -466,7 +467,7 @@ export async function exportWav() {
 
 /** The mixdown of the export region as a WAV, or null (nothing to render, or the render failed: already told). */
 export async function renderMixdown(): Promise<{ data: Uint8Array; name: string } | null> {
-  const project = thawProject(getState().project);
+  const project = withoutReferences(thawProject(getState().project));
   if (!project.tracks.some((t) => t.clips.length)) {
     toast('Nichts zu exportieren – lege zuerst Clips ins Arrangement.');
     return null;
@@ -512,7 +513,7 @@ export async function shareMixdown(mix: { data: Uint8Array; name: string }) {
 
 /** One WAV per track (post-fader, mute and solo ignored), zipped: drag them straight into Ableton. */
 export async function exportStems() {
-  const project = thawProject(getState().project);
+  const project = withoutReferences(thawProject(getState().project));
   const region = exportRegion(project);
   const tracks = project.tracks.filter((t) => t.clips.some((c) => c.start < region.to && c.start + c.length > region.from));
   if (!tracks.length) {
@@ -548,7 +549,7 @@ export async function exportStems() {
  */
 export async function exportForAbleton() {
   const { samples } = getState();
-  const project = thawProject(getState().project);
+  const project = withoutReferences(thawProject(getState().project));
   const tracks = exportableTracks(project);
   if (!tracks.length) {
     toast('Nichts zu exportieren – lege zuerst Clips ins Arrangement.');

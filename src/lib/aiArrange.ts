@@ -4,12 +4,14 @@ import { candidates, ownMaterial, roleOf } from './arranger';
 import { keepNamedSamples, keyFromPrompt, parsePlan, withPromptKey, withUserWords, type ArrangePlan } from './arrangePlan';
 import { getSession } from './supabase';
 import { barsForMinutes, type BuildRecipe } from './trackBuild';
+import type { RefAnalysis } from './refRun';
+import { refStructureText } from './refTunes';
 
 /**
  * Asks Gemini (through api/arrange) for a plan that fits the text; the answer is checked by `parsePlan`. With `build` ("Track bauen")
  * the model plans a new tune around the user's choices, which also win over whatever the model answers.
  */
-export async function requestPlan(prompt: string, project: Project, samples: Sample[], build?: Omit<BuildRecipe, 'sound' | 'vocalPrompt' | 'lyrics'>): Promise<ArrangePlan> {
+export async function requestPlan(prompt: string, project: Project, samples: Sample[], build?: Omit<BuildRecipe, 'sound' | 'vocalPrompt' | 'lyrics'>, references: RefAnalysis[] = []): Promise<ArrangePlan> {
   const session = await getSession();
   if (!session) throw new Error('Bitte zuerst anmelden (Projekte → Mit Google anmelden).');
   // The model picks effect sounds by name, so it sees the sample names (effect-like ones first, at most 120).
@@ -28,7 +30,7 @@ export async function requestPlan(prompt: string, project: Project, samples: Sam
       const own = ownMaterial(t);
       const material = !own ? 'empty' : own.notes ? 'own MIDI pattern' : `own loop "${samples.find((x) => x.id === own.sampleId)?.name.replace(/\.[a-z0-9]{2,5}$/i, '') ?? 'sample'}"`;
       return { name: t.name, role: roleOf(t) ?? 'other', material };
-    }), library, samples: sampleList, ...(build ? { build: { ...build, bars: barsForMinutes(build.minutes, project.bpm) } } : {}) }),
+    }), library, samples: sampleList, ...(build ? { build: { ...build, bars: barsForMinutes(build.minutes, project.bpm) } } : {}), ...(references.length ? { references: references.map((r) => ({ name: r.name, bpm: r.bpm, bars: r.bars, structure: refStructureText(r.sections) })) } : {}) }),
   });
   if (!res.ok) throw new Error((await res.text().catch(() => '')) || `KI-Planung fehlgeschlagen (${res.status})`);
   const answer = (await res.json()) as { plan?: unknown; model?: string };

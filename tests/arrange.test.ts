@@ -1,4 +1,4 @@
-import { POST, SYSTEM, buildUserText, extractJson } from '../api/arrange';
+import { POST, SYSTEM, buildUserText, extractJson, referencesText } from '../api/arrange';
 
 describe('arrange prompt', () => {
   it('puts project, tracks, library and the request into the text', () => {
@@ -29,6 +29,16 @@ describe('arrange prompt', () => {
     expect(SYSTEM).toContain('"track"');
     expect(SYSTEM).toContain('"build"');
     expect(SYSTEM).toContain('ht-rave-lead');
+  });
+
+  it('puts the measured reference structures into the text (at most three)', () => {
+    const refs = [1, 2, 3, 4].map((i) => ({ name: `Ref "${i}"`, bpm: 150, bars: 96, structure: `Intro 16 (kick, hats) · Drop ${i * 8}` }));
+    const t = buildUserText({ prompt: 'x', references: refs });
+    expect(t).toContain('REFERENCE TUNES');
+    expect(t).toContain('1) "Ref  1", 150 BPM, 96 bars: Intro 16 (kick, hats) · Drop 8');
+    expect(t).not.toContain('Drop 32');
+    expect(referencesText([{ name: 'no structure' }])).toEqual([]);
+    expect(SYSTEM).toContain('REFERENCE TUNES');
   });
 
   it('finds the JSON in fenced or chatty answers', () => {

@@ -3,7 +3,7 @@ import { softLimit } from '../audio/fx';
 import { lufsOf } from '../audio/lufs';
 import { applyPreset, presetById, withSamplerSample } from '../audio/presets';
 import type { Clip, Device, Project, Sample, Track } from '../types';
-import { candidates, ownMaterial, roleOf, type ArrangeStyles, type Role } from './arranger';
+import { candidates, ownMaterial, roleOf, type ArrangeStyles, type FxHit, type FxKind, type Role, type Section } from './arranger';
 import { laneOf, laneValue } from './automation';
 import type { PlanSection } from './arrangePlan';
 import { isOneShot } from './oneShots';
@@ -139,6 +139,57 @@ export function fitSections(sections: PlanSection[], target: number): PlanSectio
   return out;
 }
 
+/**
+ * A reference's sections brought to `target` bars keeping their proportions (each scaled and rounded to whole 4-bar steps), the
+ * remainder evened out by `fitSections`. Order, types and mutes stay.
+ */
+export function scaleSections(sections: PlanSection[], target: number): PlanSection[] {
+  const sum = total(sections);
+  if (!sum) return sections;
+  const scaled = sections.map((s) => ({ ...s, bars: Math.min(64, Math.max(4, Math.round((s.bars * target) / sum / 4) * 4)) }));
+  return fitSections(scaled, target);
+}
+
+// ------------------------------------------------------------------ transitions (impact, uplifter, snare build)
+
+export type TransitionKind = 'impact' | 'riser' | 'snare';
+/** How Karl's transition sounds are named (RY_HADES_FX_IMPACT, SMPL_..._FX_Uplifter, a snare build), and the track each goes on. */
+export const TRANSITIONS: Record<TransitionKind, { re: RegExp; track: string; kind: FxKind }> = {
+  impact: { re: /\b(impact|impacts|boom|downhit|slam)\b/, track: 'Impact FX', kind: 'impact' },
+  riser: { re: /\b(uplift|uplifter|uplifters|riser|risers|upsweep|sweep up|white noise up)\b/, track: 'Uplifter FX', kind: 'riser' },
+  snare: { re: /\b(snare ?(build|roll|fill|rush)s?|build ?up ?snare|snarebuild|snareroll|drum ?roll)\b/, track: 'Snare Build', kind: 'other' },
+};
+
+/** A library sample for a transition, by its name or folder (not by category: Karl's impact shots were imported as vocals). */
+export function pickTransition(samples: Sample[], kind: TransitionKind, rand: () => number = () => 0): Sample | undefined {
+  const re = TRANSITIONS[kind].re;
+  const hits = samples.filter((s) => !s.id.startsWith('rec:') && re.test(plain(`${s.name} ${s.folder ?? ''}`).replace(/[^a-z0-9]+/g, ' '))).sort((a, b) => a.name.localeCompare(b.name));
+  const named = hits.filter((s) => re.test(plain(s.name).replace(/[^a-z0-9]+/g, ' ')));
+  const pool = (named.length ? named : hits).slice(0, 5);
+  return pool.length ? pool[Math.floor(rand() * pool.length)] : undefined;
+}
+
+/**
+ * Where the transitions go, like in Karl's sets: an impact on the first bar of every drop that follows something, an uplifter and a
+ * snare build that end exactly where the drop starts (as long as the sample, at most 8 bars and never before the section before it).
+ */
+export function transitionHits(sections: Section[], picks: Partial<Record<TransitionKind, { name: string; bars: number }>>): FxHit[] {
+  const out: FxHit[] = [];
+  sections.forEach((sec, i) => {
+    if ((sec.id !== 'drop' && sec.id !== 'drop2') || i === 0) return;
+    const before = sections[i - 1];
+    const lead = (bars: number) => Math.max(0.25, Math.min(8, before.bars, Math.round(bars * 4) / 4));
+    if (picks.impact) out.push({ kind: 'impact', bar: sec.start, length: Math.max(0.25, Math.min(4, Math.round(picks.impact.bars * 4) / 4)), track: TRANSITIONS.impact.track, sample: picks.impact.name });
+    for (const kind of ['riser', 'snare'] as const) {
+      const p = picks[kind];
+      if (!p) continue;
+      const length = lead(p.bars);
+      out.push({ kind: TRANSITIONS[kind].kind, bar: sec.start - length, length, track: TRANSITIONS[kind].track, sample: p.name });
+    }
+  });
+  return out;
+}
+
 // ------------------------------------------------------------------ samples for the slots
 
 const plain = (name: string) => name.toLowerCase().replace(/\.[a-z0-9]{2,5}$/, '');
@@ -180,7 +231,7 @@ export const topLoops = (samples: Sample[], project: Pick<Project, 'bpm' | 'key'
 
 // ------------------------------------------------------------------ the skeleton
 
-export type Slot = NonNullable<Track['built']> | 'vocal';
+export type Slot = Exclude<NonNullable<Track['built']>, 'fx'> | 'vocal';
 export const SLOT_LABEL: Record<Slot, string> = { kick: 'Kick', low: 'Rumble / Bass', hat: 'Offbeat Hat', top: 'Top Loop', synth: 'Synth', vocal: 'Vocals' };
 
 /** Faders of new tracks before the auto mix measures them. */
@@ -215,9 +266,9 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
   const notes: string[] = [];
   const taken = new Set<string>();
   // Tracks an earlier build made are not the user's material: they are rebuilt (in their place).
-  const find = (ok: (t: Track) => boolean) => tracks.find((t) => !taken.has(t.id) && !t.built && ok(t));
+  const find = (ok: (t: Track) => boolean) => tracks.find((t) => !taken.has(t.id) && !t.built && !t.reference && ok(t));
   /** Puts `made` in place of the track an earlier build made for the slot, or of an empty track `ok` accepts, else after the last slot so far. */
-  const place = (slot: NonNullable<Track['built']>, made: Track, ok: (t: Track) => boolean) => {
+  const place = (slot: Exclude<Slot, 'vocal'>, made: Track, ok: (t: Track) => boolean) => {
     const volume: Track = { ...made, volume: START_VOLUME[slot], built: slot };
     // "Empty" = nothing to repeat: also a drum track that only holds a microphone take.
     const spare = tracks.find((t) => t.built === slot && !taken.has(t.id)) ?? find((t) => (empty(t) || !ownMaterial(t)) && ok(t));

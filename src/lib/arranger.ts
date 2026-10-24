@@ -53,6 +53,7 @@ export type Role = 'drums' | 'bass' | 'lead' | 'pad' | 'kickLoop' | 'topLoop' | 
 
 /** What a track does in the arrangement, judged from its kind, instrument and category; undefined for a track the arranger leaves alone. */
 export function roleOf(track: Track): Role | undefined {
+  if (track.reference) return undefined;
   if (trackKind(track) === 'audio') {
     if (track.category === 'kick') return 'kickLoop';
     if (track.category === 'top') return 'topLoop';

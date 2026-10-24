@@ -702,6 +702,26 @@ Checked in Chromium with a mocked Gemini and ElevenLabs (no library samples, so 
 -7.9 LUFS (target -8). **Not heard by anyone; never run against the real Gemini/ElevenLabs; not run with Karl's real samples.** Heavy synth presets (7-voice screeches)
 render slower than real time in the sandbox (the measurement uses 4 bars for that reason).
 
+**Reference tunes** (Karl, with an Ableton screenshot: "that's how I build my tunes: find 2-3 ref tunes, take them as inspiration how to structure the tune and
+what sounds go where, then start my tune"; his set: the refs on top at -8 dB, then kicks, a hihat group, synth leads, vocal chops, an impact on every drop, uplifter
+and snare build into it). "Track bauen" → **Referenz-Tunes** (1-3, `TrackBuilder.tsx`, `SamplePicker` over the Library): `analyzeReference` (`lib/refRun.ts`, cached per
+sample) reads a **finished mix, no stems**: tempo (the sample's, else `detectTempo` after the first 20 s), the grid and bar 1 + the hats from `transcribeDrums`, and per bar
+from the low band (`lowBand`, refTunes.ts): the **kick** = a jump at the beat line (peak up to 60 ms after it ≥ 30 % above the level just before; a transcript's kick onsets
+missed the kicks of a drop with rumble: the rumble left only ~1.4x peak over median) and the **fill** = the bar's median low level (a kick alone decays, a rumble keeps it up).
+`mixBars` + `structureFromMix` (8-bar phrases, majority, merged): kick + full (fill ≥ 40 % of its 90th percentile, or the level ≥ 85 % of its loudest) = drop, no kick = break
+(intro/outro at the ends), kick without full = build before a drop, else intro/outro; mutes from what is missing (no kick: kick/drums/bass, no hats: topLoop, kick without fill:
+bass, intro/outro: lead/vocal). The measured tempo is stored on the sample with `warp: 'stretch'`. The panel shows each reference as a strip (sections as wide as their bars)
+and `refStructureText` ("Intro 16 (Kick + Hats) · Drop 24 (Kick + Bass + Hats + Synth) …"); "Aufbau genau so" follows one reference, otherwise Gemini gets the structures
+(`references` in the request, `referencesText` in api/arrange.ts: same order and shape, averaged) and blends them. With references `scaleSections` keeps the proportions at
+the chosen length. The references are put **muted on top** of the project (`referenceTrack`/`withReferenceTracks`: "Ref: <name>", `Track.reference`, volume 0.45, clip
+from its bar 1 with `offset` = bar 1 in the file), like his Ableton set: unmute to compare. Reference tracks are never arranged (`roleOf` undefined), never counted by the
+builder, Mix & Master, `projectEndBars`, mixdown, stems or the Ableton export (`withoutReferences`). **Transitions** (`TRANSITIONS`, `pickTransition` by name or folder, not by
+category: his impacts were imported as vocals; `transitionHits`): an impact on the first bar of every drop that follows a section, an uplifter and a snare build that end exactly on
+the drop (sample length, at most 8 bars and the section before it), on tracks "Impact FX" / "Uplifter FX" / "Snare Build" marked `built: 'fx'` (rebuilt next time).
+Checked in Chromium with uploaded synthetic WAVs (a 104-bar 150 BPM tune Intro 16 · Drop 24 · Break 16 · Build 8 · Drop 24 · Outro 16 with 0.5 s lead-in, an impact, an
+uplifter, a snare build): read exactly, scaled to 136 bars (Intro 20 · Drop 32 · Break 20 · Build 12 · Drop 32 · Outro 20), rumble only in the drops, impacts on bars 21/85,
+uplifter + snare build from 17/81, the reference muted on top, master -6.3 LUFS. **Never run on a real tune** (Karl's YUNTERÍA / Mr. Polska references are not in the sandbox).
+
 ## Rebuild a tune's structure from its stems
 
 Arrangement panel → "Aufbau von einem Tune nachbauen" (`ReferenceRebuild.tsx`): one chip per tune with stems in the library (`stemTunes`: folders "Stems Export/<tune>",

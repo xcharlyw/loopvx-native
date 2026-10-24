@@ -1,15 +1,112 @@
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C } from '../constants/theme';
+import { C, font, mono } from '../constants/theme';
 import { engine } from '../audio/engine';
 import { deleteSelectedClip, deleteSelectedTrack, duplicateSelectedClip, duplicateSelectedTrack, splitSelectedClip, toggleMuteSelectedClips } from '../lib/actions';
+import { shortcutText } from '../lib/keymap';
 import { redo, selectedClipIds, setClipSelection, setState, undo, useStore } from '../lib/store';
 import { MAX_ZOOM, MIN_ZOOM } from './ArrangeView';
+import { commandById, isMac } from './commands';
 import { confirmDestructive } from './confirm';
 import { AutoIcon, Check, DrawIcon, MuteIcon, Copy, GridIcon, Mixer, More, Pencil, Redo, Scissors, TimelineIcon, Trash, Undo, ZoomIn, ZoomOut } from './icons';
-import { useSmall } from './hooks';
-import { IconBtn, PillGroup, Spacer, iconColor } from './kit';
+import { useAppDims, useSmall } from './hooks';
+import { Txt } from './kit';
+
+// The bar under the arrangement. Phone: two rows of big captioned buttons (Karl: "the tool buttons are too small"), the tools
+// of the moment on top (scrolling sideways when they do not fit), the views, undo and zoom below. Desktop: Live's look, square
+// lit buttons in segments and a status line that names the button under the mouse with its shortcut (Live's info view), or
+// what is selected.
+
+type Mode = 'phone' | 'desk';
+
+/** The desktop status line: what the mouse is over. */
+const HintCtx = createContext<(text: string | null) => void>(() => {});
+
+interface ToolProps {
+  mode: Mode;
+  /** Accessibility label and the status line text. */
+  label: string;
+  /** Caption under the icon on a phone (and next to it on the desktop with `text`); the label when not given. */
+  caption?: string;
+  icon: (color: string, size: number) => ReactNode;
+  /** A command id: its shortcut goes into the status line. */
+  cmd?: string;
+  on?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  /** Desktop: caption next to the icon. */
+  text?: boolean;
+  /** Phone: share the row's width. */
+  grow?: boolean;
+  onPress: () => void;
+}
+
+function hintText(label: string, cmd?: string): string {
+  const key = cmd ? commandById(cmd)?.keys?.[0] : undefined;
+  return key ? `${label}  ·  ${shortcutText(key, isMac())}` : label;
+}
+
+function Tool({ mode, label, caption, icon, cmd, on, danger, disabled, text, grow, onPress }: ToolProps) {
+  const hint = useContext(HintCtx);
+  const phone = mode === 'phone';
+  const color = danger ? C.danger : on ? (phone ? C.accent : C.accentInk) : C.text;
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityState={on === undefined ? { disabled } : { selected: on, disabled }}
+      disabled={disabled}
+      onPress={() => {
+        hint(null); // the button may vanish with the selection, and then no hover-out arrives
+        onPress();
+      }}
+      onHoverIn={() => hint(hintText(label, cmd))}
+      onHoverOut={() => hint(null)}
+      style={(st) => {
+        const hovered = (st as { hovered?: boolean }).hovered;
+        return phone
+          ? [s.pTool, grow && s.pGrow, on && s.pOn, st.pressed && s.pPressed, disabled && s.off]
+          : [s.dTool, text && s.dText, hovered && !on && s.dHover, on && s.dOn, st.pressed && s.dPressed, disabled && s.off];
+      }}
+    >
+      {icon(color, phone ? 22 : 19)}
+      {phone ? (
+        <Txt numberOfLines={1} style={[s.pCap, on && { color: C.accent }, danger && { color: C.danger }]}>
+          {caption ?? label}
+        </Txt>
+      ) : (
+        text && <Txt style={[s.dCap, { color }]}>{caption ?? label}</Txt>
+      )}
+    </Pressable>
+  );
+}
+
+/** Desktop: buttons that belong together in one framed segment, Live style. */
+function Seg({ children }: { children: ReactNode }) {
+  return <View style={s.seg}>{children}</View>;
+}
+
+/** Phone: a thin line between tool groups. */
+const Gap = () => <View style={s.pSep} />;
+
+/** What is selected, for the status line when the mouse is over nothing. */
+function useSelectionText(): string {
+  return useStore((st) => {
+    const ids = selectedClipIds(st);
+    if (st.view === 'arrange' && ids.length > 1) return `${ids.length} Clips ausgewählt`;
+    for (const t of st.project.tracks) {
+      const clip = ids.length === 1 ? t.clips.find((c) => c.id === ids[0]) : undefined;
+      if (!clip) continue;
+      const name = clip.notes ? 'MIDI-Clip' : (st.samples.find((x) => x.id === clip.sampleId)?.name.replace(/\.[a-z0-9]+$/i, '') ?? 'Clip');
+      const end = clip.start + clip.length;
+      return `${t.name} › ${name}  ·  Takt ${+(clip.start + 1).toFixed(2)} – ${+(end + 1).toFixed(2)}`;
+    }
+    const track = st.project.tracks.find((t) => t.id === st.selectedTrackId);
+    if (track) return `Spur: ${track.name}`;
+    return isMac() ? 'Rechtsklick oder ⌃-Klick öffnet die Befehle' : 'Rechtsklick öffnet die Befehle';
+  });
+}
 
 export function BottomBar() {
   const view = useStore((s) => s.view);
@@ -25,167 +122,170 @@ export function BottomBar() {
     return picked.length > 0 && picked.every((c) => c.muted);
   });
   const drawMode = useStore((s) => s.drawMode);
-  const selectedCount = useStore((s) => selectedClipIds(s).length);
   const canUndo = useStore((s) => s.canUndo);
   const canRedo = useStore((s) => s.canRedo);
   const hasSelectedTrack = useStore((s) => s.project.tracks.some((t) => t.id === s.selectedTrackId));
   const insets = useSafeAreaInsets();
   const small = useSmall();
-
-  const tools = (
-    <>
-      {view === 'arrange' && (
-        <PillGroup>
-          <IconBtn
-            accessibilityLabel="Mehrfachauswahl"
-            accessibilityState={{ selected: multiSelect }}
-            onPress={() => {
-              setState({ multiSelect: !multiSelect });
-              if (multiSelect) setClipSelection(selectedClipId);
-            }}
-          >
-            <Check size={16} color={iconColor(multiSelect)} />
-          </IconBtn>
-          <IconBtn accessibilityLabel="Automations-Modus" accessibilityState={{ selected: autoMode }} onPress={() => setState({ autoMode: !autoMode })}>
-            <AutoIcon size={16} color={iconColor(autoMode)} />
-          </IconBtn>
-          <IconBtn accessibilityLabel="Zeichenmodus" accessibilityState={{ selected: drawMode }} onPress={() => setState({ drawMode: !drawMode })}>
-            <DrawIcon size={16} color={iconColor(drawMode)} />
-          </IconBtn>
-        </PillGroup>
-      )}
-
-      {view === 'arrange' && selectedClipId && (
-        <PillGroup>
-          <IconBtn accessibilityLabel={clipMuted ? 'Clip einschalten' : 'Clip stummschalten'} accessibilityState={{ selected: clipMuted }} onPress={toggleMuteSelectedClips}>
-            <MuteIcon size={16} color={iconColor(clipMuted)} />
-          </IconBtn>
-          <IconBtn accessibilityLabel="Teilen" onPress={splitSelectedClip}>
-            <Scissors size={16} />
-          </IconBtn>
-          <IconBtn accessibilityLabel="Duplizieren" onPress={duplicateSelectedClip}>
-            <Copy size={16} />
-          </IconBtn>
-          <IconBtn accessibilityLabel="Löschen" onPress={deleteSelectedClip}>
-            <Trash size={16} />
-          </IconBtn>
-          <IconBtn accessibilityLabel="Clip: Länge & Tempo" onPress={() => setState({ panel: 'clip' })}>
-            <More size={16} />
-          </IconBtn>
-        </PillGroup>
-      )}
-
-      {view === 'arrange' && !selectedClipId && hasSelectedTrack && (
-        <PillGroup>
-          <IconBtn accessibilityLabel="Spur bearbeiten" onPress={() => setState({ panel: 'track' })}>
-            <Pencil size={16} />
-          </IconBtn>
-          <IconBtn accessibilityLabel="Spur duplizieren" onPress={duplicateSelectedTrack}>
-            <Copy size={16} />
-          </IconBtn>
-          <IconBtn accessibilityLabel="Spur löschen" onPress={() => void deleteSelectedTrack(confirmDestructive)}>
-            <Trash size={16} color={C.danger} />
-          </IconBtn>
-        </PillGroup>
-      )}
-
-      {!small && <Spacer />}
-
-      {view === 'arrange' && (
-        <PillGroup>
-          <IconBtn accessibilityLabel="Herauszoomen" onPress={() => setState({ zoom: Math.max(MIN_ZOOM, zoom / 1.4) })}>
-            <ZoomOut size={18} />
-          </IconBtn>
-          <IconBtn accessibilityLabel="Hineinzoomen" onPress={() => setState({ zoom: Math.min(MAX_ZOOM, zoom * 1.4) })}>
-            <ZoomIn size={18} />
-          </IconBtn>
-        </PillGroup>
-      )}
-    </>
-  );
+  const wide = useAppDims().width >= 1000;
+  const selection = useSelectionText();
+  const [hint, setHint] = useState<string | null>(null);
+  const mode: Mode = small ? 'phone' : 'desk';
+  const arrange = view === 'arrange';
 
   const switchView = (v: 'arrange' | 'session') => {
     if (v === view) return;
     engine.stop();
     setState({ view: v, armedSampleId: null });
   };
+  const zoomBy = (f: number) => setState({ zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * f)) });
+
+  const t = (props: Omit<ToolProps, 'mode'>) => <Tool key={props.label} mode={mode} {...props} />;
+
+  const mixer = t({ label: 'Mixer', text: wide, grow: true, cmd: 'mixer', on: mixerOpen, icon: (c, z) => <Mixer size={z} color={c} />, onPress: () => setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' })) });
+  const arrBtn = t({ label: 'Arrangement', caption: small ? 'Arrange' : 'Arrangement', text: wide, grow: true, cmd: 'view', on: arrange, icon: (c, z) => <TimelineIcon size={z} color={c} />, onPress: () => switchView('arrange') });
+  const sesBtn = t({ label: 'Session-Grid', caption: 'Session', text: wide, grow: true, cmd: 'view', on: !arrange, icon: (c, z) => <GridIcon size={z} color={c} />, onPress: () => switchView('session') });
+  const undoBtn = t({ label: 'Rückgängig', caption: 'Zurück', grow: true, cmd: 'undo', disabled: !canUndo, icon: (c, z) => <Undo size={z} color={c} />, onPress: undo });
+  const redoBtn = t({ label: 'Wiederholen', caption: 'Vor', grow: true, cmd: 'redo', disabled: !canRedo, icon: (c, z) => <Redo size={z} color={c} />, onPress: redo });
+  const zoomOut = t({ label: 'Herauszoomen', caption: 'Zoom −', grow: true, cmd: 'zoomOut', icon: (c, z) => <ZoomOut size={z} color={c} />, onPress: () => zoomBy(1 / 1.4) });
+  const zoomIn = t({ label: 'Hineinzoomen', caption: 'Zoom +', grow: true, cmd: 'zoomIn', icon: (c, z) => <ZoomIn size={z} color={c} />, onPress: () => zoomBy(1.4) });
+
+  const modes = [
+    t({
+      label: 'Mehrfachauswahl',
+      caption: 'Auswahl',
+      on: multiSelect,
+      icon: (c, z) => <Check size={z} color={c} />,
+      onPress: () => {
+        setState({ multiSelect: !multiSelect });
+        if (multiSelect) setClipSelection(selectedClipId);
+      },
+    }),
+    t({ label: 'Automations-Modus', caption: 'Automation', cmd: 'autoMode', on: autoMode, icon: (c, z) => <AutoIcon size={z} color={c} />, onPress: () => setState({ autoMode: !autoMode }) }),
+    t({ label: 'Zeichenmodus', caption: 'Zeichnen', cmd: 'drawMode', on: drawMode, icon: (c, z) => <DrawIcon size={z} color={c} />, onPress: () => setState({ drawMode: !drawMode }) }),
+  ];
+  const clipTools = arrange && selectedClipId
+    ? [
+        t({ label: clipMuted ? 'Clip einschalten' : 'Clip stummschalten', caption: 'Stumm', cmd: 'muteClip', on: clipMuted, icon: (c, z) => <MuteIcon size={z} color={c} />, onPress: toggleMuteSelectedClips }),
+        t({ label: 'Teilen', cmd: 'split', icon: (c, z) => <Scissors size={z} color={c} />, onPress: splitSelectedClip }),
+        t({ label: 'Duplizieren', caption: 'Kopie', cmd: 'duplicate', icon: (c, z) => <Copy size={z} color={c} />, onPress: duplicateSelectedClip }),
+        t({ label: 'Löschen', cmd: 'delete', icon: (c, z) => <Trash size={z} color={c} />, onPress: deleteSelectedClip }),
+        t({ label: 'Clip: Länge & Tempo', caption: 'Clip …', cmd: 'clipView', icon: (c, z) => <More size={z} color={c} />, onPress: () => setState({ panel: 'clip' }) }),
+      ]
+    : [];
+  const trackTools = arrange && !selectedClipId && hasSelectedTrack
+    ? [
+        t({ label: 'Spur bearbeiten', caption: 'Spur …', cmd: 'rename', icon: (c, z) => <Pencil size={z} color={c} />, onPress: () => setState({ panel: 'track' }) }),
+        t({ label: 'Spur duplizieren', caption: 'Kopie', cmd: 'duplicate', icon: (c, z) => <Copy size={z} color={c} />, onPress: duplicateSelectedTrack }),
+        t({ label: 'Spur löschen', caption: 'Löschen', danger: true, icon: (c, z) => <Trash size={z} color={c} />, onPress: () => void deleteSelectedTrack(confirmDestructive) }),
+      ]
+    : [];
+
+  if (small) {
+    return (
+      <View style={[s.phone, { paddingBottom: 6 + insets.bottom }]}>
+        {arrange && (
+          // The tools of the moment scroll sideways when they do not fit (the edge fade shows there is more).
+          <View style={s.pToolRow}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.pScroll}>
+              {modes}
+              {clipTools.length > 0 && <Gap />}
+              {clipTools}
+              {trackTools.length > 0 && <Gap />}
+              {trackTools}
+            </ScrollView>
+            <View pointerEvents="none" style={s.fade}>
+              <Svg width="100%" height="100%">
+                <Defs>
+                  <LinearGradient id="bar-fade" x1="0" y1="0" x2="1" y2="0">
+                    <Stop offset="0" stopColor={C.bg} stopOpacity={0} />
+                    <Stop offset="1" stopColor={C.bg} stopOpacity={1} />
+                  </LinearGradient>
+                </Defs>
+                <Rect width="100%" height="100%" fill="url(#bar-fade)" />
+              </Svg>
+            </View>
+          </View>
+        )}
+        <View style={s.pNavRow}>
+          {mixer}
+          {arrBtn}
+          {sesBtn}
+          {undoBtn}
+          {redoBtn}
+          {arrange && zoomOut}
+          {arrange && zoomIn}
+        </View>
+      </View>
+    );
+  }
 
   return (
-    <View style={[s.bar, small && s.barSm, { paddingBottom: 8 + insets.bottom }]}>
-      <PillGroup>
-        {/* a second tap closes it again, like Live's view buttons */}
-        <IconBtn
-          accessibilityLabel="Mixer"
-          accessibilityState={{ selected: mixerOpen }}
-          onPress={() => setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' }))}
-        >
-          <Mixer size={18} color={iconColor(mixerOpen)} />
-        </IconBtn>
-      </PillGroup>
-      <PillGroup>
-        <IconBtn accessibilityLabel="Arrangement" onPress={() => switchView('arrange')}>
-          <TimelineIcon size={18} color={iconColor(view === 'arrange')} />
-        </IconBtn>
-        <IconBtn accessibilityLabel="Session-Grid" onPress={() => switchView('session')}>
-          <GridIcon size={18} color={iconColor(view === 'session')} />
-        </IconBtn>
-      </PillGroup>
-
-      <PillGroup>
-        <IconBtn accessibilityLabel="Rückgängig" disabled={!canUndo} onPress={undo}>
-          <Undo size={16} />
-        </IconBtn>
-        <IconBtn accessibilityLabel="Wiederholen" disabled={!canRedo} onPress={redo}>
-          <Redo size={16} />
-        </IconBtn>
-      </PillGroup>
-
-      {small ? (
-        // A phone has room for the fixed groups only: the tools of the moment scroll sideways (the edge
-        // fade shows there is more), so nothing is cut off at the screen edge.
-        <View style={s.scrollWrap}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.scroll}>
-            {tools}
-          </ScrollView>
-          <View pointerEvents="none" style={s.fade}>
-            <Svg width="100%" height="100%">
-              <Defs>
-                <LinearGradient id="bar-fade" x1="0" y1="0" x2="1" y2="0">
-                  <Stop offset="0" stopColor={C.bg} stopOpacity={0} />
-                  <Stop offset="1" stopColor={C.bg} stopOpacity={1} />
-                </LinearGradient>
-              </Defs>
-              <Rect width="100%" height="100%" fill="url(#bar-fade)" />
-            </Svg>
-          </View>
+    <HintCtx.Provider value={setHint}>
+      <View style={[s.desk, { paddingBottom: 7 + insets.bottom }]}>
+        <Seg>{mixer}</Seg>
+        <Seg>
+          {arrBtn}
+          {sesBtn}
+        </Seg>
+        <Seg>
+          {undoBtn}
+          {redoBtn}
+        </Seg>
+        {arrange && <Seg>{modes}</Seg>}
+        {clipTools.length > 0 && <Seg>{clipTools}</Seg>}
+        {trackTools.length > 0 && <Seg>{trackTools}</Seg>}
+        <View style={s.status}>
+          <Txt numberOfLines={1} style={[s.statusText, hint !== null && { color: C.text }]}>
+            {hint ?? selection}
+          </Txt>
         </View>
-      ) : (
-        tools
-      )}
-    </View>
+        {arrange && (
+          <Seg>
+            {zoomOut}
+            {zoomIn}
+          </Seg>
+        )}
+      </View>
+    </HintCtx.Provider>
   );
 }
 
 const s = StyleSheet.create({
-  barSm: { gap: 4, paddingHorizontal: 8 },
-  scrollWrap: { flex: 1, minWidth: 0 },
-  scroll: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 18 },
-  fade: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    right: 0,
-    width: 18,
-  },
-  bar: {
+  off: { opacity: 0.35 },
+
+  // Phone
+  phone: { paddingTop: 6, paddingHorizontal: 6, gap: 4, borderTopWidth: 1, borderTopColor: C.lineSoft, backgroundColor: C.bg, zIndex: 5 },
+  pToolRow: { minWidth: 0 },
+  pScroll: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 24 },
+  pNavRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  pTool: { width: 62, height: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 3, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line },
+  pGrow: { flex: 1, width: undefined, minWidth: 0 },
+  pOn: { backgroundColor: 'rgba(198,255,61,0.13)', borderColor: 'rgba(198,255,61,0.45)' },
+  pPressed: { backgroundColor: C.panel2 },
+  pCap: { ...font(600), fontSize: 10, color: C.muted, letterSpacing: 0.1 },
+  pSep: { width: 1, height: 34, marginHorizontal: 3, backgroundColor: C.line },
+  fade: { position: 'absolute', top: 0, bottom: 0, right: 0, width: 24 },
+
+  // Desktop (Live)
+  desk: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingTop: 8,
-    paddingHorizontal: 12,
+    paddingTop: 7,
+    paddingHorizontal: 10,
     borderTopWidth: 1,
-    borderTopColor: C.lineSoft,
-    backgroundColor: C.bg,
+    borderTopColor: C.line,
+    backgroundColor: '#141417',
     zIndex: 5,
   },
+  seg: { flexDirection: 'row', gap: 1, padding: 1, borderRadius: 6, backgroundColor: '#0a0a0c', borderWidth: 1, borderColor: C.line },
+  dTool: { minWidth: 40, height: 34, paddingHorizontal: 10, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', borderRadius: 4, backgroundColor: '#232328' },
+  dText: { paddingHorizontal: 12 },
+  dHover: { backgroundColor: '#2e2e35' },
+  dOn: { backgroundColor: C.accent },
+  dPressed: { opacity: 0.8 },
+  dCap: { ...font(600), fontSize: 12 },
+  status: { flex: 1, minWidth: 0, height: 34, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 6, backgroundColor: '#0a0a0c', borderWidth: 1, borderColor: C.lineSoft },
+  statusText: { ...mono(), fontSize: 12, color: C.muted },
 });

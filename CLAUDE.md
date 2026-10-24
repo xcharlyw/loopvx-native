@@ -99,6 +99,15 @@ types "∫" on a Mac); named keys check Shift only when the spec sets it. Shortc
 page, so tracks also have Alt+T / Alt+Shift+T and a new project is Cmd/Ctrl+Alt+N. Own additions (no Live default): Cmd+Shift+K metronome, Cmd+Shift+L loop on/off, Cmd+I marker,
 ↑/↓ select track, ? shortcut list. Keys typed into inputs are ignored; Space on a focused button is left to the button.
 
+**Context menu** (Karl: "Ctrl+click with the mouse, the shortcuts like Ableton"): a right click, or Ctrl+click on a Mac (the browser turns it into `contextmenu`), on a clip,
+a track header or an empty lane in the arrangement opens Live's context menu (`ContextMenu.tsx`, mounted in `Shell`; web only, a finger's long press keeps its own action). It
+first selects what was clicked (a clip already in the selection keeps the selection; on a lane the playhead goes to the click, like Live's insert marker, so Einfügen and
+MIDI-Clip einfügen land there), then lists commands of `COMMANDS` with their shortcuts (`MenuItem` of the menu bar). Which commands: pure `contextItems` in `lib/contextMenu.ts`
+(tested; clip: Ausschneiden … Loop auf Auswahl, MIDI clips Quantisieren + Piano Roll, audio clips Slicen; track: umbenennen, duplizieren, löschen, gruppieren, einfrieren …;
+lane: Einfügen, Marker, Spuren einfügen), `menuPosition` keeps it on screen. Targets are marked with `ctxProps(kind, id)` (`ctxProps.ts`: RN-web `dataSet` → `data-ctx` /
+`data-ctxid`), one capture listener finds them with `elementsFromPoint` (so a right click on the open menu's backdrop opens the menu for what is below). New commands for it:
+`cut` (Cmd/Ctrl+X, `cutSelectedClips`), `deleteTrack`, `clipProps`, `pianoRoll`. Checked in Chromium with right clicks (Ctrl+click on a Mac not tried: no Mac in the sandbox).
+
 ## Plugin skin (mixer and device cards)
 
 `src/ui/skin.tsx`: `PluginFrame` (vertical gradient panel with a lit top edge, `SKIN` colours), `Lcd` (green-on-black read-out), `LedMeter` (segmented ladder -48..+3 dB, yellow
@@ -111,8 +120,12 @@ source card (Live's device chain), otherwise they stack.
 ## Phone layout (iPhone, 430 pt and below)
 
 Karl works on a wide iPhone (Pro Max, 430 pt). Checked with Playwright `devices['iPhone 14 Pro Max']`:
-- **BottomBar**: Mixer, Arrangement/Session and Undo/Redo stay fixed; the tools of the moment (multi-select/automation/draw, clip or track tools incl. delete, zoom) sit in a
-  horizontal `ScrollView` with an SVG fade on its right edge, so nothing is cut off at the screen edge (it used to overflow by ~60 pt).
+- **BottomBar** (Karl: "the tool buttons at the bottom are too small"): two rows of captioned buttons (icon + German word, 50 pt high): on top the tools of the moment
+  (Auswahl / Automation / Zeichnen, then the clip tools Stumm / Teilen / Kopie / Löschen / Clip … or the track tools), 62 pt wide in a horizontal `ScrollView` with an SVG
+  fade on its right edge; below the fixed row Mixer / Arrange / Session / Zurück / Vor / Zoom − / Zoom + sharing the width. The tool row is hidden in Session view.
+  **Desktop** (Karl: "not so small, more like Ableton"): Live's look, square buttons (34 px, 19 px icons) in framed segments, the lit one filled in lime, labels on
+  Mixer / Arrangement / Session from 1000 px, and a **status line** (Live's info view): the button under the mouse with its shortcut (from `COMMANDS`), else the selection
+  ("Track › Clip · Takt 1 – 5", "Spur: …") or the hint that a right click opens the commands.
 - **FABs** (`PromptBar` closed, `small`): a round ✦ button (Arrangement) and a compact "✦ Vocals" pill (44 pt high) instead of two wide pills; the session grid has 76 px bottom padding.
 - **AI Vocals sheet**: essentials always visible (prompt, text, length, Nur Vocals, preset); the rest is behind three tabs "Text-Ideen" / "Stil & Sprache" (count of active picks) /
   the voice name, one open at a time (`section`); the body scrolls inside 66 % of the screen height.

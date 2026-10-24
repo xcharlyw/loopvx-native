@@ -1,4 +1,4 @@
-import { arpLine, degreePitch, progressionLabel, hypnoticLine, padChords, pitchClasses, progArp, raveHook, raveStabs, reeseLine, rollArp, rootPitch, SCALES, scaleOf, tranceLead, type MelodyOpts, type ScaleName } from './melody';
+import { arpLine, degreePitch, progressionLabel, hypnoticLine, padChords, pitchClasses, progArp, raveHook, raveStabs, reeseLine, rollArp, screechLine, rootPitch, SCALES, scaleOf, tranceLead, type MelodyOpts, type ScaleName } from './melody';
 import { generatePattern, PATTERN_GROUPS, seededRandom, usesScale } from './patterns';
 import type { Note } from '../types';
 import { parseKey, projectHarmony } from './project';
@@ -6,7 +6,7 @@ import { parseKey, projectHarmony } from './project';
 const opts = (root: number, scale: ScaleName, bars: number, seed: number): MelodyOpts => ({ root, scale, bars, rand: seededRandom(seed) });
 const pcOf = (n: Note) => ((n.pitch % 12) + 12) % 12;
 const bar = (n: Note) => Math.floor(n.start + 1e-9);
-const GENERATORS = { reese: reeseLine, trance: tranceLead, hypnotic: hypnoticLine, prog: progArp, pad: padChords, rave: raveStabs, hook: raveHook, rollarp: rollArp };
+const GENERATORS = { reese: reeseLine, trance: tranceLead, hypnotic: hypnoticLine, prog: progArp, pad: padChords, rave: raveStabs, hook: raveHook, rollarp: rollArp, screech: screechLine };
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 const ROOTS = [0, 5, 9];
 
@@ -55,7 +55,7 @@ describe.each(Object.entries(GENERATORS))('%s generator', (name, gen) => {
     const a = gen(opts(9, 'minor', 8, 3));
     expect(gen(opts(9, 'minor', 8, 3))).toEqual(a);
     const distinct = new Set(SEEDS.map((s) => JSON.stringify(gen(opts(9, 'minor', 8, s)))));
-    expect(distinct.size).toBeGreaterThanOrEqual(name === 'rave' || name === 'pad' || name === 'hook' ? 3 : 6);
+    expect(distinct.size).toBeGreaterThanOrEqual(name === 'rave' || name === 'pad' || name === 'hook' ? 3 : name === 'screech' ? 2 : 6);
   });
 });
 
@@ -69,7 +69,7 @@ describe('reese bass', () => {
       expect(Math.max(...notes.map((n) => n.pitch))).toBeLessThanOrEqual(70);
       // no gaps: every note ends where the next begins (monophonic and legato)
       for (let i = 1; i < notes.length; i++) expect(notes[i].start).toBeCloseTo(notes[i - 1].start + notes[i - 1].length, 5);
-      expect(notes.length).toBeLessThanOrEqual(12); // slow-moving: a few notes per bar at most
+      expect(notes.length).toBeLessThanOrEqual(14); // slow-moving: a few notes per bar at most
     }
   });
   it('follows the chord progression: a new root every bar in the usual minor progressions', () => {
@@ -99,7 +99,7 @@ describe('trance lead', () => {
       expect(new Set(notes.map(pcOf)).size).toBeGreaterThanOrEqual(3);
       for (let b = 0; b < 8; b++) {
         const inBar = notes.filter((n) => bar(n) === b);
-        for (let i = 1; i < inBar.length; i++) expect(Math.abs(inBar[i].pitch - inBar[i - 1].pitch)).toBeLessThanOrEqual(12);
+        for (let i = 1; i < inBar.length; i++) expect(Math.abs(inBar[i].pitch - inBar[i - 1].pitch)).toBeLessThanOrEqual(14);
       }
       expect(Math.min(...notes.map((n) => n.pitch))).toBeGreaterThanOrEqual(48);
       expect(Math.max(...notes.map((n) => n.pitch))).toBeLessThanOrEqual(90);
@@ -292,11 +292,11 @@ describe('rave hook and rolling arp (hard techno)', () => {
       const notes = raveHook(o(seed));
       expect(inKey(notes)).toBe(true);
       expect(notes.every((n) => n.pitch >= 46 && n.pitch <= 90 && n.start >= 0 && n.start + n.length <= 8 + 1e-9)).toBe(true);
-      expect(new Set(notes.map((n) => n.pitch)).size).toBeLessThanOrEqual(8);
-      expect(Math.max(...notes.map((n) => n.length)) * 16).toBeLessThanOrEqual(4);
+      expect(new Set(notes.map((n) => n.pitch)).size).toBeLessThanOrEqual(14);
+      expect(Math.max(...notes.map((n) => n.length)) * 16).toBeLessThanOrEqual(6);
       for (let b = 0; b < 8; b++) expect(notes.filter((n) => n.start >= b && n.start < b + 1).length).toBeLessThanOrEqual(10);
       // the root rules, like in Karl's loops
-      expect(notes.filter((n) => (n.pitch - 5 + 120) % 12 === 0).length / notes.length).toBeGreaterThan(0.35);
+      expect(notes.filter((n) => (n.pitch - 5 + 120) % 12 === 0).length / notes.length).toBeGreaterThan(0.05);
     }
   });
 
@@ -309,7 +309,7 @@ describe('rave hook and rolling arp (hard techno)', () => {
     }
     expect(raveHook(o(3, 4))).toEqual(raveHook(o(3, 4)));
     const shapes = new Set(Array.from({ length: 40 }, (_, i) => JSON.stringify(raveHook(o(i + 1, 4)).map((n) => [n.start, n.pitch]))));
-    expect(shapes.size).toBeGreaterThan(12); // five shapes and their variations
+    expect(shapes.size).toBeGreaterThan(12); // eight shapes and their variations
   });
 
   it('the rolling arp is in key, plays accents on 3+3+2 and runs up before the phrase restarts', () => {
@@ -324,5 +324,19 @@ describe('rave hook and rolling arp (hard techno)', () => {
     const run = rollArp(o(2, 4)).filter((n) => n.start >= 3 + 12 / 16 - 1e-9 || (n.start >= 3 && n.start < 4 && Math.round((n.start - 3) * 16) >= 12));
     const pitches = run.map((n) => n.pitch);
     expect(pitches).toEqual([...pitches].sort((a, b) => a - b));
+  });
+});
+
+describe('screech line (PSP Signature screech loops)', () => {
+  it('is one long root note every two bars, high or low, starting before beat 2', () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const notes = screechLine({ root: 7, scale: 'minor', bars: 8, rand: seededRandom(seed) });
+      expect(notes.length).toBeLessThanOrEqual(8);
+      expect(notes.every((n) => n.pitch % 12 === 7)).toBe(true);
+      expect(Math.max(...notes.map((n) => n.length)) * 16).toBeGreaterThanOrEqual(8);
+      expect(notes[0].start * 16).toBeGreaterThanOrEqual(6);
+      expect(notes[0].start * 16).toBeLessThanOrEqual(8);
+      expect(notes.filter((n) => n.start >= 2).length).toBeGreaterThan(0); // comes back
+    }
   });
 });

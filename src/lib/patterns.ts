@@ -1,10 +1,10 @@
 import type { Note } from '../types';
-import { arpLine, hypnoticLine, padChords, progArp, raveHook, raveStabs, reeseLine, rollArp, tranceLead, type MelodyOpts, type ScaleName } from './melody';
+import { arpLine, hypnoticLine, padChords, progArp, raveHook, raveStabs, reeseLine, rollArp, screechLine, tranceLead, type MelodyOpts, type ScaleName } from './melody';
 
 // Pattern generator for MIDI clips: hard techno building blocks in a minor key.
 // Pure and seeded, so "Würfeln" gives a new variation and tests stay deterministic.
 
-export type PatternStyle = 'rumble' | 'offbeat' | 'reese' | 'acid' | 'arp' | 'prog' | 'trance' | 'hypnotic' | 'pad' | 'stabs' | 'rave' | 'hook' | 'rollarp' | 'kick' | 'hat' | 'clap' | 'hats16' | 'kit-techno' | 'kit-rolling' | 'kit-minimal';
+export type PatternStyle = 'rumble' | 'offbeat' | 'reese' | 'acid' | 'arp' | 'prog' | 'trance' | 'hypnotic' | 'pad' | 'stabs' | 'rave' | 'hook' | 'rollarp' | 'screech' | 'kick' | 'hat' | 'clap' | 'hats16' | 'kit-techno' | 'kit-rolling' | 'kit-minimal';
 
 /** For synth tracks, grouped the way the generator sheet shows them. */
 export const PATTERN_GROUPS: { label: string; styles: { id: PatternStyle; label: string }[] }[] = [
@@ -22,6 +22,7 @@ export const PATTERN_GROUPS: { label: string; styles: { id: PatternStyle; label:
     styles: [
       { id: 'hook', label: 'Rave-Hook' },
       { id: 'rollarp', label: 'Rolling Arp' },
+      { id: 'screech', label: 'Screech-Linie' },
       { id: 'trance', label: 'Trance-Lead' },
       { id: 'hypnotic', label: 'Hypnotic' },
       { id: 'arp', label: 'Arp' },
@@ -41,7 +42,7 @@ export const PATTERN_GROUPS: { label: string; styles: { id: PatternStyle; label:
 export const PATTERN_STYLES = PATTERN_GROUPS.flatMap((g) => g.styles);
 
 /** Styles that follow the chosen scale and chord progression (the others are fixed minor patterns). */
-const MELODIC: Partial<Record<PatternStyle, (o: MelodyOpts) => Note[]>> = { arp: arpLine, reese: reeseLine, trance: tranceLead, hypnotic: hypnoticLine, prog: progArp, pad: padChords, rave: raveStabs, hook: raveHook, rollarp: rollArp };
+const MELODIC: Partial<Record<PatternStyle, (o: MelodyOpts) => Note[]>> = { arp: arpLine, reese: reeseLine, trance: tranceLead, hypnotic: hypnoticLine, prog: progArp, pad: padChords, rave: raveStabs, hook: raveHook, rollarp: rollArp, screech: screechLine };
 export const usesScale = (style: PatternStyle) => style in MELODIC;
 
 /** For sample instruments: one drum sound per track, on the sample's own pitch (C3). */

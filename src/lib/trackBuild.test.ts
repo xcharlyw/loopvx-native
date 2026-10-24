@@ -67,7 +67,7 @@ describe('recipe', () => {
 
   it('the melody style follows the sound when the plan names none', () => {
     expect(leadStyleFor('ht-rave-stab')).toBe('rave');
-    expect(leadStyleFor('ht-screech-siren')).toBe('hook');
+    expect(leadStyleFor('ht-screech-siren')).toBe('screech');
     expect(leadStyleFor('ht-rave-lead')).toBe('hook');
     expect(leadStyleFor(undefined)).toBe('hook');
   });

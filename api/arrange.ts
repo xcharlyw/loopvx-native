@@ -50,7 +50,7 @@ Answer ONLY with one JSON object, no prose, of this shape:
     { "type": "intro" | "build" | "drop" | "break" | "outro", "bars": number, "name": string, "mute": string[] }
   ],
   "styles": {
-    "lead": "hook" | "rollarp" | "trance" | "hypnotic" | "arp" | "prog" | "stabs" | "rave",
+    "lead": "hook" | "rollarp" | "screech" | "trance" | "hypnotic" | "arp" | "prog" | "stabs" | "rave",
     "drums": "kit-techno" | "kit-rolling" | "kit-minimal"
   },
   "addRoles": string[],         // new MIDI tracks to create, subset of ["drums","lead","pad"] (never "bass": the user's kick samples carry the bass): ONLY roles the request needs and the project lacks; [] when the existing tracks are enough
@@ -78,7 +78,7 @@ Name the sections like a DJ would read them ("Intro", "Build 1", "Drop 1", "Brea
 For "track" plan a club tune a DJ can mix (Beatport style): intro of drums only to mix in (kick, hat, top loop; mute "lead", "vocal"),
 a build that adds the synth, drop 1 with everything, a break without kick (mute "kickLoop"; synth and vocal carry it),
 a short build, drop 2 (styles may change), an outro of drums only to mix out. Roles of the built tracks for "mute": kick = "kickLoop", offbeat hat and top loop = "topLoop", synth = "lead", vocal = "vocal". The section bars roughly fill the minutes (bars = minutes * BPM / 4);
-the app fits them exactly. "addRoles" may only contain "pad". The melody plays styles.lead: "hook" (default, a hammering rave hook that comes back in every drop), "rollarp" (rolling 16th arp), "rave" (chord stabs), "hypnotic" (dark, minimal), "trance" (uplifting).
+the app fits them exactly. "addRoles" may only contain "pad". The melody plays styles.lead: "hook" (default, a hammering rave hook that comes back in every drop), "rollarp" (rolling 16th arp), "screech" (ONE long note for screech sounds), "rave" (chord stabs), "hypnotic" (dark, minimal), "trance" (uplifting).
 When REFERENCE TUNES are given (measured from finished tracks the user picked as inspiration), the "sections" follow them: the same
 order of section types and the same shape (where the kick drops out, how long intro, breaks and drops are relative to the tune, which
 parts are left out = "mute"), averaged over the references, scaled to the requested length (the app keeps the proportions). Name the

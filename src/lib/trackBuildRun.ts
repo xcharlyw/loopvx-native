@@ -10,6 +10,8 @@ import { prepareArrange } from './arrangePrep';
 import { startProgress } from './exportProgressRun';
 import { trackKind, uid } from './project';
 import type { RefAnalysis } from './refRun';
+import { isMaterial, kitKey, type Kit } from './kit';
+import { prepareKit } from './kitRun';
 import { referenceTrack, withReferenceTracks, withoutReferences } from './refTunes';
 import { seededRandom } from './patterns';
 import { getState, setState, updateProject } from './store';
@@ -75,7 +77,9 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   const bpm = plan.bpm ?? current.bpm;
   const seed = Math.floor(Math.random() * 2 ** 31);
   // Library vocals only when they were asked for: an AI vocal is made afterwards, "none" means none.
-  const usable = recipe.vocal === 'library' ? pool : pool.filter((s) => s.category !== 'vocal');
+  // Only real pack material (no stems, renders, takes or generated voices: kit.ts).
+  const material = pool.filter(isMaterial);
+  const usable = recipe.vocal === 'library' ? material : material.filter((s) => s.category !== 'vocal');
   const styles: ArrangeStyles = { ...plan.styles, bass: bassStyle(recipe, plan.styles), lead: plan.styles.lead ?? leadStyleFor(recipe.synth === 'synth' ? recipe.sound : undefined) };
   const base: Project = { ...current, bpm, ...(plan.key && plan.key !== current.key ? { key: plan.key, scale: undefined } : {}) };
   const skeleton = buildSkeleton(base, usable, recipe, { seed, bass: styles.bass });
@@ -87,6 +91,15 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
     source = { ...source, key: prep.key, scale: undefined };
     keyNote = ` Tonart ${prep.key} ${prep.keyFrom === 'name' ? 'aus dem Namen deines Synth-Loops' : 'aus deinem Synth-Loop erkannt'}.`;
   }
+  // The top loop and the vocal come from one kit; without a key from the text or the user's loops, the kit's synth loop sets it
+  // (the generated rumble and melody then play in it, and the vocal fits it).
+  const kitRes = await prepareKit(prep.samples, { bpm, key: plan.key ?? prep.key, seed });
+  const kit: Kit = { ...(kitRes.kit.top ? { top: kitRes.kit.top } : {}), ...(kitRes.kit.vocal ? { vocal: kitRes.kit.vocal } : {}) };
+  const kitK = !plan.key && !prep.key ? kitKey(kitRes.kit, source) : undefined;
+  if (kitK) {
+    source = { ...source, key: kitK, scale: undefined };
+    keyNote = ` Tonart ${kitK} passend zu den Loops aus deiner Library.`;
+  }
   const bars = barsForMinutes(recipe.minutes, bpm);
   const shape = follow !== null && refs[follow] ? refs[follow].sections : plan.sections;
   const sections = planSections({ sections: refs.length ? scaleSections(shape, bars) : fitSections(shape, bars) });
@@ -95,7 +108,7 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   const picks: Partial<Record<TransitionKind, { name: string; bars: number }>> = {};
   const picked: Sample[] = [];
   for (const kind of Object.keys(TRANSITIONS) as TransitionKind[]) {
-    const s = pickTransition(pool, kind, rand);
+    const s = pickTransition(material, kind, rand);
     if (!s) continue;
     let seconds = s.duration;
     if (!seconds) seconds = await engine.loadBuffer(s.id).then((b) => b.duration).catch(() => undefined);
@@ -104,8 +117,8 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
     picked.push(s);
   }
   const fx = [...plan.fx, ...transitionHits(sections, picks)];
-  const arrangeSamples = [...prep.samples, ...picked.filter((s) => !prep.samples.some((x) => x.id === s.id))];
-  const arranged = arrange(source, arrangeSamples, { seed, addMissingTracks: plan.addRoles.includes('pad'), addRoles: ['pad'], automation: true, sections, styles, fx });
+  const arrangeSamples = [...kitRes.samples, ...picked.filter((s) => !kitRes.samples.some((x) => x.id === s.id))];
+  const arranged = arrange(source, arrangeSamples, { seed, addMissingTracks: plan.addRoles.includes('pad'), addRoles: ['pad'], automation: true, sections, styles, fx, kit });
   // Transition tracks belong to this build: building again replaces them.
   const fxTracks = new Set(Object.values(TRANSITIONS).map((t) => t.track));
   const result = { ...arranged, project: { ...arranged.project, tracks: arranged.project.tracks.map((t) => (fxTracks.has(t.name) && trackKind(t) === 'audio' && !t.built ? { ...t, built: 'fx' as const } : t)) } };

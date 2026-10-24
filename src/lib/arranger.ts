@@ -2,6 +2,7 @@ import { SUGGESTED_PRESET, applyPreset, presetById } from '../audio/presets';
 import { sampleLengthBars } from '../audio/timing';
 import type { AutoPoint, Clip, Note, Project, Sample, Track } from '../types';
 import { joinPoints, ramp, setLane, throwAt } from './automation';
+import { isMaterial, type Kit } from './kit';
 import { isRecording, keyPitch, keysFit } from './libraryFilter';
 import { withMarkers } from './markers';
 import { drumHitOf, hitClips, isOneShot, sampleBars } from './oneShots';
@@ -120,7 +121,7 @@ function snareRoll(): Note[] {
 /** Library samples that fit a role: right category, tempo within ±8 BPM of the project (or unknown), key that mixes. */
 export function candidates(samples: Sample[], category: Sample['category'], project: Pick<Project, 'bpm' | 'key'>): Sample[] {
   // Recordings are never picked: a take recorded onto the kick track carries its category and the project tempo, but it is no kick loop.
-  const fits = samples.filter((s) => s.category === category && !isRecording(s) && (!s.bpm || Math.abs(s.bpm - project.bpm) <= 8) && (category === 'kick' || category === 'top' || keysFit(s.key, project.key)));
+  const fits = samples.filter((s) => s.category === category && !isRecording(s) && isMaterial(s) && (!s.bpm || Math.abs(s.bpm - project.bpm) <= 8) && (category === 'kick' || category === 'top' || keysFit(s.key, project.key)));
   return fits.sort((a, b) => Math.abs((a.bpm ?? project.bpm) - project.bpm) - Math.abs((b.bpm ?? project.bpm) - project.bpm) || a.name.localeCompare(b.name));
 }
 
@@ -159,6 +160,18 @@ const FX_WORDS: Record<FxKind, string[]> = {
   other: ['fx', 'effect', 'noise', 'texture', 'atmos'],
 };
 
+/**
+ * Names that mean the same sound in packs (an "Uplifter" is a riser, a "Boom" an impact): searched after the user's own words, so
+ * "riser" finds "SMPL_HBVC_160_FX_Uplifter". Narrow on purpose ("hit" or "drop" would find kicks and vocal phrases).
+ */
+const FX_SYNONYMS: Record<FxKind, string[]> = {
+  impact: ['impact', 'boom', 'downhit', 'slam'],
+  riser: ['riser', 'uplifter', 'uplift', 'upsweep'],
+  downlifter: ['downlifter', 'downlift', 'downsweep'],
+  crash: ['crash', 'cymbal'],
+  other: [],
+};
+
 /** "fmin", "f", "c#min", "bbmoll": the name of a key, not of a sound. */
 export const isKeyWord = (w: string) => /^[a-g][#b]?(m|min|minor|maj|major|moll|dur)?$/.test(w) && w.length <= 7;
 
@@ -174,7 +187,9 @@ export function findFxSample(samples: Sample[], hit: Pick<FxHit, 'kind' | 'searc
   // every sample counts; vocals are left out only for the fallback by the kind's typical words.
   const wantedWords = (hit.search ?? []).map(plain).filter((w) => w && !isKeyWord(w));
   const wantedKey = keyPitch(hit.key);
-  const usable = wantedWords.length || hit.sample ? samples : samples.filter((x) => x.category !== 'vocal');
+  // Never a stem, a render, a take or a generated vocal (Karl's riser and impact were two AI vocals whose names held a word of his text).
+  const material = samples.filter(isMaterial);
+  const usable = wantedWords.length || hit.sample ? material : material.filter((x) => x.category !== 'vocal');
   const named = hit.sample ? plain(hit.sample) : '';
   if (named.length >= 3) {
     const exact = usable.find((x) => plain(x.name) === named);
@@ -184,7 +199,7 @@ export function findFxSample(samples: Sample[], hit: Pick<FxHit, 'kind' | 'searc
   }
   // The user's own words decide (the first one most); the kind's typical words are only a fallback when there are none, so a sound
   // that does not match what was asked for is never picked: no match means "not found".
-  const words = wantedWords.length ? wantedWords : FX_WORDS[hit.kind];
+  const words = wantedWords.length ? [...new Set([...wantedWords, ...FX_SYNONYMS[hit.kind]])] : FX_WORDS[hit.kind];
   const oneShot = hit.kind === 'impact' || hit.kind === 'crash';
   const scored = usable
     .map((x) => {
@@ -222,6 +237,8 @@ export interface ArrangeOptions {
   fx?: FxHit[];
   /** Place only `fx` and leave everything else of the project untouched (a request like "an impact at bar 65"). */
   fxOnly?: boolean;
+  /** The sound kit (kit.ts): empty audio tracks of a category get exactly its sample instead of the best library candidate. */
+  kit?: Kit;
 }
 
 export interface ArrangeResult {
@@ -290,7 +307,7 @@ export function tile(source: Clip, start: number, length: number): Clip[] {
 }
 
 /** The clips of one track: a span per section it plays in. */
-function clipsFor(role: Role, track: Track, sections: Section[], project: Project, samples: Sample[], rand: () => number, seed: number, kickLoop: boolean, styles?: ArrangeStyles): { clips: Clip[]; missing: boolean } {
+function clipsFor(role: Role, track: Track, sections: Section[], project: Project, samples: Sample[], rand: () => number, seed: number, kickLoop: boolean, styles?: ArrangeStyles, kit?: Kit): { clips: Clip[]; missing: boolean } {
   const clips: Clip[] = [];
   const { root, scale, progression } = projectHarmony(project);
   // A drum one-shot (a single kick, clap or hat) is played on the beat grid, one clip per hit: looped over a long clip it would repeat
@@ -311,7 +328,11 @@ function clipsFor(role: Role, track: Track, sections: Section[], project: Projec
     return { clips, missing: false };
   }
   let sample: Sample | undefined;
-  if (trackKind(track) === 'audio') {
+  const fromKit = trackKind(track) === 'audio' && track.category !== 'other' ? kit?.[track.category] : undefined;
+  if (fromKit) sample = fromKit;
+  // With a kit the kit alone decides: a part it has none for stays empty (its candidates were checked and found wanting).
+  else if (kit && trackKind(track) === 'audio' && track.category !== 'other') return { clips, missing: true };
+  else if (trackKind(track) === 'audio') {
     const pool = candidates(samples, track.category, project);
     // Loops first; drum tracks take a one-shot only when there is no loop (a top track then prefers a hat to a clap).
     const loops = pool.filter((s) => !isOneShot(s, project.bpm));
@@ -443,7 +464,7 @@ export function arrange(project: Project, samples: Sample[], opts: ArrangeOption
   tracks = tracks.map((t) => {
     const role = roleOf(t);
     if (!role) return t;
-    const { clips, missing } = clipsFor(role, t, sections, project, samples, rand, opts.seed, kickLoop, opts.styles);
+    const { clips, missing } = clipsFor(role, t, sections, project, samples, rand, opts.seed, kickLoop, opts.styles, opts.kit);
     if (missing) {
       missingSamples.push(t.name);
       return t; // no sample for this track: its clips stay as they were

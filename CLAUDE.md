@@ -668,6 +668,26 @@ plan's `key`/`bpm` unless the text asks for one (`keyFromPrompt`, "tonart"/"key"
 user's choice) but are named: `offKeyLoops` → `ArrangeResult.offKey`, red line in the panel and the toast. Checked in Chromium with Karl's file names (no audio): keys filled
 at boot, Kick + Bass got the PYREZ kick loop instead of the take, synth FMin (not AMin), vocal CMin (not D#Min), the model's "150 BPM" ignored.
 
+**Sound kit first** (Karl's "Projekt 13": "you took some stem kick but its many parts empty, and its hardtekk not techno, for the fx you took two vocals, nothing is in
+tune, the synth is also some part empty"): the arranger used to pick every part on its own from the whole library. Now `lib/kit.ts` (pure, tested) + `kitRun.ts` choose **one
+kit** before anything is laid out (`ArrangerPanel.apply`, and top loop + vocal + key in `buildTune`):
+- **Only material** (`isMaterial`): never stems/splits (folder "Stems Export", " - Drums." names, `split*:`/`kickedit:`), AI vocals and spoken voices (`vocal:`, "AI Vocals", "Stimme …"),
+  takes, frozen/consolidated renders, shared copies, names with tutorial / full mix / original mix / mixdown. `candidates` and `findFxSample` use it too (the riser and impact were AI vocals).
+- **Real loops**: ≤ 16 bars (`MAX_LOOP_BARS`, a longer file is a song part with its own empty bars), ±6 BPM, and on the decoded audio no empty bars (`hasEmptyBars`: a quarter or more of
+  the bars under 15 % of the loop's loud level); a part that fails is skipped and the kit chosen again (`prepareKit`, up to 6 rounds, the result lists "Aussortiert: …").
+- **One key**: every synth loop near the tempo is tried as the centre; its key (or the key the text asks for / the user's own loops have) is the kit's key, the vocal must fit it
+  (`keysFit`), keys missing in the name are measured; the project key becomes the kit's (`kitKey`), so generated MIDI parts play in it too.
+- **One pack**: parts from the synth's pack (`packOf` = top folder) score higher, style words of the text count, other genres (hardtekk, hardstyle, psy, house …) lose.
+- **Swap a part** ("Kick / Top Loop / Synth / Vocal tauschen" under the result): same plan, the other parts **and the key** kept (`swapOptions`); no alternative = a toast, a swap that
+  only finds rejected loops keeps the old part. With a kit the arranger takes **only** the kit's sample for an empty audio track (no fallback to unchecked candidates).
+- **Another result / swap start from the project before the AI laid it out** (`base` ref in ArrangerPanel): from the arranged project the last picks counted as own material and were
+  only repeated.
+- `FX_SYNONYMS` (arranger.ts): the user's words are searched together with the pack names of the same sound (riser ↔ uplifter, impact ↔ boom/downhit/slam), so "riser" finds
+  "SMPL_HBVC_160_FX_Uplifter". Checked in Chromium with uploaded synthetic files named like Karl's (a 64-bar "Hardtekk Tutorial - Drums" stem with empty parts, an AI vocal "Stimme
+  PSP Money – Fierce female rave impact", PYREZ synth loops in CMaj / CMin with empty bars / CMin, a CMin vocal, a kick loop, a percussion loop, an impact, an uplifter): kit = PYREZ
+  kick, percussion, the full CMin synth, the CMin vocal, project key C minor, the gappy loop listed as left out, riser = the uplifter, impact = the RY impact; swapping synth or vocal says
+  there is no other one in C minor. **Not heard**: the app cannot listen; it measures.
+
 ## Track bauen (a whole tune from the AI) and Mix & Master
 
 Karl: "tell Gemini to build me a track: kick + rumble or kick + bass 4/4, offbeat hihat, top loop, synth (MIDI rave melody, synth or sampler), vocal AI or

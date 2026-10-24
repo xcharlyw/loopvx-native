@@ -245,8 +245,9 @@ describe('effect sounds', () => {
       const r = arrange(base(), karl, { ...opts, seed, addMissingTracks: false, fxOnly: true, fx: [{ kind: 'impact', bar: 64, search: ['impact'] }] });
       expect(r.fx[0].sample).toMatch(/^SSE Impact Shot \d$/);
     }
-    // a word nothing matches is "not found", not some other effect
-    expect(findFxSample(karl, { kind: 'impact', search: ['boomerang'] })).toBeUndefined();
+    // a word nothing matches is "not found", not some other effect; only the pack names of the same sound count ("Impact" for an impact)
+    expect(findFxSample(karl, { kind: 'other', search: ['boomerang'] })).toBeUndefined();
+    expect(findFxSample(karl, { kind: 'impact', search: ['boomerang'] })?.name).toMatch(/^SSE Impact Shot \d\.wav$/);
     // "hit" is a whole word: it finds "Hit Loop" but not a "white" sample
     expect(findFxSample([fxSample('Whitenoise Sweep')], { kind: 'impact', search: ['hit'] })).toBeUndefined();
   });
@@ -402,5 +403,28 @@ describe('recordings and keys (Karl: "no kick and nothing in key")', () => {
     p.tracks[3] = { ...p.tracks[3], clips: [{ id: 'c', sampleId: 'v', start: 0, length: 8, offset: 0 }] };
     expect(offKeyLoops(p, [vocal])).toEqual(['Vocals (D# minor)']);
     expect(offKeyLoops({ ...p, key: 'D# minor' }, [vocal])).toEqual([]);
+  });
+});
+
+describe('Projekt 13: stems, AI vocals and the kit', () => {
+  it('an effect is never an AI vocal or a stem, even when its name holds the searched word', () => {
+    const lib = [
+      sample('vocal:1', 'vocal', { name: 'Stimme PSP Money – Fierce female rave impact.mp3', folder: 'AI Vocals' }),
+      sample('stem', 'kick', { name: 'Rave Tune - Drums.mp3', folder: 'Stems Export/Rave Tune' }),
+      sample('imp', 'vocal', { name: 'RY_HADES_FX_IMPACT_013.wav', folder: 'RY' }),
+    ];
+    expect(findFxSample(lib, { kind: 'impact', search: ['rave', 'impact'] })?.id).toBe('imp');
+    expect(findFxSample(lib.slice(0, 2), { kind: 'riser', search: ['rave'] })).toBeUndefined();
+    // a pack's own word for the same sound
+    expect(findFxSample([...lib, sample('up', 'other', { name: 'SMPL_HBVC_160_FX_Uplifter.wav' })], { kind: 'riser', search: ['rave', 'riser'] })?.id).toBe('up');
+  });
+
+  it('a stem is no kick loop; the kit decides what an empty track plays', () => {
+    const stem = sample('stem', 'kick', { name: 'Hardtekk Tutorial - Drums.mp3', folder: 'Stems Export/Hardtekk Tutorial', bpm: 150 });
+    const loop = sample('loop', 'kick', { name: 'Kick Loop 150.wav', bpm: 150 });
+    const other = sample('other', 'kick', { name: 'Another Kick Loop 150.wav', bpm: 150 });
+    expect(candidates([stem, loop], 'kick', base()).map((s) => s.id)).toEqual(['loop']);
+    const out = arrange(base(), [stem, loop, other], { ...opts, kit: { kick: other } }).project;
+    expect(new Set(out.tracks[0].clips.map((c) => c.sampleId))).toEqual(new Set(['other']));
   });
 });

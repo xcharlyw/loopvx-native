@@ -126,7 +126,7 @@ export function candidates(samples: Sample[], category: Sample['category'], proj
 /** Pattern styles a plan may pick: bass and lead everywhere they play, drums for the drops. */
 export interface ArrangeStyles {
   bass?: 'rumble' | 'offbeat' | 'reese' | 'acid';
-  lead?: 'hook' | 'rollarp' | 'trance' | 'hypnotic' | 'arp' | 'prog' | 'stabs' | 'rave';
+  lead?: 'hook' | 'rollarp' | 'screech' | 'trance' | 'hypnotic' | 'arp' | 'prog' | 'stabs' | 'rave';
   drums?: 'kit-techno' | 'kit-rolling' | 'kit-minimal';
 }
 
@@ -377,7 +377,7 @@ function clipsFor(role: Role, track: Track, sections: Section[], project: Projec
     const rollBar = role === 'drums' && (sec.id === 'build' || sec.id === 'build2') && length >= 2;
     const mainLength = rollBar ? length - 1 : length;
     // A melody is the same hook in every section (it is what the tune is remembered by); the other parts vary per section.
-    const hookSeed = role === 'lead' && (style === 'hook' || style === 'rollarp') ? seed + (style === 'hook' ? 11 : 13) : seed + sec.start * 31 + clips.length;
+    const hookSeed = role === 'lead' && (style === 'hook' || style === 'rollarp' || style === 'screech') ? seed + (style === 'hook' ? 11 : style === 'rollarp' ? 13 : 17) : seed + sec.start * 31 + clips.length;
     let notes = generatePattern(style, { root, bars: mainLength, seed: hookSeed, scale, progression });
     if (role === 'drums' && kickLoop) notes = notes.filter((n) => n.pitch !== 36); // a kick loop already carries the kick
     if (role === 'drums' && (sec.id === 'drop' || sec.id === 'drop2') && span[0] === 0) notes.push({ pitch: 49, start: 0, length: 1 / 16, velocity: 0.85 });

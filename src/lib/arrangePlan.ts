@@ -44,7 +44,7 @@ const TYPES: PlanSectionType[] = ['intro', 'build', 'drop', 'break', 'outro'];
 const ROLES: Role[] = ['drums', 'bass', 'lead', 'pad', 'kickLoop', 'topLoop', 'synthLoop', 'vocal'];
 const ADDABLE: Role[] = ['drums', 'lead', 'pad']; // never a bass: the user's kick samples carry the low end
 const BASS = ['rumble', 'offbeat', 'reese', 'acid'] as const;
-const LEAD = ['hook', 'rollarp', 'trance', 'hypnotic', 'arp', 'prog', 'stabs', 'rave'] as const;
+const LEAD = ['hook', 'rollarp', 'screech', 'trance', 'hypnotic', 'arp', 'prog', 'stabs', 'rave'] as const;
 const DRUMS = ['kit-techno', 'kit-rolling', 'kit-minimal'] as const;
 
 export const PLAN_LIMITS = { maxFx: 12, maxSections: 16, minBars: 4, maxBars: 64, maxTotal: 256, minBpm: 120, maxBpm: 200 };

@@ -48,8 +48,9 @@ export const DEFAULT_RECIPE: BuildRecipe = { minutes: 3.5, low: 'rumble', synth:
 export const BUILD_SOUNDS = ['ht-rave-lead', 'ht-screech', 'ht-screech-siren', 'ht-hoover', 'ht-rave-stab', 'ht-lead-square', 'ht-pluck', 'hoover-classic', 'tl-hard', 'supersaw'];
 export const DEFAULT_SOUND = 'ht-rave-lead';
 
-/** The melody's style when the plan names none: chord stabs for a stab sound, else the rave hook (the same hook in every drop). */
+/** The melody's style when the plan names none: chord stabs for a stab sound, one long note for a screech (Karl's screech loops), else the rave hook. */
 export function leadStyleFor(sound: string | undefined): NonNullable<ArrangeStyles['lead']> {
+  if (/screech/.test(sound ?? '')) return 'screech';
   return /stab/.test(sound ?? '') ? 'rave' : 'hook';
 }
 

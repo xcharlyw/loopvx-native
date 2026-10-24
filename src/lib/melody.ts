@@ -287,65 +287,158 @@ export function arpLine(o: MelodyOpts): Note[] {
 
 // ---------------------------------------------------------------- Rave hook (hard techno)
 
+/** One hit of a hook bar: 16th step, length in steps, scale degree (0 = root, 7 = octave), velocity. */
+type Hit = [at: number, len: number, degree: number, vel?: number];
+type HookBars = [Hit[], Hit[], Hit[], Hit[]];
+
+const bursts = (steps: number[], degree: number, len = 0.5): Hit[] => steps.map((at, i) => [at, len, degree, 0.62 + 0.1 * i]);
+
 /**
- * One-bar rhythms of a rave hook as [start step, length in steps]: short, syncopated 16ths that sit between the kicks (steps 0, 4, 8, 12
- * are the kicks, so most hits land on the "e" and "a"), one or two longer notes as the hook's "word".
+ * The hook types, measured on Karl's own 160 BPM loops (100 MIDI files of a sample pack, 13 read in detail): a hard techno / rave hook is not
+ * a melody but a RIFF: one to three pitches, mostly the root, a rhythm that repeats every bar, a 4-bar phrase that repeats, and a fill in the
+ * last bar (a burst of 16ths). The colour tones are few: the minor third, the fourth, the fifth, the flat sixth and the octave; with the
+ * Phrygian scale also the flat second ("Namel", "Bounce"). The shapes seen again and again:
+ *  - pedal:   a root hit or two per bar ("Bounce_Em", "Violent_Am", "NFS_F", "Rave_Whistle"), a different bar with a colour tone, a 16th burst in bar 4
+ *  - gallop:  one rhythm cell, high octave 0-2-3 then low octave 8-10-11 ("Stradalox_F"), the same every bar
+ *  - pairs:   pairs of 16ths on 1-2, 5-6, 8-9 over third, root, fifth, then the flat sixth and a held root ("Macanvil_Gm"), bar 2 an octave up
+ *  - descend: third-second-root stepping down, then root bursts ("Missed_Call_F#m")
+ *  - acid:    root and third / fourth in a 303 style rhythm 0-2-6-8-9-10-12 ("Acid_Rave_Em")
+ *  - tresillo / step / anthem: three more from a second pack (EvoSounds Hard Dance, 146-150 BPM): root and octave with third and second on 3-3-3-1-3-1,
+ *    a stepping root-second-third riff, and a six-note anthem over root, fifth, flat sixth and fourth
  */
-const HOOK_RHYTHMS: [number, number][][] = [
-  [[0, 2], [3, 1], [6, 2], [8, 2], [10, 1], [12, 1], [14, 2]],
-  [[0, 1], [2, 1], [3, 2], [6, 1], [8, 2], [11, 1], [14, 2]],
-  [[0, 3], [3, 1], [6, 2], [10, 2], [12, 1], [14, 1]],
-  [[0, 1], [1, 1], [3, 1], [4, 1], [6, 2], [8, 1], [9, 1], [11, 1], [12, 4]],
-  [[0, 2], [6, 2], [8, 2], [11, 1], [12, 1], [14, 1], [15, 1]],
-];
-
-/** Scale degrees a hook uses, by weight: the root rules, then the fifth, the third, the seventh and the octave. */
-const HOOK_TONES = [0, 0, 0, 0, 4, 4, 2, 2, 6, 6, 7, 7, 1, 3];
-
-interface HookNote {
-  at: number;
-  len: number;
-  degree: number;
+function hookBars(o: MelodyOpts): { bars: HookBars; half?: number } {
+  const type = pick(['pedal', 'pedal', 'gallop', 'pairs', 'descend', 'acid', 'tresillo', 'step', 'anthem', 'pulse', 'offbeat', 'leap', 'walk'], o.rand);
+  // The colour accent: degree 1 is the flat second in Phrygian (Karl's "Namel", "Bounce"); in the other scales the flat seventh (or sixth) takes its place.
+  const accent = o.scale === 'phrygian' ? 1 : pick([6, 6, 5], o.rand);
+  if (type === 'pedal') {
+    const a = pick<Hit[]>([[[0, 2, 0, 0.95]], [[3, 2, 0, 0.9]], [[0, 2, 0, 0.95], [14, 2, 0, 0.8]], [[1, 1, 0, 0.85], [8, 4, 0, 0.95]]], o.rand);
+    const call: Hit[] = [...a, [pick([6, 10, 11], o.rand), 2, 0, 0.8]];
+    const fill = pick([bursts([12, 13, 14, 15], 0), bursts([14, 15], 0), bursts([8, 9, 10, 11], 0)], o.rand);
+    const colour: Hit[] = [...a.slice(0, -1), [a[a.length - 1][0], a[a.length - 1][1], accent, 0.92]];
+    return { bars: [a, call, a.length > 1 ? colour : [...a, [12, 2, accent, 0.9]], [...a.filter((h) => h[0] < 8), ...fill]] as HookBars };
+  }
+  if (type === 'gallop') {
+    const cell = pick([[0, 2, 3], [0, 3, 6], [0, 2, 3, 6]], o.rand);
+    const low = cell.map((at) => at + 8);
+    const bar: Hit[] = [...cell.map((at): Hit => [at, 0.7, 7, at === 0 ? 0.95 : 0.78]), ...low.map((at): Hit => [at, 0.7, 0, at === 8 ? 0.9 : 0.74])];
+    return { bars: [bar, bar, bar, [...bar.filter((h) => h[0] < 8), ...bursts([12, 13, 14, 15], 0)]] as HookBars };
+  }
+  if (type === 'pairs') {
+    const pair = (at: number, degree: number): Hit[] => [[at, 0.7, degree, 0.9], [at + 1, 0.6, degree, 0.7]];
+    const a: Hit[] = [...pair(1, 2), ...pair(5, 0), ...pair(8, 4), [11, 1, 5, 0.85], [13, 2, 0, 0.8]];
+    const b: Hit[] = [...pair(1, 0), ...pair(5, 0), ...pair(8, 7), [11, 1, 12, 0.85], [13, 1, 11, 0.8]];
+    return { bars: [a, b, a, b] as HookBars };
+  }
+  if (type === 'descend') {
+    const a: Hit[] = [[0, 2, 2, 0.95], [2, 2, 1, 0.85], [4, 2, 0, 0.9], [13, 2, 0, 0.8]];
+    const b: Hit[] = [[0, 2, 2, 0.95], [3, 2, 2, 0.85], [6, 2, 1, 0.85], ...bursts([10, 11], 0), [12, 2, 0, 0.9], [14, 0.5, 0, 0.7]];
+    return { bars: [a, b, a, b] as HookBars };
+  }
+  if (type === 'tresillo') {
+    // "Zoned Party" (EvoSounds, Am, 148): root low and high, third, second on 0-3-6-9-10-13-14; the second bar leaves the downbeat out.
+    const a: Hit[] = [[0, 1, 0, 0.95], [3, 1, 7, 0.85], [6, 1, 9, 0.9], [9, 1, 0, 0.8], [10, 1, 8, 0.8], [13, 1, 0, 0.75], [14, 1, 7, 0.8]];
+    const b: Hit[] = [[3, 1, 7, 0.85], [6, 1, 9, 0.9], [9, 1, 0, 0.8], [10, 1, 8, 0.8], [13, 1, 7, 0.75], [14, 1, 7, 0.8]];
+    return { bars: [a, b, a, b] as HookBars };
+  }
+  if (type === 'step') {
+    // "Speed Is Friends" (EvoSounds, Fm, 150): root, root, second, third, root, then a tail note that changes every second bar.
+    const core: Hit[] = [[2, 1, 0, 0.9], [5, 1, 0, 0.8], [6, 1, 1, 0.8], [7, 1, 2, 0.85], [10, 1, 0, 0.8]];
+    return { bars: [core, [...core, [13, 1, 3, 0.8]], core, [...core, [13, 1, 1, 0.8]]] as HookBars };
+  }
+  if (type === 'anthem') {
+    // "Final Dance" (EvoSounds, Gm, 148): root, fifth, flat sixth, fourth, fifth, fourth; bar 2 climbs to the seventh before the fifth.
+    const a: Hit[] = [[0, 1.2, 0, 0.95], [4, 1, 4, 0.85], [7, 1, 5, 0.9], [10, 1.3, 3, 0.8], [12, 1, 4, 0.85], [14, 1.3, 3, 0.8]];
+    const b: Hit[] = [...a.slice(0, 4), [12, 1, 6, 0.9], [14, 1, 4, 0.85]];
+    return { bars: [a, b, a, b] as HookBars };
+  }
+  if (type === 'pulse') {
+    // "PSP Signature synth loops" (C, 011 and 024): one pitch gated in 16ths; the second four bars drop an octave.
+    const gate = pick<[Hit[], Hit[]]>([
+      [[[0, 2, 0, 0.95], [3, 1, 0, 0.8], [6, 1, 0, 0.8], [8, 4, 0, 0.9], [12, 1, 0, 0.8], [14, 1, 0, 0.8]], [[0, 2, 0, 0.95], [3, 1, 0, 0.8], [6, 1, 0, 0.8], [8, 4, 0, 0.9], [12, 4, 0, 0.85]]],
+      [[[4, 1, 0, 0.9], [6, 1, 0, 0.8], [8, 1, 0, 0.9], [10, 1, 0, 0.8], [12, 0.5, 0, 0.7], [13, 0.5, 0, 0.7], [14, 0.5, 0, 0.75]], [[0, 1, 0, 0.95], [2, 1, 0, 0.8], [4, 0.5, 0, 0.7], [5, 0.5, 0, 0.7], [6, 1, 0, 0.8], [8, 1, 0, 0.9], [10, 1, 0, 0.8]]],
+    ], o.rand);
+    return { bars: [gate[0], gate[1], gate[0], gate[1]], half: -12 };
+  }
+  if (type === 'offbeat') {
+    // Inspired by the offbeat-8th trance riffs Karl sent (repeated pitch on steps 2-6-10-14, a slow step every bar or two), made up here.
+    const d = pick([4, 3, 0], o.rand);
+    const bar = (deg: number[]): Hit[] => [2, 6, 10, 14].map((at, i) => [at, 2, deg[i], i === 0 ? 0.9 : 0.8] as Hit);
+    const a = bar([d, d, d, d]);
+    const b = bar([d, d, d - 1, d - 1]);
+    return { bars: [a, b, a, bar([d, d - 1, d - 1, d - 2])] };
+  }
+  if (type === 'leap') {
+    // Inspired by the 8th-note punk leads (root and third, octave leaps): the same rhythm every bar, a low-high-low zigzag.
+    const at = pick([[0, 4, 6, 8, 10, 12, 14], [0, 2, 4, 6, 8, 10, 12, 14], [0, 4, 8, 10, 12, 14]], o.rand);
+    const tones = [0, 7, 0, 2, 7, 9, 0, 7];
+    const bar = (shift: number): Hit[] => at.map((st, i) => [st, 2, tones[(i + shift) % tones.length], st % 8 === 0 ? 0.92 : 0.78] as Hit);
+    return { bars: [bar(0), bar(1), bar(0), bar(3)] };
+  }
+  if (type === 'walk') {
+    // Inspired by the stepwise 8th-note leads: a random walk by scale steps around the fifth, a long note at the end of every phrase.
+    let d = pick([4, 3, 5], o.rand);
+    const bar = (last: number): Hit[] => {
+      const hits: Hit[] = [];
+      for (let i = 0; i < 8; i++) {
+        d = Math.max(1, Math.min(7, d + pick([-1, -1, 0, 1, 1, 2, -2], o.rand)));
+        const lastNote = i === 7;
+        hits.push([i * 2, lastNote ? last : 2, d, lastNote || i % 4 === 0 ? 0.9 : 0.75]);
+      }
+      return hits;
+    };
+    const a = bar(2);
+    return { bars: [a, bar(4), a, bar(6)] };
+  }
+  // acid
+  const third = pick([2, 2, 3], o.rand);
+  const acid = (t: number): Hit[] => [[0, 1.3, 0, 0.95], [2, 0.3, 0, 0.7], [6, 1.3, t, 0.9], [8, 0.3, t, 0.7], [9, 1, 0, 0.75], [10, 1.3, t, 0.85], [12, 1.3, t, 0.85]];
+  const a = acid(third);
+  const b: Hit[] = [...acid(third + 1), [14, 1, 0, 0.8]];
+  return { bars: [a, b, a, b] as HookBars };
 }
 
 /**
- * A hard techno rave hook (Karl: "better melodies"): a one-bar idea of 6-10 short notes on root, third, fifth, seventh and octave,
- * played twice, answered in bar 3-4 with the last notes changed and a rest at the end for the breath before the loop restarts.
- * Four bars repeat; from the fifth bar the hook moves to the second chord of the progression for two bars and comes back, so the tune
- * has a turn without losing the hook. Repeated notes and a few jumps give the hammering rave feel; strong steps are accented.
+ * A hard techno rave hook (Karl: "better melodies", with 100 example MIDI loops from his sample pack): a riff of one to three pitches that
+ * repeats every four bars, with a fill in the last bar of each phrase. See `hookBars` for the eight shapes. From the fifth bar the whole
+ * riff may sit an octave higher (as in "Namel_Am"), so an eight-bar loop has a lift without a new idea.
  */
 export function raveHook(o: MelodyOpts): Note[] {
-  const prog = progressionFor(o);
   const base = rootPitch(o.root, 60);
-  const rhythm = pick(HOOK_RHYTHMS, o.rand);
-  // The idea: a walk over the hook tones, mostly staying or stepping, now and then jumping (the fifth, the octave).
-  const idea: HookNote[] = [];
-  let degree = 0;
-  rhythm.forEach(([at, len], i) => {
-    if (i > 0) {
-      const r = o.rand();
-      degree = r < 0.35 ? degree : r < 0.65 ? degree + pick([-1, 1], o.rand) : pick(HOOK_TONES, o.rand);
-    }
-    degree = Math.max(-2, Math.min(9, degree));
-    idea.push({ at, len, degree });
-  });
-  idea[0].degree = 0;
-  // The answer: same rhythm, the last third of the notes changed, ending on the fifth (open) or the root (closed).
-  const answer = idea.map((h, i) => (i >= Math.floor(idea.length * 0.6) ? { ...h, degree: i === idea.length - 1 ? 4 : h.degree + pick([-2, -1, 1, 2], o.rand) } : h));
-  const closing = answer.map((h, i) => (i === answer.length - 1 ? { ...h, degree: 0 } : h));
+  const { bars, half } = hookBars(o);
+  const top = Math.max(...bars.flat().map((h) => degreePitch(o.scale, h[2], base)));
+  const lift = o.rand() < 0.5 && top + 12 <= 90;
+  const shift = half ?? (lift ? 12 : 0); // the second four bars: an octave up (Namel_Am) or down (PSP Signature 011), or none
   const out: Note[] = [];
   for (let bar = 0; bar < o.bars; bar++) {
-    const inPhrase = bar % 4;
-    const cell = inPhrase === 0 || inPhrase === 2 ? idea : inPhrase === 1 ? answer : bar % 8 === 7 ? closing : answer;
-    // Bars 5 and 6 of every eight play over the second chord (a diatonic shift), bars 7 and 8 return.
-    const turn = bar % 8 === 4 || bar % 8 === 5 ? prog[1] : 0;
-    const shift = turn > 3 ? turn - 7 : turn;
-    for (const h of cell) {
-      if (inPhrase === 3 && h.at >= 13) continue; // the breath at the end of the fourth bar
-      const strong = h.at % 8 === 0;
-      const vel = strong ? 0.98 : h.len >= 2 ? 0.86 : h.at % 4 === 0 ? 0.8 : 0.68;
-      out.push(note(degreePitch(o.scale, h.degree + shift, base), bar * 16 + h.at, Math.min(h.len, 16 - h.at), vel));
+    const up = bar % 8 >= 4 ? shift : 0;
+    for (const [at, len, degree, vel] of bars[bar % 4]) {
+      const pitch = degreePitch(o.scale, degree, base) + up;
+      out.push({ ...note(pitch, bar * 16 + at, len, vel ?? 0.8) });
     }
+  }
+  return fit(out, o.bars);
+}
+
+// ---------------------------------------------------------------- Screech line (hard techno)
+
+/**
+ * The line a screech synth plays (Karl's "PSP Signature Screech Loops", 5 MIDI files): ONE long note on the root, nothing else; the
+ * screech sound does the moving. It starts just before the second beat (step 6 or 8), holds for 8-26 steps (the longest almost two bars)
+ * and comes back every two bars. Variants: a short octave pickup before it (A6 then A5), a high note (the root two octaves up) or a low
+ * one for a sub-heavy screech. The register is high (G5, E5, A5), the low variant sits near G2.
+ */
+export function screechLine(o: MelodyOpts): Note[] {
+  const base = rootPitch(o.root, 60);
+  const cell = pick(['long', 'long', 'pickup', 'low'], o.rand);
+  const start = pick([6, 6, 8], o.rand);
+  const out: Note[] = [];
+  for (let bar = 0; bar < o.bars; bar += 2) {
+    const at = bar * 16 + start;
+    if (cell === 'long') out.push(note(degreePitch(o.scale, 0, base) + 12, at, pick([24, 26, 28], o.rand), 0.95));
+    else if (cell === 'pickup') {
+      out.push(note(degreePitch(o.scale, 0, base) + 24, at, 2, 0.8));
+      out.push(note(degreePitch(o.scale, 0, base) + 12, at + 2, 8, 0.95));
+    } else out.push(note(degreePitch(o.scale, 0, base) - 24, at, 8, 0.95));
   }
   return fit(out, o.bars);
 }

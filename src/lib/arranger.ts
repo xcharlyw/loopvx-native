@@ -66,10 +66,12 @@ export function roleOf(track: Track): Role | undefined {
     return ownMaterial(track) ? 'synthLoop' : undefined;
   }
   const synth = trackSynth(track);
-  if (synth.wave === 'kit909') return 'drums';
+  // A 909 groove named as a top loop (the track builder's "Top Loop 909", no kick in it) plays like a top loop.
+  if (synth.wave === 'kit909') return ownMaterial(track) && /top|perc|groove/i.test(track.name) ? 'topLoop' : 'drums';
   if (synth.wave === 'kick' || synth.wave === 'noise' || synth.wave === 'sample') {
     // A single drum sound (synth kick, noise hat, a sampler with a kick or hat): arranged only with the notes the user wrote for it.
-    if (!ownMaterial(track)) return undefined;
+    // An empty sampler named as a melody instrument (the track builder's "Synth Sampler") gets a generated lead.
+    if (!ownMaterial(track)) return synth.wave === 'sample' && /synth|lead|stab|melod|rave/i.test(track.name) ? 'lead' : undefined;
     if (synth.wave === 'kick' || /kick|bd|bass ?drum/i.test(track.name)) return 'kickLoop';
     return /pad|chord|lead|synth|stab|vox|vocal/i.test(track.name) ? 'lead' : 'topLoop';
   }

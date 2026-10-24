@@ -657,6 +657,40 @@ tracks (own material and library picks); library picks take loops first, a top t
 (`materialKey`: from its name; else `detectKey`, `audio/keyDetect.ts`, tested on synthetic chords: chromagram 60 Hz–2 kHz + Krumhansl-Kessler profiles, null for drums/noise or a tie)
 and sets the project key, so the generated MIDI parts play in it (the toast says where the key came from). Not run on Karl's real PYREZ samples (not in the sandbox). `arrange()` itself still works without `sections` (default `sectionsFor(128)`), tests rely on it. Offline renders: the three added tracks come out at peaks 0.5 / 0.2 / 0.3 and the drop at 0.55 on the master.
 
+## Track bauen (a whole tune from the AI) and Mix & Master
+
+Karl: "tell Gemini to build me a track: kick + rumble or kick + bass 4/4, offbeat hihat, top loop, synth (MIDI rave melody, synth or sampler), vocal AI or
+library, 3-4 minutes, mix and master, so a usable tune comes out, like the Beatport top 100". Arrangement panel → section **"Track bauen"** (`TrackBuilder.tsx`):
+chips Low End (Kick + Rumble / Kick + Bass), Melodie (Synth / Sampler), Vocal (AI-Vocal / Library / Keins), Länge (3 / 3,5 / 4 min, shown as bars and m:ss), Master
+(Club -8 / Hard Techno -6,5 LUFS); the text field below is the style. The chips go to Gemini as fixed choices (`build` in the request, `buildText` in api/arrange.ts) and
+also win over the model's answer (`requestPlan` with `build`); the model plans scope **`track`**: sections (club shape: drums-only intro/outro to mix, two drops, a break
+without kick/bass), styles, the synth preset (`BUILD_SOUNDS`, mirrored in api/arrange.ts, tested) and for an AI vocal a voice prompt + 2-6 hook lines. A free text like
+"bau mir einen Track …" can also come back as `track` (then `plan.build` from the model). Pure part `lib/trackBuild.ts` (tested), run in `lib/trackBuildRun.ts`:
+- **Skeleton** (`buildSkeleton`): one track per slot, Kick / Rumble or Bass / Offbeat Hat / Top Loop / Synth / Vocals. Kick and hat = a library one-shot by name
+  (`pickDrumShot`: never a loop, open hat first) as the track's material, so the arranger puts it hit by hit on the grid (`hitClips`); without one a synth kick / noise hat.
+  Top loop = a library top loop (the arranger picks it), else a 909 groove without kick and open hat ("Top Loop 909", `roleOf` reads it as topLoop). Rumble/bass and
+  synth stay empty and get generated parts per section (bass style: rumble for Kick + Rumble, else the plan's offbeat/reese/acid; lead style from the plan or
+  `leadStyleFor(sound)`: stab → rave chords, screech → hypnotic, else trance). Sampler = `withSamplerSample` with a library synth one-shot (`pickSynthShot`); an empty
+  sampler named Synth/Lead/Stab is arranged as the lead. Empty default tracks of a slot are replaced in place; tracks the user filled are kept. Tracks made by the
+  builder carry `Track.built = slot`: building again **rebuilds** them (otherwise their generated clips would count as own material and be tiled); the vocal track is
+  never flagged (it may hold a paid AI vocal: building again reuses it instead of asking ElevenLabs again).
+- **Length**: `barsForMinutes` (whole 8-bar phrases, 64..256), `fitSections` grows drops/breaks first and shrinks builds/intro/outro first.
+- **Arrangement**: the normal `arrange` (automation on, the plan's mutes), then `withMixRules`: low cut on hat 300 / top 180 / synth 150 / vocal 160 Hz (an EQ a sound
+  preset brought gets its low cut raised), reverb/delay sends on synth, vocal, hat, pump on bass/synth/vocal (on the kick's hits when the kick is MIDI), and the master
+  chain `masterChain`: EQ low cut 25 Hz, soft Saturator (3 dB), Limiter (ceiling -1 dB, under the safety limiter's 0.8 knee), Meter on the target. One undo step.
+- **AI vocal** (after a confirm about ElevenLabs credits): `generateVocal` on the vocal track at the break, a copy at the start of drop 2.
+- **Mix & Master** (`mixAndMaster`, also its own button for any project): every playing track is rendered **alone** for 4 bars (`MEASURE_BARS`) in the busiest part
+  (`busiestWindow`: most tracks playing, a "Drop" marker preferred, no closed filter or fade: a build-up has everything playing behind a closed filter) and measured in
+  LUFS (`audio/lufs.ts`, BS.1770 K-weighting + gating, tested against the reference tone); `autoFaders` sets each fader to its level against the kick (`MIX_LEVEL`: bass -3,
+  synth -6, vocal -5, top -9, hat -13, pad -10 LU), the kick peaking at -6 dBFS, no fader above 1.2. Then the mix is rendered **once in front of the limiter** (12 dB down
+  so the safety limiter never touches it) and `findLimiterGain` computes the limiter curve + safety limiter on it (bisection, 0.5 dB steps). Checked in Chromium: the
+  computed loudness equals a real render through the chain (-6.558 vs -6.558 LUFS, peak within 0.05 dB). Devices after the limiter (other than a meter) fall back to
+  full renders per try. One undo step; the progress card shows each track.
+Checked in Chromium with a mocked Gemini and ElevenLabs (no library samples, so synth kick/hat and the 909 top): 136 bars = 3:31, master -6.6 LUFS (target -6.5), peak
+-1.1 dBFS, ~30 s in the sandbox; a second build with Kick + Bass, AI vocal, 4 min, Club gave 152 bars, a Bass track in place of Rumble, the vocal in the break and drop 2,
+-7.9 LUFS (target -8). **Not heard by anyone; never run against the real Gemini/ElevenLabs; not run with Karl's real samples.** Heavy synth presets (7-voice screeches)
+render slower than real time in the sandbox (the measurement uses 4 bars for that reason).
+
 ## Rebuild a tune's structure from its stems
 
 Arrangement panel → "Aufbau von einem Tune nachbauen" (`ReferenceRebuild.tsx`): one chip per tune with stems in the library (`stemTunes`: folders "Stems Export/<tune>",

@@ -1,5 +1,6 @@
 import { FX_KINDS, isKeyWord, type ArrangeStyles, type FxHit, type Role, type Section, type SectionId } from './arranger';
 import { KEYS } from './project';
+import { DEFAULT_BUILD_SECTIONS, parseBuild, type BuildRecipe } from './trackBuild';
 
 // An arrangement plan from a language model (Gemini, via api/arrange): the structure and the styles, chosen from a text
 // like "dark 160 BPM banger with a long break and no pad". The model only answers JSON; everything it says is checked
@@ -26,8 +27,13 @@ export interface ArrangePlan {
   summary?: string;
   /** One-off effect sounds from the library on their own audio tracks (impact at the vocal break ...). */
   fx: FxHit[];
-  /** 'fx_only': the text only asks for single additions (an effect at a bar): nothing else of the project is touched. */
-  scope: 'full' | 'fx_only';
+  /**
+   * 'fx_only': the text only asks for single additions (an effect at a bar): nothing else of the project is touched.
+   * 'track': a whole new tune is built (`build`): the app makes the tracks, the mix and the master itself.
+   */
+  scope: 'full' | 'fx_only' | 'track';
+  /** For 'track': what the tune is made of (trackBuild.ts). */
+  build?: BuildRecipe;
   /** What the text asked for that a plan cannot express; shown so nothing is silently dropped. */
   notes?: string[];
   /** The model that planned it (the server may fall back to a lighter one). */
@@ -110,6 +116,9 @@ export function parsePlan(raw: unknown): ArrangePlan | null {
     sections.push({ type, bars, ...(name ? { name } : {}), ...(mute.length ? { mute } : {}) });
     total += bars;
   }
+  const track = r.scope === 'track';
+  // A tune to build always gets a structure: the club default when the model's is unusable.
+  if (track && !sections.some((sec) => sec.type === 'drop')) sections.splice(0, sections.length, ...DEFAULT_BUILD_SECTIONS.map((x) => ({ ...x })));
   if (!sections.some((sec) => sec.type === 'drop')) return null; // a track without a drop is not what anyone asked for
   const bpmN = Number(r.bpm);
   const bpm = Number.isFinite(bpmN) && bpmN >= PLAN_LIMITS.minBpm && bpmN <= PLAN_LIMITS.maxBpm ? Math.round(bpmN) : undefined;
@@ -124,6 +133,10 @@ export function parsePlan(raw: unknown): ArrangePlan | null {
   const addRoles = Array.isArray(r.addRoles) ? [...new Set(r.addRoles.map((x) => pick(ADDABLE, x)).filter((x): x is Role => !!x))] : []; // the plan decides: no list, no new tracks
   const summary = typeof r.summary === 'string' && r.summary.trim() ? r.summary.trim().slice(0, 300) : undefined;
   const notes = Array.isArray(r.notes) ? r.notes.filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 6).map((x) => x.trim().slice(0, 200)) : [];
+  if (track) {
+    // The builder makes its own tracks: only a pad may be added on top.
+    return { scope: 'track', build: parseBuild(r.build), sections, bpm, key: normalizeKey(r.key), styles, addRoles: addRoles.filter((x) => x === 'pad'), automation: true, fx: parseFx(r.fx), ...(notes.length ? { notes } : {}), ...(summary ? { summary } : {}) };
+  }
   return { scope: 'full', sections, bpm, key: normalizeKey(r.key), styles, addRoles, automation: r.automation === true, fx: parseFx(r.fx), ...(notes.length ? { notes } : {}), ...(summary ? { summary } : {}) };
 }
 

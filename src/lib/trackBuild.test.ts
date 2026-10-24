@@ -1,0 +1,340 @@
+import { BUILD_SOUNDS as SERVER_SOUNDS } from '../../api/arrange';
+import { limitedLevel } from '../audio/devicemath';
+import { lufsOf } from '../audio/lufs';
+import { presetById } from '../audio/presets';
+import type { Project, Sample, Track } from '../types';
+import { arrange, roleOf } from './arranger';
+import { parsePlan, planSections } from './arrangePlan';
+import { createProject, createTrack, trackKind, trackSynth } from './project';
+import {
+  BUILD_SOUNDS,
+  DEFAULT_BUILD_SECTIONS,
+  DEFAULT_RECIPE,
+  LOW_PRESET,
+  autoFaders,
+  barsForMinutes,
+  buildSkeleton,
+  busiestWindow,
+  durationText,
+  findLimiterGain,
+  fitSections,
+  leadStyleFor,
+  limitAndMeasure,
+  levelClass,
+  masterChain,
+  masterLimiter,
+  nextLimiterGain,
+  parseBuild,
+  pickDrumShot,
+  pickSynthShot,
+  trackWindow,
+  withMasterChain,
+  withMixRules,
+  type BuildRecipe,
+} from './trackBuild';
+
+const sample = (id: string, name: string, category: Sample['category'], extra: Partial<Sample> = {}): Sample => ({ id, name, category, addedAt: 1, ...extra });
+const base = (): Project => createProject('T', 150, 'F minor');
+const total = (s: { bars: number }[]) => s.reduce((n, x) => n + x.bars, 0);
+const LIB: Sample[] = [
+  sample('k1', 'Hard Kick 03 One Shot.wav', 'kick', { duration: 0.4 }),
+  sample('kl', 'Kick Loop 150.wav', 'kick', { bpm: 150, duration: 6.4 }),
+  sample('h1', 'Open Hat 2.wav', 'top', { duration: 0.3 }),
+  sample('h2', 'Closed Hat 1.wav', 'top', { duration: 0.1 }),
+  sample('t1', 'Top Loop Groove 150.wav', 'top', { bpm: 150, duration: 6.4 }),
+  sample('s1', 'Rave Stab Fm.wav', 'synth', { duration: 0.8, key: 'F minor' }),
+  sample('v1', 'Vocal Hook 150 Fm.wav', 'vocal', { bpm: 150, duration: 12.8, key: 'F minor' }),
+];
+const recipe = (r: Partial<BuildRecipe> = {}): BuildRecipe => ({ ...DEFAULT_RECIPE, ...r });
+const byName = (p: Project, name: string) => p.tracks.find((t) => t.name === name);
+
+describe('recipe', () => {
+  it('parseBuild keeps known values, clamps the length and falls back to the defaults', () => {
+    expect(parseBuild(null)).toEqual(DEFAULT_RECIPE);
+    const r = parseBuild({ minutes: 9, low: 'bass', synth: 'sampler', vocal: 'ai', loudness: 'club', sound: 'ht-hoover', vocalPrompt: ' dark female ', lyrics: ['Feel the night', 'Move'] });
+    expect(r).toEqual({ minutes: 6, low: 'bass', synth: 'sampler', vocal: 'ai', loudness: 'club', sound: 'ht-hoover', vocalPrompt: 'dark female', lyrics: 'Feel the night\nMove' });
+    expect(parseBuild({ minutes: 3.6, low: 'sub', sound: 'made-up' })).toEqual({ ...DEFAULT_RECIPE, minutes: 3.5 });
+  });
+
+  it('every sound the AI may pick exists, and the server offers the same list', () => {
+    for (const id of BUILD_SOUNDS) expect(presetById(id)).toBeDefined();
+    for (const id of Object.values(LOW_PRESET)) expect(presetById(id)).toBeDefined();
+    expect(SERVER_SOUNDS).toEqual(BUILD_SOUNDS);
+  });
+
+  it('the melody style follows the sound when the plan names none', () => {
+    expect(leadStyleFor('ht-rave-stab')).toBe('rave');
+    expect(leadStyleFor('ht-screech-siren')).toBe('hypnotic');
+    expect(leadStyleFor('ht-rave-lead')).toBe('trance');
+    expect(leadStyleFor(undefined)).toBe('trance');
+  });
+
+  it('turns minutes into whole 8-bar phrases', () => {
+    expect(barsForMinutes(3.5, 150)).toBe(128);
+    expect(barsForMinutes(4, 160)).toBe(160);
+    expect(barsForMinutes(3, 145)).toBe(112);
+    expect(barsForMinutes(1, 150)).toBe(64);
+    expect(barsForMinutes(6, 200)).toBe(256);
+    expect(durationText(128, 150)).toBe('3:25');
+  });
+});
+
+describe('fitSections', () => {
+  for (const target of [96, 112, 128, 136, 152, 160, 200]) {
+    it(`fits the club structure to ${target} bars`, () => {
+      const fit = fitSections(DEFAULT_BUILD_SECTIONS, target);
+      expect(total(fit)).toBe(target);
+      expect(fit.map((s) => s.type)).toEqual(DEFAULT_BUILD_SECTIONS.map((s) => s.type));
+      for (const s of fit) {
+        expect(s.bars % 4).toBe(0);
+        expect(s.bars).toBeLessThanOrEqual(64);
+      }
+      expect(Math.min(...fit.filter((s) => s.type === 'drop').map((s) => s.bars))).toBeGreaterThanOrEqual(16);
+    });
+  }
+
+  it('grows the drops first and shrinks the builds first', () => {
+    const longer = fitSections(DEFAULT_BUILD_SECTIONS, total(DEFAULT_BUILD_SECTIONS) + 8);
+    expect(longer.filter((s) => s.type === 'drop').map((s) => s.bars)).toEqual([40, 32]);
+    const shorter = fitSections(DEFAULT_BUILD_SECTIONS, total(DEFAULT_BUILD_SECTIONS) - 8);
+    expect(shorter.filter((s) => s.type === 'build').map((s) => s.bars)).toEqual([8, 8]);
+  });
+});
+
+describe('sample picks', () => {
+  it('takes a kick one-shot, never a loop', () => {
+    expect(pickDrumShot(LIB, 'kick', 150)?.id).toBe('k1');
+    expect(pickDrumShot([LIB[1]], 'kick', 150)).toBeUndefined();
+  });
+
+  it('takes a hat (an open one first), never a kick', () => {
+    expect(pickDrumShot(LIB, 'hat', 150)?.id).toBe('h1');
+    expect(pickDrumShot([sample('x', 'Kick OH Mix.wav', 'kick', { duration: 0.3 })], 'hat', 150)).toBeUndefined();
+  });
+
+  it('takes a synth one-shot for the sampler, no drums and no loops', () => {
+    expect(pickSynthShot(LIB, 150)?.id).toBe('s1');
+    expect(pickSynthShot([sample('a', 'Synth Loop 150.wav', 'synth', { bpm: 150 }), sample('b', 'Rave Kick Shot.wav', 'kick')], 150)).toBeUndefined();
+  });
+});
+
+describe('buildSkeleton', () => {
+  it('replaces the default project’s empty tracks in place and adds what is missing', () => {
+    const { project, slots, added } = buildSkeleton(base(), LIB, recipe(), { seed: 1 });
+    expect(project.tracks.map((t) => t.name)).toEqual(['Kick', 'Rumble', 'Offbeat Hat', 'Top Loop', 'Rave Synth', 'Vocals']);
+    expect(added).toEqual(['Kick', 'Rumble', 'Offbeat Hat', 'Rave Synth']);
+    const kick = project.tracks.find((t) => t.id === slots.kick)!;
+    expect(trackKind(kick)).toBe('audio');
+    expect(kick.clips[0].sampleId).toBe('k1');
+    expect(roleOf(kick)).toBe('kickLoop');
+    const low = project.tracks.find((t) => t.id === slots.low)!;
+    expect(trackSynth(low).preset).toBe('bass-rumble-long');
+    expect(roleOf(low)).toBe('bass');
+    expect(project.tracks.find((t) => t.id === slots.hat)!.clips[0].sampleId).toBe('h1');
+    expect(trackSynth(project.tracks.find((t) => t.id === slots.synth)!).preset).toBe('ht-rave-lead');
+    expect(Object.keys(slots).sort()).toEqual(['hat', 'kick', 'low', 'synth', 'top', 'vocal']);
+  });
+
+  it('without a library: synth kick, noise hat, a 909 groove without kick as the top loop', () => {
+    const { project, slots, notes } = buildSkeleton(base(), [], recipe({ low: 'bass', vocal: 'none' }), { seed: 2, bass: 'reese' });
+    const kick = project.tracks.find((t) => t.id === slots.kick)!;
+    expect(trackSynth(kick).wave).toBe('kick');
+    expect(roleOf(kick)).toBe('kickLoop');
+    expect(trackSynth(project.tracks.find((t) => t.id === slots.low)!).preset).toBe('ht-reese');
+    expect(trackSynth(project.tracks.find((t) => t.id === slots.hat)!).wave).toBe('noise');
+    const top = project.tracks.find((t) => t.id === slots.top)!;
+    expect(trackSynth(top).wave).toBe('kit909');
+    expect(roleOf(top)).toBe('topLoop');
+    expect(top.clips[0].notes!.some((n) => n.pitch === 36)).toBe(false);
+    expect(notes.length).toBeGreaterThan(0);
+    expect(slots.vocal).toBeUndefined(); // "no vocal": no vocal slot (the default project's empty vocal track just stays)
+  });
+
+  it('keeps tracks the user filled himself', () => {
+    const p = base();
+    p.tracks[0] = { ...p.tracks[0], name: 'My Kick', clips: [{ id: 'c', sampleId: 'kl', start: 0, length: 4, offset: 0 }] };
+    const { project, slots } = buildSkeleton(p, LIB, recipe(), { seed: 3 });
+    expect(slots.kick).toBe(p.tracks[0].id);
+    expect(project.tracks[0].name).toBe('My Kick');
+    expect(project.tracks.filter((t) => roleOf(t) === 'kickLoop')).toHaveLength(1);
+  });
+
+  it('building again rebuilds its own tracks in place and keeps the user’s', () => {
+    const first = buildSkeleton(base(), LIB, recipe(), { seed: 7 });
+    const sections = planSections({ sections: DEFAULT_BUILD_SECTIONS });
+    const arranged = arrange(first.project, LIB, { seed: 7, addMissingTracks: false, automation: true, sections, styles: { bass: 'rumble' } }).project;
+    expect(arranged.tracks.find((t) => t.id === first.slots.synth)!.built).toBe('synth');
+    const again = buildSkeleton(arranged, LIB, recipe({ low: 'bass' }), { seed: 8, bass: 'reese' });
+    expect(again.project.tracks.map((t) => t.name)).toEqual(['Kick', 'Bass', 'Offbeat Hat', 'Top Loop', 'Rave Synth', 'Vocals']);
+    const synth = again.project.tracks.find((t) => t.id === again.slots.synth)!;
+    expect(synth.id).not.toBe(first.slots.synth);
+    expect(synth.clips).toHaveLength(0); // generated per section again, not the old clip repeated
+    expect(trackSynth(again.project.tracks.find((t) => t.id === again.slots.low)!).preset).toBe('ht-reese');
+    expect(again.slots.vocal).toBe(first.slots.vocal); // the vocal track is the user's (it may hold a paid AI vocal)
+    expect(again.slots.top).toBe(first.slots.top);
+  });
+
+  it('a sampler synth plays a library one-shot and is arranged as the lead', () => {
+    const { project, slots } = buildSkeleton(base(), LIB, recipe({ synth: 'sampler' }), { seed: 4 });
+    const synth = project.tracks.find((t) => t.id === slots.synth)!;
+    expect(trackSynth(synth).wave).toBe('sample');
+    expect(trackSynth(synth).sampleId).toBe('s1');
+    expect(roleOf(synth)).toBe('lead');
+  });
+});
+
+describe('a built tune', () => {
+  const build = (r = recipe()) => {
+    const sk = buildSkeleton(base(), LIB, r, { seed: 5 });
+    const sections = planSections({ sections: fitSections(DEFAULT_BUILD_SECTIONS, barsForMinutes(r.minutes, 150)) });
+    const res = arrange(sk.project, LIB, { seed: 5, addMissingTracks: false, automation: true, sections, styles: { bass: 'rumble', lead: 'rave' } });
+    return { ...res, slots: sk.slots, sections };
+  };
+
+  it('fills the length, kick on the four, no kick and no rumble in the break, a melody in the drops', () => {
+    const { project, slots, sections } = build();
+    const end = Math.max(...project.tracks.flatMap((t) => t.clips.map((c) => c.start + c.length)));
+    expect(end).toBeLessThanOrEqual(128);
+    expect(end).toBeGreaterThan(120);
+    const kick = project.tracks.find((t) => t.id === slots.kick)!;
+    expect(kick.clips.slice(0, 4).map((c) => c.start)).toEqual([0, 0.25, 0.5, 0.75]);
+    const brk = sections.find((s) => s.id === 'break')!;
+    const inBreak = (t: Track) => t.clips.some((c) => c.start < brk.start + brk.bars && c.start + c.length > brk.start);
+    expect(inBreak(kick)).toBe(false);
+    expect(inBreak(project.tracks.find((t) => t.id === slots.low)!)).toBe(false);
+    const hat = project.tracks.find((t) => t.id === slots.hat)!;
+    expect(hat.clips.some((c) => Math.abs((c.start % 1) - 0.125) < 1e-9)).toBe(true);
+    const drop = sections.find((s) => s.id === 'drop')!;
+    const synth = project.tracks.find((t) => t.id === slots.synth)!;
+    expect(synth.clips.some((c) => c.start >= drop.start && c.start < drop.start + drop.bars && (c.notes?.length ?? 0) > 0)).toBe(true);
+    expect(project.markers?.map((m) => m.name)).toContain('Break');
+  });
+
+  it('mix rules: low cut on everything above the bass, sends, the bass ducks', () => {
+    const { project, slots } = build();
+    const mixed = withMixRules(project, slots);
+    const t = (slot: keyof typeof slots) => mixed.tracks.find((x) => x.id === slots[slot])!;
+    expect(t('kick').devices ?? []).toHaveLength(0);
+    expect(t('low').devices?.some((d) => d.type === 'eq')).toBeFalsy();
+    for (const slot of ['hat', 'top', 'synth', 'vocal'] as const) expect(t(slot).devices?.find((d) => d.type === 'eq')?.params.hp).toBeGreaterThanOrEqual(150);
+    expect(t('low').fx?.pump).toBeGreaterThan(0);
+    expect(t('vocal').fx?.reverb).toBeGreaterThan(0);
+    // run twice: nothing doubles
+    expect(withMixRules(mixed, slots).tracks.map((x) => x.devices?.length ?? 0)).toEqual(mixed.tracks.map((x) => x.devices?.length ?? 0));
+  });
+
+  it('with a MIDI kick the bass ducks on its hits', () => {
+    const sk = buildSkeleton(base(), [], recipe(), { seed: 6 });
+    const mixed = withMixRules(sk.project, sk.slots);
+    expect(mixed.tracks.find((x) => x.id === sk.slots.low)!.fx?.pumpFrom).toBe(sk.slots.kick);
+  });
+});
+
+describe('mix levels', () => {
+  it('sets every track against the kick and leaves the kick peak at -6 dBFS', () => {
+    const f = autoFaders(
+      [
+        { id: 'k', volume: 0.9, lufs: -12, peakDb: -3, level: 0 },
+        { id: 'b', volume: 0.8, lufs: -20, peakDb: -12, level: -3 },
+        { id: 'h', volume: 0.5, lufs: -18, peakDb: -10, level: -13 },
+        { id: 'silent', volume: 0.7, lufs: -Infinity, peakDb: -Infinity, level: -6 },
+      ],
+      'k',
+    );
+    expect(f.silent).toBeUndefined();
+    const db = (v: number) => 20 * Math.log10(v);
+    // the kick moves so its peak sits at -6
+    expect(-3 + db(f.k / 0.9)).toBeCloseTo(-6, 0);
+    // bass 3 LU under the kick, hat 13 LU under
+    const kick = -12 + db(f.k / 0.9);
+    expect(-20 + db(f.b / 0.8) - kick).toBeCloseTo(-3, 0);
+    expect(-18 + db(f.h / 0.5) - kick).toBeCloseTo(-13, 0);
+  });
+
+  it('never needs a fader above 1.2', () => {
+    const f = autoFaders([{ id: 'k', volume: 1, lufs: -30, peakDb: -24, level: 0 }, { id: 'v', volume: 0.2, lufs: -40, peakDb: -30, level: -5 }], 'k');
+    expect(Math.max(...Object.values(f))).toBeLessThanOrEqual(1.2);
+  });
+
+  it('levelClass: slot first, else hats by name, else the role', () => {
+    const hat = createTrack('top', 8, 'Closed Hats', 'audio');
+    expect(levelClass(hat)).toBe('hat');
+    expect(levelClass(createTrack('vocal', 8))).toBe('vocal');
+    expect(levelClass(hat, { synth: hat.id })).toBe('synth');
+  });
+
+  it('busiestWindow finds where most tracks play; trackWindow falls back to the track’s own part', () => {
+    const p = base();
+    const clip = (start: number, length: number) => ({ id: `${start}`, sampleId: 'x', start, length, offset: 0 });
+    p.tracks[0].clips = [clip(0, 64)];
+    p.tracks[1].clips = [clip(16, 16)];
+    p.tracks[2].clips = [clip(20, 8)];
+    p.tracks[3].clips = [clip(48, 8)];
+    expect(busiestWindow(p, 8)).toEqual({ from: 20, to: 28 });
+    expect(busiestWindow(p)).toEqual({ from: 20, to: 24 });
+    expect(trackWindow(p.tracks[3], { from: 20, to: 28 }, 8)).toEqual({ from: 48, to: 56 });
+    expect(trackWindow(createTrack('kick', 8), { from: 20, to: 28 })).toBeNull();
+  });
+
+  it('busiestWindow prefers a drop and avoids a closed filter', () => {
+    const p = base();
+    const clip = (start: number, length: number) => ({ id: `${start}`, sampleId: 'x', start, length, offset: 0 });
+    for (const t of p.tracks) t.clips = [clip(0, 32)];
+    // all four play everywhere; bars 0..16 have the filter closed on two of them
+    p.tracks[0].automation = [{ param: 'filter', points: [{ bar: 0, value: -0.85 }, { bar: 16, value: 0 }] }];
+    p.tracks[1].automation = [{ param: 'filter', points: [{ bar: 0, value: -0.85 }, { bar: 16, value: 0 }] }];
+    expect(busiestWindow(p).from).toBeGreaterThanOrEqual(16);
+    p.markers = [{ id: 'a', bar: 0, name: 'Build' }, { id: 'b', bar: 24, name: 'Drop 1' }];
+    expect(busiestWindow(p)).toEqual({ from: 24, to: 28 });
+  });
+});
+
+describe('master', () => {
+  it('chain: low cut, saturation, limiter under the safety knee, meter on the target', () => {
+    const chain = masterChain('hard', 5);
+    expect(chain.map((d) => d.type)).toEqual(['eq', 'sat', 'limiter', 'meter']);
+    expect(chain[2].params).toEqual({ gain: 5, ceiling: -1 });
+    expect(chain[3].params.target).toBe(2);
+    expect(masterLimiter(withMasterChain(base(), 'club'))?.params.gain).toBe(4);
+  });
+
+  it('nextLimiterGain moves by the distance, in half dB, inside 0..18', () => {
+    expect(nextLimiterGain(4, -9.3, -6.5)).toBe(7);
+    expect(nextLimiterGain(1, -4, -8)).toBe(0);
+    expect(nextLimiterGain(16, -20, -6.5)).toBe(18);
+    expect(nextLimiterGain(3, -Infinity, -6.5)).toBe(3);
+  });
+});
+
+describe('master loudness', () => {
+  const tone = (amp: number) => Float32Array.from({ length: 44100 * 4 }, (_, i) => amp * Math.sin((2 * Math.PI * 997 * i) / 44100));
+
+  it('limitAndMeasure follows the Limiter device’s curve', () => {
+    const { peakDb } = limitAndMeasure([tone(0.3)], 44100, 6, -1);
+    expect(peakDb).toBeCloseTo(20 * Math.log10(limitedLevel(0.3, 6, -1)), 1);
+    // quiet enough: neither limiter changes the level
+    expect(limitAndMeasure([tone(0.1)], 44100, 0, 0).lufs).toBeCloseTo(lufsOf([tone(0.1)], 44100), 1);
+  });
+
+  it('findLimiterGain reaches a reachable target and stops at 18 dB for an impossible one', () => {
+    const quiet = [tone(0.05), tone(0.05)];
+    const hit = findLimiterGain(quiet, 44100, -1, -12);
+    expect(Math.abs(hit.lufs - -12)).toBeLessThan(0.4);
+    expect(hit.peakDb).toBeLessThanOrEqual(-0.9);
+    expect(findLimiterGain([tone(0.0001)], 44100, -1, -6).gain).toBe(18);
+  });
+});
+
+describe('parsePlan scope track', () => {
+  it('reads the build, keeps only a pad as an extra role, and always has a structure', () => {
+    const p = parsePlan({ scope: 'track', sections: [], addRoles: ['drums', 'pad'], build: { minutes: 4, low: 'bass', vocal: 'none' }, styles: { lead: 'rave' } })!;
+    expect(p.scope).toBe('track');
+    expect(p.build).toMatchObject({ minutes: 4, low: 'bass', vocal: 'none' });
+    expect(p.addRoles).toEqual(['pad']);
+    expect(p.automation).toBe(true);
+    expect(p.sections.map((s) => s.type)).toEqual(DEFAULT_BUILD_SECTIONS.map((s) => s.type));
+    const own = parsePlan({ scope: 'track', sections: [{ type: 'intro', bars: 32 }, { type: 'drop', bars: 64 }, { type: 'outro', bars: 32 }] })!;
+    expect(own.sections.map((s) => s.bars)).toEqual([32, 64, 32]);
+    expect(own.build).toEqual(DEFAULT_RECIPE);
+  });
+});

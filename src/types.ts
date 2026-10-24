@@ -272,6 +272,8 @@ export interface Track {
   frozen?: FrozenTrack;
   /** The group track this track plays through (instead of straight into the master); one level, groups do not nest. */
   groupId?: string;
+  /** Made by "Track bauen" for this slot (kick, low, hat, top, synth): building again replaces it instead of keeping it as own material. */
+  built?: 'kick' | 'low' | 'hat' | 'top' | 'synth';
   /** Instrument for the track's MIDI clips (defaults apply when missing). */
   synth?: SynthSettings;
   /** Track effects; absent means none. */

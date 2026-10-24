@@ -711,6 +711,14 @@ plays as **4-bar chops at the start of every 8-bar phrase** (his vocal hook chop
 gets the transitions of "Track bauen" (`transitionFx` in trackBuildRun.ts: impact on each drop, uplifter + snare build ending on it, from the library's material by name), except
 kinds the AI plan already places. Checked in Chromium with the Projekt-13 files: kick 1+16, 17+15 (gap at bar 32), 33+32 …; vocal 41+4, 49+4 in drop 1, 69+12 in the break.
 
+## Karl's rules for the arranger (kick, bass, automation, melody)
+
+Karl: "for the kick take only finished kick samples, I need no bass or rumble track, it is all in my kick samples; the MIDI melody and arp must be better; do no automation yourself, you can't do that well."
+- **No bass or rumble track**: `MISSING` (arranger.ts) has no bass, `ADDABLE` (arrangePlan.ts) no `bass`, "Track bauen" has no Low End chip and `buildSkeleton` makes no `low` slot (a bass the user made himself is still kept and arranged, `ownBass`). The server prompt (`api/arrange.ts`) says so too.
+- **Kick = a finished kick sample**: the "Kick" track of the skeleton is an empty audio track; the arranger fills it with the kit's kick (`kit.ts`: a kick **loop** scores +3 over a one-shot, so Karl's kick + rumble + bass loops win) or the best library kick; with no kick sample it stays empty and says "Keine Kick in der Library" (no synthetic or 909 kick any more).
+- **No automation**: `arrange()` has no `automation` option and `automationFor` is gone; `parsePlan` always gives `automation: false`. Mix & Master only sets faders and the master chain, no lanes. Existing lanes the user draws are untouched.
+- **Melody** (`melody.ts`, tested for key, range, syncopation, repeat): **`raveHook`** (style `hook`, "Rave-Hook", the default lead): a one-bar idea of 6-10 short 16th notes on root, third, fifth, seventh and octave, syncopated between the kicks, played twice, answered in bars 2/4 (last notes changed), a rest at the end of bar 4, from bar 5 two bars on the second chord of the progression, then back. **`rollArp`** (style `rollarp`, "Rolling Arp", used in builds): 16ths with the root bouncing against octave and fifth, accents on 3+3+2, a few gated steps, a run up in the last beat of every fourth bar. The arranger gives a hook/rollarp lead the **same seed in every section**, so the drops all play the same hook (`hookSeed` in `clipsFor`); `styleFor` plays `rollarp` in builds and `hook` elsewhere; `leadStyleFor` = hook (rave for stab sounds). Presets: hook → `ht-rave-lead`, rollarp → `arp-pluck`. **Not heard**: by rules of rave and hard techno writing and by tests, not by ear.
+
 ## Track bauen (a whole tune from the AI) and Mix & Master
 
 Karl: "tell Gemini to build me a track: kick + rumble or kick + bass 4/4, offbeat hihat, top loop, synth (MIDI rave melody, synth or sampler), vocal AI or

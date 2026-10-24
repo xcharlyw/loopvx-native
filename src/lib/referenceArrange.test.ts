@@ -51,14 +51,16 @@ describe('reference arrangement from stems', () => {
 
 import { arrange } from './arranger';
 import { planSections } from './arrangePlan';
-import { createProject } from './project';
+import { applyPreset, presetById } from '../audio/presets';
+import { createProject, createTrack } from './project';
 
 describe('rebuilding a project on the found structure', () => {
   it('lays the project out with the tune sections as markers and no bass where the tune had none', () => {
     const drums = run([[16, 0.5], [32, 0.6], [16, 0], [32, 0.6]]);
     const bass = run([[16, 0], [32, 0.5], [16, 0], [32, 0.5]]);
     const sections = structureFromStems({ drums, bass });
-    const r = arrange(createProject(), [], { seed: 1, addMissingTracks: true, automation: false, sections: planSections({ sections }), addRoles: ['drums', 'bass'] });
+    const p0 = createProject();
+    const r = arrange({ ...p0, tracks: [...p0.tracks, applyPreset(createTrack('synth', p0.sceneCount, 'Rumble Bass', 'midi'), presetById('rumble-saw')!)] }, [], { seed: 1, addMissingTracks: true, sections: planSections({ sections }), addRoles: ['drums', 'bass'] });
     expect(r.project.markers?.map((m) => [m.bar, m.name])).toEqual([[0, 'Intro'], [16, 'Drop 1'], [48, 'Break'], [64, 'Drop 2']]);
     const bassTrack = r.project.tracks.find((t) => t.name === 'Rumble Bass')!;
     expect(bassTrack.clips.length).toBeGreaterThan(0);

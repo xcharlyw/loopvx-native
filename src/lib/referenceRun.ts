@@ -63,7 +63,7 @@ export async function rebuildFromStems(folder: string, seed = Math.floor(Math.ra
   const plays = (roles: Role[]) => sections.some((s) => !roles.some((r) => s.mute?.includes(r)));
   const addRoles: Role[] = [...(plays(['drums']) ? (['drums'] as Role[]) : []), ...(plays(['bass']) ? (['bass'] as Role[]) : []), ...(plays(['lead']) ? (['lead'] as Role[]) : [])];
   const own = getState().samples.filter((s) => !s.folder?.startsWith(`${STEMS_ROOT}/`));
-  const result = arrange(getState().project, own, { seed, addMissingTracks: true, automation: true, sections: planSections({ sections }), addRoles });
+  const result = arrange(getState().project, own, { seed, addMissingTracks: true, sections: planSections({ sections }), addRoles });
   updateProject(() => result.project);
   return { sections, result, bpm };
 }

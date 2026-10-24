@@ -1,4 +1,4 @@
-import { arpLine, degreePitch, progressionLabel, hypnoticLine, padChords, pitchClasses, progArp, raveStabs, reeseLine, rootPitch, SCALES, scaleOf, tranceLead, type MelodyOpts, type ScaleName } from './melody';
+import { arpLine, degreePitch, progressionLabel, hypnoticLine, padChords, pitchClasses, progArp, raveHook, raveStabs, reeseLine, rollArp, rootPitch, SCALES, scaleOf, tranceLead, type MelodyOpts, type ScaleName } from './melody';
 import { generatePattern, PATTERN_GROUPS, seededRandom, usesScale } from './patterns';
 import type { Note } from '../types';
 import { parseKey, projectHarmony } from './project';
@@ -6,7 +6,7 @@ import { parseKey, projectHarmony } from './project';
 const opts = (root: number, scale: ScaleName, bars: number, seed: number): MelodyOpts => ({ root, scale, bars, rand: seededRandom(seed) });
 const pcOf = (n: Note) => ((n.pitch % 12) + 12) % 12;
 const bar = (n: Note) => Math.floor(n.start + 1e-9);
-const GENERATORS = { reese: reeseLine, trance: tranceLead, hypnotic: hypnoticLine, prog: progArp, pad: padChords, rave: raveStabs };
+const GENERATORS = { reese: reeseLine, trance: tranceLead, hypnotic: hypnoticLine, prog: progArp, pad: padChords, rave: raveStabs, hook: raveHook, rollarp: rollArp };
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 const ROOTS = [0, 5, 9];
 
@@ -280,5 +280,53 @@ describe('shared chord progression', () => {
   it('labels progressions in roman numerals, minor chords lower case', () => {
     expect(progressionLabel('minor', [0, 5, 2, 6])).toBe('i – VI – III – VII');
     expect(progressionLabel('major', [0, 4, 5, 3])).toBe('I – V – vi – IV');
+  });
+});
+
+describe('rave hook and rolling arp (hard techno)', () => {
+  const o = (seed: number, bars = 8, progression = 0): MelodyOpts => ({ root: 5, scale: 'minor', bars, rand: seededRandom(seed), progression });
+  const inKey = (notes: { pitch: number }[], root = 5) => notes.every((n) => pitchClasses(root, 'minor').has(n.pitch % 12));
+
+  it('the hook stays in key, in range, inside the clip and is short and syncopated', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const notes = raveHook(o(seed));
+      expect(notes.length).toBeGreaterThan(30);
+      expect(inKey(notes)).toBe(true);
+      expect(notes.every((n) => n.pitch >= 46 && n.pitch <= 84 && n.start >= 0 && n.start + n.length <= 8 + 1e-9)).toBe(true);
+      expect(Math.max(...notes.map((n) => n.length)) * 16).toBeLessThanOrEqual(4);
+      // most hits sit between the kicks (not on the quarter notes)
+      const off = notes.filter((n) => Math.abs(n.start * 4 - Math.round(n.start * 4)) > 1e-6).length;
+      expect(off / notes.length).toBeGreaterThan(0.5);
+    }
+  });
+
+  it('the hook comes back: bars 1 and 3 play the same idea, bar 4 ends with a breath', () => {
+    const notes = raveHook(o(3, 4));
+    const bar = (b: number) => notes.filter((n) => n.start >= b && n.start < b + 1).map((n) => [Math.round((n.start - b) * 16), n.pitch]);
+    expect(bar(0)).toEqual(bar(2));
+    expect(bar(1)).not.toEqual(bar(0));
+    expect(Math.max(...bar(3).map(([at]) => at))).toBeLessThan(13);
+    expect(raveHook(o(3, 4))).toEqual(notes); // seeded
+  });
+
+  it('the hook moves to the second chord in bars 5-6 and returns', () => {
+    const notes = raveHook(o(4, 8, 0));
+    const first = (b: number) => notes.find((n) => n.start >= b)!.pitch;
+    expect(first(0)).toBe(first(6));
+    expect(first(4)).not.toBe(first(0));
+  });
+
+  it('the rolling arp is in key, plays accents on 3+3+2 and runs up before the phrase restarts', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const notes = rollArp(o(seed));
+      expect(inKey(notes)).toBe(true);
+      expect(notes.length).toBeGreaterThan(80);
+      const velAt = (step: number) => notes.filter((n) => Math.round((n.start % 1) * 16) === step).map((n) => n.velocity);
+      expect(Math.min(...velAt(0))).toBeGreaterThan(0.9);
+      expect(Math.max(...velAt(1))).toBeLessThan(0.7);
+    }
+    const run = rollArp(o(2, 4)).filter((n) => n.start >= 3 + 12 / 16 - 1e-9 || (n.start >= 3 && n.start < 4 && Math.round((n.start - 3) * 16) >= 12));
+    const pitches = run.map((n) => n.pitch);
+    expect(pitches).toEqual([...pitches].sort((a, b) => a - b));
   });
 });

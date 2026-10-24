@@ -128,7 +128,7 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   const { hits, picked } = await transitionFx(sections, material, bpm, seed);
   const fx = [...plan.fx, ...hits];
   const arrangeSamples = [...kitRes.samples, ...picked.filter((s) => !kitRes.samples.some((x) => x.id === s.id))];
-  const arranged = arrange(source, arrangeSamples, { seed, addMissingTracks: plan.addRoles.includes('pad'), addRoles: ['pad'], automation: true, sections, styles, fx, kit });
+  const arranged = arrange(source, arrangeSamples, { seed, addMissingTracks: plan.addRoles.includes('pad'), addRoles: ['pad'], sections, styles, fx, kit });
   // Transition tracks belong to this build: building again replaces them.
   const fxTracks = new Set(Object.values(TRANSITIONS).map((t) => t.track));
   const result = { ...arranged, project: { ...arranged.project, tracks: arranged.project.tracks.map((t) => (fxTracks.has(t.name) && trackKind(t) === 'audio' && !t.built ? { ...t, built: 'fx' as const } : t)) } };

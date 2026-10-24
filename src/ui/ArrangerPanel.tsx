@@ -99,7 +99,6 @@ export function ArrangerPanel() {
     const result = arrange(source, pool, {
       seed: Math.floor(Math.random() * 2 ** 31),
       addMissingTracks: true,
-      automation: p.automation,
       sections: planSections(p),
       styles: p.styles,
       addRoles: p.addRoles,
@@ -181,7 +180,7 @@ export function ArrangerPanel() {
   return (
     <Sheet title="Arrangement">
       <Txt style={s.note}>
-        {`Schreib, was die KI machen soll (${project.bpm} BPM, ${project.key}). Sie setzt es sofort um, z. B. „Impact FX bei Takt 65 auf neuer Spur“, „baue ein 128-Takte-Arrangement mit langem Break“ oder „bau mir einen Track mit Kick + Rumble und Rave-Synth“. Mit „Rückgängig“ (↩) nimmst du alles zurück.`}
+        {`Schreib, was die KI machen soll (${project.bpm} BPM, ${project.key}). Sie setzt es sofort um, z. B. „Impact FX bei Takt 65 auf neuer Spur“, „baue ein 128-Takte-Arrangement mit langem Break“ oder „bau mir einen Track mit Rave-Synth und Vocals“. Mit „Rückgängig“ (↩) nimmst du alles zurück.`}
       </Txt>
 
       <TrackBuilder

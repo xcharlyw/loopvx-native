@@ -33,10 +33,9 @@ Answer ONLY with one JSON object, no prose, of this shape:
 {
   "scope": "full" | "fx_only" | "track",  // "fx_only" = the request only asks for single additions (an effect/sound at a bar): then ONLY "summary", "fx" and "notes" matter, "sections" stays []
                                 // "full" = the request wants the EXISTING tracks arranged (structure, sections, length, "arrangement", "aufbau")
-                                // "track" = the user wants a NEW TUNE BUILT ("bau mir einen Track / Tune", "Grundgerüst", kick + rumble, hats, synth, vocal, minutes, mix and master): fill "build"
-  "build": {                    // ONLY for scope "track", else null. The app then makes the tracks itself: Kick, Rumble or Bass, Offbeat Hat, Top Loop, Synth, Vocals
+                                // "track" = the user wants a NEW TUNE BUILT ("bau mir einen Track / Tune", "Grundgerüst", kick, hats, synth, vocal, minutes, mix and master): fill "build"
+  "build": {                    // ONLY for scope "track", else null. The app then makes the tracks itself: Kick, Offbeat Hat, Top Loop, Synth, Vocals (NO bass or rumble track: the user's kick samples already carry the low end)
     "minutes": number,          // length of the tune, 2..6; 3.5 when the user does not say
-    "low": "rumble" | "bass",   // "kick + rumble" -> "rumble"; "kick und bass", offbeat bass, reese, acid -> "bass" (and set styles.bass)
     "synth": "synth" | "sampler", // the rave melody on a synth preset, or on a sampler with a one-shot from the library ("sampler", "mein sample")
     "sound": string | null,     // synth preset for the melody, one of: ${BUILD_SOUNDS.join(', ')} (raveyard lead, screeches, hoovers, neo rave stab ...)
     "vocal": "ai" | "library" | "none", // AI vocal (ElevenLabs), a vocal from the user's library, or none
@@ -51,12 +50,11 @@ Answer ONLY with one JSON object, no prose, of this shape:
     { "type": "intro" | "build" | "drop" | "break" | "outro", "bars": number, "name": string, "mute": string[] }
   ],
   "styles": {
-    "bass": "rumble" | "offbeat" | "reese" | "acid",
-    "lead": "trance" | "hypnotic" | "arp" | "prog" | "stabs" | "rave",
+    "lead": "hook" | "rollarp" | "trance" | "hypnotic" | "arp" | "prog" | "stabs" | "rave",
     "drums": "kit-techno" | "kit-rolling" | "kit-minimal"
   },
-  "addRoles": string[],         // new MIDI tracks to create, subset of ["drums","bass","lead","pad"]: ONLY roles the request needs and the project lacks; [] when the existing tracks are enough
-  "automation": boolean,        // true = filter sweeps, reverb throws, drive build-ups and a fade-out are added (normally true for a full arrangement), false = none
+  "addRoles": string[],         // new MIDI tracks to create, subset of ["drums","lead","pad"] (never "bass": the user's kick samples carry the bass): ONLY roles the request needs and the project lacks; [] when the existing tracks are enough
+  "automation": false,          // always false: the app writes NO automation (the user does that himself)
   "fx": [                       // one-off sounds from the user's library, each on an audio track of its own (may be empty)
     { "kind": "impact" | "riser" | "downlifter" | "crash" | "other",
       "bar": number,            // bar NUMBER as shown in the ruler (1 = first bar) where the sound starts; a riser starts "length" bars BEFORE the bar it leads into
@@ -75,13 +73,12 @@ The user brings his OWN loops: a track marked "own loop" or "own MIDI pattern" k
 sections where its role plays. So the arrangement is about WHEN each loop plays: use "mute" per section to build tension (e.g. intro: only
 kickLoop and topLoop; build: add synthLoop; break: mute kickLoop, drums and bass, keep synthLoop/pad/vocal; drop: everything; outro: drop the
 vocal and synthLoop). Only "empty" tracks get a library sample or a generated pattern. Do not add roles ("addRoles") the user's own loops
-already cover (a kickLoop with an own loop covers the kick and the rumble bass, so no "drums" or "bass" unless asked).
+already cover (a kickLoop with an own loop covers the kick and the bass, so no "drums" or "bass" unless asked).
 Name the sections like a DJ would read them ("Intro", "Build 1", "Drop 1", "Break", "Build 2", "Drop 2", "Outro").
 For "track" plan a club tune a DJ can mix (Beatport style): intro of drums only to mix in (kick, hat, top loop; mute "lead", "vocal"),
-a build that adds the bass and the synth, drop 1 with everything, a break without kick and bass (mute "kickLoop", "bass"; synth and vocal carry it),
-a short build, drop 2 (styles may change), an outro of drums only to mix out. Roles of the built tracks for "mute": kick = "kickLoop", rumble/bass =
-"bass", offbeat hat and top loop = "topLoop", synth = "lead", vocal = "vocal". The section bars roughly fill the minutes (bars = minutes * BPM / 4);
-the app fits them exactly. "addRoles" may only contain "pad". The melody plays styles.lead ("rave" fits rave/raveyard, "trance" uplifting, "hypnotic" dark).
+a build that adds the synth, drop 1 with everything, a break without kick (mute "kickLoop"; synth and vocal carry it),
+a short build, drop 2 (styles may change), an outro of drums only to mix out. Roles of the built tracks for "mute": kick = "kickLoop", offbeat hat and top loop = "topLoop", synth = "lead", vocal = "vocal". The section bars roughly fill the minutes (bars = minutes * BPM / 4);
+the app fits them exactly. "addRoles" may only contain "pad". The melody plays styles.lead: "hook" (default, a hammering rave hook that comes back in every drop), "rollarp" (rolling 16th arp), "rave" (chord stabs), "hypnotic" (dark, minimal), "trance" (uplifting).
 When REFERENCE TUNES are given (measured from finished tracks the user picked as inspiration), the "sections" follow them: the same
 order of section types and the same shape (where the kick drops out, how long intro, breaks and drops are relative to the tune, which
 parts are left out = "mute"), averaged over the references, scaled to the requested length (the app keeps the proportions). Name the
@@ -90,7 +87,6 @@ When in doubt choose "fx_only": a request like "impact fx at bar 65 on a new tra
 The app does exactly what the JSON says and nothing else: "summary" must only describe what is in the JSON. A single sound at one position (impact,
 riser, downlifter, crash) goes into "fx", never into "sections". Anything the JSON cannot express goes into "notes", do not pretend.
 "summary" and "notes" are always in German, never in English.
-rumble = rolling sub rumble, offbeat = bouncy offbeat bass, reese = dark detuned reese, acid = 303 acid line;
 kit-rolling = busy rolling groove, kit-minimal = sparse, kit-techno = straight driving.`;
 
 /** The human part of a Google error body ({"error":{"message":...}}), cut short. */

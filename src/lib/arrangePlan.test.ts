@@ -37,7 +37,7 @@ describe('arrange plan', () => {
       { type: 'drop', bars: 64 },
     ]);
     expect(plan.styles).toEqual({ bass: 'acid', drums: 'kit-rolling' });
-    expect(plan.addRoles).toEqual(['bass']);
+    expect(plan.addRoles).toEqual([]); // a bass is never added: the kick samples carry it
     expect(plan.automation).toBe(false);
     expect(plan.summary).toBe('Düster, langer Break.');
   });
@@ -51,7 +51,7 @@ describe('arrange plan', () => {
     // the plan decides: what it does not mention is not added
     expect(long.addRoles).toEqual([]);
     expect(long.automation).toBe(false);
-    expect(parsePlan({ sections: [{ type: 'drop', bars: 8 }], addRoles: ['pad'], automation: true })).toMatchObject({ addRoles: ['pad'], automation: true });
+    expect(parsePlan({ sections: [{ type: 'drop', bars: 8 }], addRoles: ['pad'], automation: true })).toMatchObject({ addRoles: ['pad'], automation: false });
   });
 
   it('lays sections out and numbers repeats', () => {

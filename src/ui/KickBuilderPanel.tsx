@@ -13,9 +13,9 @@ const MS = (v: number) => `${Math.round(v)} ms`;
 const clean = (name: string) => name.replace(/\.[a-z0-9]{2,5}$/i, '');
 
 /**
- * The Kick Builder (Karl: "all that is part of a kick builder, make a plugin for that"): the parts of a kick (Attack, Body, Rumble, Gate, Drive)
+ * The Kick Builder (Karl: "all that is part of a kick builder, make a plugin for that"): the parts of a kick (Attack, Body, Rumble, GateFx, Drive)
  * are library samples that play together on every note, each with its own level, mute and a small delay to line up the phase. The sample list of
- * a part shows the library's samples of the fitting type (Attack, Body, Rumble, Gate, Schranz) and can be widened to every sample.
+ * a part shows the library's samples of the fitting type (Attack, Body, Rumble, GateFx, Schranz) and can be widened to every sample.
  */
 export function KickBuilderPanel({ width: _width }: { width: number }) {
   const { track, synth, fx, samples, set, setFx, hear } = useInstrument();
@@ -32,7 +32,7 @@ export function KickBuilderPanel({ width: _width }: { width: number }) {
 
   return (
     <View style={{ gap: 10 }}>
-      <Header track={track} synth={synth} name="Kick Builder" sub="Attack · Body · Rumble · Gate · Drive" onLevel={(v) => set({ gainDb: v })} onPlay={() => hear(synth, 60)} />
+      <Header track={track} synth={synth} name="Kick Builder" sub="Attack · Body · Rumble · GateFx · Drive" onLevel={(v) => set({ gainDb: v })} onPlay={() => hear(synth, 60)} />
       <Panel title="LAYER">
         {KICK_PARTS.map((part) => {
           const layer = kickLayerOf(synth, part);

@@ -5,7 +5,7 @@ import type { KickLayer, KickPart, SampleType, SynthSettings } from '../types';
 
 export const KICK_PARTS: KickPart[] = ['attack', 'body', 'rumble', 'gate', 'drive'];
 
-export const KICK_PART_LABEL: Record<KickPart, string> = { attack: 'Attack', body: 'Body', rumble: 'Rumble', gate: 'Gate', drive: 'Drive' };
+export const KICK_PART_LABEL: Record<KickPart, string> = { attack: 'Attack', body: 'Body', rumble: 'Rumble', gate: 'GateFx', drive: 'Drive' };
 
 /** The library type whose samples fit a part (Schranz Drive layers are filed as "Schranz"). */
 export const KICK_PART_TYPE: Record<KickPart, SampleType> = { attack: 'attack', body: 'body', rumble: 'rumble', gate: 'gate', drive: 'schranz' };

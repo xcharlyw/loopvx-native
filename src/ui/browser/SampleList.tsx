@@ -3,14 +3,16 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 import { C, font, mono } from '../../constants/theme';
 import { sampleMatches, shortKey } from '../../lib/browser';
 import { allFolders, childFolders, moveSamples, normPath, parentOf, prettyPath, samplesIn } from '../../lib/folders';
-import { KICK_KINDS, KICK_KIND_HINT, KICK_KIND_LABEL, kickKindOf, type KickKind } from '../../lib/kickKind';
+import { SAMPLE_TYPES, TYPE_CATEGORY, TYPE_LABEL } from '../../audio/category';
+import type { KickKind } from '../../lib/kickKind';
+import { sampleFormOf, sampleTypeOf } from '../../lib/sampleType';
 import { keysFit, sortSamples, type SortBy } from '../../lib/libraryFilter';
-import { CATEGORY_COLORS, CATEGORY_LABELS, KEYS } from '../../lib/project';
+import { CATEGORY_COLORS, KEYS } from '../../lib/project';
 import { deleteSample } from '../../lib/samples';
 import { downloadSample } from '../../lib/actions';
 import { getState, removeSamples, setSamples, toast, upsertSample, upsertSamples, useStore } from '../../lib/store';
 import { db } from '../../storage/db';
-import type { Sample, SampleCategory } from '../../types';
+import type { Sample, SampleType } from '../../types';
 import { confirmDestructive } from '../confirm';
 import { Check } from '../icons';
 import { Btn, Txt } from '../kit';
@@ -21,10 +23,12 @@ import { useNav, type NavList } from './nav';
 // The samples of the library, like Live's content pane: tag filters (category, project tempo, key), a sortable column header,
 // folders to browse (without a search or filter) and one compact row per sample. Row ids: `s:<sampleId>`, folders `f:<path>`.
 
-const FILTERS: (SampleCategory | 'all')[] = ['all', 'kick', 'top', 'synth', 'vocal', 'other'];
-const SHORT: Record<SampleCategory, string> = { kick: 'Kick', top: 'Top', synth: 'Synth', vocal: 'Vocal', other: 'Sonst.' };
-/** The filter chips for the kinds of low-end samples (the full names are in the editor and the accessibility labels). */
-const KIND_SHORT: Record<KickKind, string> = { finished: 'Kick fertig', punch: 'Punch', rumble: 'Rumble', bass: 'Bass' };
+/** Karl's sorting: all, the favourites, then every type (Kick … Vocal). */
+type Filter = 'all' | 'fav' | SampleType;
+const FILTERS: Filter[] = ['all', 'fav', ...SAMPLE_TYPES];
+const typeColor = (t: SampleType | undefined) => CATEGORY_COLORS[t ? TYPE_CATEGORY[t] : 'other'];
+/** The low-end kind a type stands for (the arranger's finished-kick rule reads it). */
+const TYPE_KICK_KIND: Partial<Record<SampleType, KickKind>> = { kick: 'finished', punch: 'punch', rumble: 'rumble', bass: 'bass' };
 export const COL_BPM = 40;
 export const COL_KEY = 40;
 
@@ -49,30 +53,30 @@ export function SampleList({ words, sel, setSel, nav, path, setPath, autoPreview
   const extra = useStore((st) => st.folders);
   const bpm = useStore((st) => st.project.bpm);
   const key = useStore((st) => st.project.key);
-  const [filter, setFilter] = useState<SampleCategory | 'all'>('all');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [formFilter, setFormFilter] = useState<'loop' | 'shot' | null>(null);
   const [tempoMatch, setTempoMatch] = useState(false);
   const [keyMatch, setKeyMatch] = useState(false);
-  const [kindFilter, setKindFilter] = useState<KickKind | null>(null);
   const [sortBy, setSortBy] = useState<SortBy>('name');
   const [editing, setEditing] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [picking, setPicking] = useState(false);
   // Without a search or filter the library is browsed folder by folder; with one, all folders are searched at once.
-  const browsing = !words.length && filter === 'all' && !tempoMatch && !keyMatch && !kindFilter;
+  const browsing = !words.length && filter === 'all' && !tempoMatch && !keyMatch && !formFilter;
 
   const list = useMemo(() => {
     if (browsing) return sortSamples(samplesIn(samples, path), sortBy);
     return sortSamples(
       samples
-        .filter((x) => filter === 'all' || x.category === filter)
-        .filter((x) => !kindFilter || kickKindOf(x) === kindFilter)
+        .filter((x) => filter === 'all' || (filter === 'fav' ? !!x.favorite : sampleTypeOf(x) === filter))
+        .filter((x) => !formFilter || sampleFormOf(x, bpm) === formFilter)
         .filter((x) => sampleMatches(x, words))
         .filter((x) => !tempoMatch || !x.bpm || Math.abs(x.bpm - bpm) <= 2)
         .filter((x) => !keyMatch || keysFit(x.key, key)),
       sortBy,
     );
-  }, [samples, filter, words, tempoMatch, keyMatch, kindFilter, sortBy, bpm, key, browsing, path]);
+  }, [samples, filter, words, tempoMatch, keyMatch, formFilter, sortBy, bpm, key, browsing, path]);
   const folders = browsing ? childFolders(allFolders(samples, extra), path) : [];
 
   const tick = (id: string) =>
@@ -137,13 +141,21 @@ export function SampleList({ words, sel, setSel, nav, path, setPath, autoPreview
     <View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.tags}>
         {FILTERS.map((f) => (
-          <Tag key={f} on={filter === f} onPress={() => setFilter(f)} color={f === 'all' ? undefined : CATEGORY_COLORS[f]} label={f === 'all' ? 'Alle' : SHORT[f]} a11y={f === 'all' ? 'Alle Kategorien' : CATEGORY_LABELS[f]} />
+          <Tag
+            key={f}
+            on={filter === f}
+            onPress={() => setFilter(filter === f && f !== 'all' ? 'all' : f)}
+            color={f === 'all' || f === 'fav' ? undefined : typeColor(f)}
+            label={f === 'all' ? 'Alle' : f === 'fav' ? '★ Favoriten' : TYPE_LABEL[f]}
+            a11y={f === 'all' ? 'Alle Samples' : f === 'fav' ? 'Nur Favoriten' : `Nur ${TYPE_LABEL[f]}`}
+          />
         ))}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={[s.tags, { paddingTop: 0 }]}>
+        <Tag on={formFilter === 'loop'} onPress={() => setFormFilter(formFilter === 'loop' ? null : 'loop')} label="Loops" a11y="Nur Loops" />
+        <Tag on={formFilter === 'shot'} onPress={() => setFormFilter(formFilter === 'shot' ? null : 'shot')} label="Shots" a11y="Nur One-Shots" />
         <Tag on={tempoMatch} onPress={() => setTempoMatch(!tempoMatch)} label={`${bpm} BPM`} a11y="Nur im Projekttempo" />
         <Tag on={keyMatch} onPress={() => setKeyMatch(!keyMatch)} label={`♮ ${key}`} a11y="Nur passende Tonarten" />
-        {KICK_KINDS.map((k) => (
-          <Tag key={k} on={kindFilter === k} onPress={() => setKindFilter(kindFilter === k ? null : k)} label={KIND_SHORT[k]} a11y={`Nur ${KICK_KIND_LABEL[k]}`} />
-        ))}
       </ScrollView>
 
       {browsing && <FolderBar path={path} setPath={setPath} selecting={selecting} onSelecting={(on) => (on ? setSelecting(true) : stopSelecting())} />}
@@ -179,13 +191,14 @@ export function SampleList({ words, sel, setSel, nav, path, setPath, autoPreview
       {list.map((x) => {
         const id = `s:${x.id}`;
         const isSel = sel === id;
+        const type = sampleTypeOf(x);
         return (
           <View key={x.id}>
             <BrowserRow
               id={id}
-              title={baseName(x.name)}
-              sub={[!browsing && x.folder ? prettyPath(normPath(x.folder)) : undefined, kickKindOf(x) ? KICK_KIND_LABEL[kickKindOf(x)!] : undefined].filter(Boolean).join(' · ') || undefined}
-              color={CATEGORY_COLORS[x.category]}
+              title={`${x.favorite ? '★ ' : ''}${baseName(x.name)}`}
+              sub={[type ? TYPE_LABEL[type] : 'Sonstiges', sampleFormOf(x, bpm) === 'loop' ? 'Loop' : 'Shot', !browsing && x.folder ? prettyPath(normPath(x.folder)) : undefined].filter(Boolean).join(' · ')}
+              color={typeColor(type)}
               glyph={selecting ? (ticked.has(x.id) ? '☑' : '☐') : undefined}
               cols={[
                 { text: x.bpm ? String(Math.round(x.bpm * 10) / 10) : '—', width: COL_BPM },
@@ -196,7 +209,14 @@ export function SampleList({ words, sel, setSel, nav, path, setPath, autoPreview
               onActivate={selecting ? undefined : () => insert(x)}
               addLabel="Hinzufügen"
               drag={selecting ? null : { kind: 'sample', sampleId: x.id, name: x.name }}
-              actions={!selecting ? <RowAction label="⋯" accessibilityLabel={`${x.name} bearbeiten`} onPress={() => setEditing(editing === x.id ? null : x.id)} /> : undefined}
+              actions={
+                !selecting ? (
+                  <>
+                    <RowAction label={x.favorite ? '★' : '☆'} accessibilityLabel={x.favorite ? `${x.name} aus den Favoriten nehmen` : `${x.name} als Favorit markieren`} onPress={() => void upsertSample({ ...x, favorite: !x.favorite || undefined })} />
+                    <RowAction label="⋯" accessibilityLabel={`${x.name} bearbeiten`} onPress={() => setEditing(editing === x.id ? null : x.id)} />
+                  </>
+                ) : undefined
+              }
             />
             {editing === x.id && isSel && !selecting && (
               <SampleEditor
@@ -229,16 +249,20 @@ function Tag({ on, onPress, label, color, a11y }: { on: boolean; onPress: () => 
 function SampleEditor({ sample, onDone, onMove }: { sample: Sample; onDone: () => void; onMove: () => void }) {
   const [bpm, setBpm] = useState(sample.bpm ? String(sample.bpm) : '');
   const [key, setKey] = useState(sample.key ?? '');
-  const [category, setCategory] = useState<SampleCategory>(sample.category);
-  // The kind of low-end sample: left on "Auto" it is read from the name (kickKind.ts), set here it stays.
-  const [kind, setKind] = useState<KickKind | undefined>(sample.kickKind);
-  const auto = kickKindOf({ ...sample, category, kickKind: undefined });
-  const categories = Object.keys(CATEGORY_LABELS) as SampleCategory[];
+  // Type and loop/shot: left on "Auto" they are read from the name (sampleType.ts), set here they stay.
+  const [type, setType] = useState<SampleType | undefined>(sample.type);
+  const [form, setForm] = useState<'loop' | 'shot' | undefined>(sample.form);
+  const [favorite, setFavorite] = useState(!!sample.favorite);
+  const projectBpm = useStore((st) => st.project.bpm);
+  const autoType = sampleTypeOf({ ...sample, type: undefined });
+  const autoForm = sampleFormOf({ ...sample, type, form: undefined }, projectBpm);
   const keys = ['', ...KEYS, ...(key && !KEYS.includes(key) ? [key] : [])];
 
   const save = async () => {
     const v = Number(bpm.replace(',', '.'));
-    await upsertSample({ ...sample, bpm: v >= 40 && v <= 250 ? v : undefined, key: key || undefined, category, kickKind: kind, categorySet: category !== sample.category ? true : sample.categorySet });
+    // A type set by hand also sets the coarse category (the arranger's) and the low-end kind, and marks it as the user's choice.
+    const byHand = type ? { type, category: TYPE_CATEGORY[type], categorySet: true, kickKind: TYPE_KICK_KIND[type] } : { type: undefined };
+    await upsertSample({ ...sample, bpm: v >= 40 && v <= 250 ? v : undefined, key: key || undefined, ...byHand, form, favorite: favorite || undefined });
     onDone();
   };
   const remove = async () => {
@@ -257,17 +281,22 @@ function SampleEditor({ sample, onDone, onMove }: { sample: Sample; onDone: () =
           {key || 'Tonart'}
         </Txt>
       </Pressable>
-      <Pressable style={s.field} accessibilityLabel="Kategorie" onPress={() => setCategory(cycle(categories, category))}>
+      <Pressable style={s.field} accessibilityLabel="Art" onPress={() => setType(cycle<SampleType | undefined>([undefined, ...SAMPLE_TYPES], type))}>
         <Txt numberOfLines={1} style={s.fieldText}>
-          {CATEGORY_LABELS[category]}
+          {type ? TYPE_LABEL[type] : `Auto: ${autoType ? TYPE_LABEL[autoType] : 'Sonstiges'}`}
         </Txt>
       </Pressable>
-      <Pressable style={s.field} accessibilityLabel="Kick-Art" onPress={() => setKind(cycle<KickKind | undefined>([undefined, ...KICK_KINDS], kind))}>
+      <Pressable style={s.field} accessibilityLabel="Loop oder Shot" onPress={() => setForm(cycle<'loop' | 'shot' | undefined>([undefined, 'loop', 'shot'], form))}>
         <Txt numberOfLines={1} style={s.fieldText}>
-          {kind ? KICK_KIND_LABEL[kind] : auto ? `Auto: ${KICK_KIND_LABEL[auto]}` : 'Kick-Art'}
+          {form ? (form === 'loop' ? 'Loop' : 'Shot') : `Auto: ${autoForm === 'loop' ? 'Loop' : 'Shot'}`}
         </Txt>
       </Pressable>
-      {(kind ?? auto) && <Txt style={[s.note, { width: '100%' }]}>{`${KICK_KIND_LABEL[(kind ?? auto)!]}: ${KICK_KIND_HINT[(kind ?? auto)!]}.`}</Txt>}
+      <Pressable style={s.field} accessibilityLabel={favorite ? 'Kein Favorit' : 'Favorit'} onPress={() => setFavorite(!favorite)}>
+        <Txt numberOfLines={1} style={[s.fieldText, favorite && { color: C.accent }]}>
+          {favorite ? '★ Favorit' : '☆ Favorit'}
+        </Txt>
+      </Pressable>
+      <Txt style={[s.note, { width: '100%' }]}>{(form ?? autoForm) === 'loop' ? 'Loop: wird als Audio-Clip geladen.' : 'Shot: wird als Sampler mit MIDI-Pattern geladen (Kick 4/4, Hats auf den Offbeats, Claps auf 2 und 4).'}</Txt>
       <Btn small style={s.cell} accessibilityLabel="Sample in Ordner verschieben" onPress={onMove}>
         In Ordner
       </Btn>

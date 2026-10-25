@@ -20,9 +20,11 @@ import { buildLiveSet, type AlsTrack } from './als/liveSet';
 import { applyGroupEdit, clipsSpan, copyClips, duplicateClips, groupEdit, pasteClips, splitClips, type ClipboardItem } from './clipgroup';
 import { consolidateGroups, mergeMidiClips, runSpan } from './consolidate';
 import { slicerTrack } from './sliceTrack';
+import { loadPlan } from './loadPlan';
+import { SHOT_PATTERN, shotNotes } from './sampleType';
 import { stopTrackRecording } from './trackRecording';
 import type { Slice } from '../audio/slicing';
-import { thawProject, addClip, mapTrack, trackKind, createMidiClip, createMidiTrack, editClip, findClip, scaleClip, removeClip, removeTrack, setSlot, splitClip, toggleClipsMuted, duplicateTrack, groupTracks, ungroup, copyProject, trackForSample, uid, updateClip } from './project';
+import { CATEGORY_COLORS, createTrack, thawProject, addClip, mapTrack, trackKind, createMidiClip, createMidiTrack, editClip, findClip, scaleClip, removeClip, removeTrack, setSlot, splitClip, toggleClipsMuted, duplicateTrack, groupTracks, ungroup, copyProject, trackForSample, uid, updateClip } from './project';
 import { deleteSample, pickFile, readSampleData, storeSampleAudio } from './samples';
 import { errorText, getState, openProject, selectedClipIds, setClipSelection, recordHistory, removeSamples, setSamples, setState, toast, updateProject, upsertSample } from './store';
 
@@ -54,9 +56,60 @@ export function setCursor(bars: number) {
   if (engine.playing && engine.mode === 'arrange') void engine.play(getState().project, Math.max(0, bars));
 }
 
+/**
+ * Load a library sample (arrange, no target): a loop as an audio clip on the track for its type, a one-shot as a sampler on a MIDI track
+ * with a pattern (4/4 for a kick, off-beats for hats, 2 and 4 for claps …), on a new track named after the type when no track fits
+ * (`loadPlan`). One undo step; the track and the clip are selected.
+ */
+async function loadSample(sample: Sample) {
+  const { project, cursor } = getState();
+  const buffer = await engine.loadBuffer(sample.id);
+  const plan = loadPlan(project, { ...sample, duration: sample.duration ?? buffer.duration });
+  const start = Math.floor(cursor);
+  // Loops fill the loop region (or at least 4 bars) so a stack plays right away.
+  const fill = project.loop.enabled && start < project.loop.end ? project.loop.end - start : 4;
+  let clip: Clip;
+  if (plan.kind === 'midi') {
+    const bars = Math.max(1, Math.ceil(fill));
+    clip = { ...createMidiClip(start, bars), notes: shotNotes(plan.type, bars) };
+  } else {
+    const length = sampleLengthBars(buffer.duration, project.bpm, sample.bpm);
+    clip = { id: uid(), sampleId: sample.id, start, length: length < fill ? Math.ceil(fill / length) * length : length, offset: 0 };
+  }
+  let trackId = plan.trackId ?? '';
+  updateProject((p) => {
+    let next = p;
+    if (plan.newTrack) {
+      const { name, category, sampleType, index } = plan.newTrack;
+      const made = plan.kind === 'midi'
+        ? withSamplerSample({ ...createMidiTrack(p.sceneCount, name), category, color: CATEGORY_COLORS[category], sampleType }, sample.id)
+        : { ...createTrack(category, p.sceneCount, name), sampleType };
+      trackId = made.id;
+      const tracks = [...p.tracks];
+      tracks.splice(Math.min(index, tracks.length), 0, made);
+      next = { ...p, tracks };
+    }
+    return addClip(next, trackId, clip);
+  });
+  setState({ selectedClipId: clip.id, selectedTrackId: trackId, armedSampleId: null });
+  const where = getState().project.tracks.find((t) => t.id === trackId)?.name ?? '';
+  const what = plan.kind === 'midi' ? `Sampler + ${plan.type && SHOT_PATTERN[plan.type].length === 4 && SHOT_PATTERN[plan.type][0] === 0 ? '4/4-' : ''}MIDI` : 'Loop';
+  toast(`${sample.name.replace(/\.[a-z0-9]+$/i, '')} → ${where} (${what}${plan.newTrack ? ', neue Spur' : ''})`);
+  if (plan.kind === 'audio' && sample.bpm && sample.bpm !== project.bpm) {
+    toast(`Hinweis: Sample hat ${sample.bpm} BPM und wird auf ${project.bpm} BPM gezogen (Tonhöhe ändert sich).`);
+  }
+}
+
 /** Put a library sample on its matching track at the playhead (arrange) or into the next free slot (session). */
 export async function placeSample(sample: Sample, target?: { trackId: string; bar?: number; scene?: number }) {
   const { project, selectedTrackId, cursor, view } = getState();
+  if (!target && view !== 'session') {
+    try {
+      return await loadSample(sample);
+    } catch (e) {
+      return toast(errorText(e), 'error');
+    }
+  }
   const track = target ? project.tracks.find((t) => t.id === target.trackId) : trackForSample(project, sample, selectedTrackId);
   if (!track) return;
   if (trackKind(track) !== 'audio') return toast(trackKind(track) === 'group' ? 'Eine Gruppe hat keine Clips: leg das Sample auf eine Audio-Spur.' : 'Samples gehören auf Audio-Spuren (MIDI-Spuren nehmen Sampler und Noten).');

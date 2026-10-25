@@ -2,14 +2,15 @@ import { createDevice, MAX_DEVICES } from '../audio/devices';
 import { softLimit } from '../audio/fx';
 import { lufsOf } from '../audio/lufs';
 import { applyPreset, presetById, withSamplerSample } from '../audio/presets';
-import type { Clip, Device, Project, Sample, Track } from '../types';
+import type { Clip, Device, Project, Sample, SampleType, Track } from '../types';
 import { candidates, ownMaterial, roleOf, type ArrangeStyles, type FxHit, type FxKind, type Role, type Section } from './arranger';
 import { laneOf, laneValue } from './automation';
 import type { PlanSection } from './arrangePlan';
 import { genreOf, isGenre, type BuildGenre } from './genre';
 import { isFinishedKick, isLowEnd } from './kickKind';
-import { isMaterial, kitCandidates } from './kit';
-import { isOneShot } from './oneShots';
+import { isMaterial, kitCandidates, MAX_LOOP_BARS, TEMPO_WINDOW } from './kit';
+import { sampleFormOf, sampleTypeOf, shotNotes } from './sampleType';
+import { isOneShot, sampleBars } from './oneShots';
 import { generatePattern, seededRandom } from './patterns';
 import { createMidiClip, createTrack, trackKind, trackSynth, uid } from './project';
 import { SNARE_TRACK } from './snareRoll';
@@ -236,17 +237,35 @@ export function pickDrumShot(samples: Sample[], hit: 'kick' | 'hat', bpm: number
   const word = hit === 'kick' ? KICK : HAT;
   const scored = samples
     .filter((s) => s.category !== 'vocal' && has(s.name, word) && hitLike(s, bpm) && !(hit === 'hat' && has(s.name, KICK)) && (hit !== 'kick' || isFinishedKick(s)))
-    .map((s) => ({ s, score: (isOneShot(s, bpm) ? 2 : 0) + (s.category === (hit === 'kick' ? 'kick' : 'top') ? 1 : 0) + (hit === 'hat' && has(s.name, /\b(open|oh|openhat)\b/) ? 1 : 0) }))
+    // The offbeat hat is an open hihat (Karl); a favourite wins among equally good ones.
+    .map((s) => ({ s, score: (isOneShot(s, bpm) ? 2 : 0) + (s.category === (hit === 'kick' ? 'kick' : 'top') ? 1 : 0) + (hit === 'hat' && (sampleTypeOf(s) === 'openhat' || has(s.name, /\b(open|oh|openhat)\b/)) ? 3 : 0) + (s.favorite ? 0.5 : 0) }))
     .sort((a, b) => b.score - a.score);
   if (!scored.length) return undefined;
   const top = scored.filter((e) => e.score === scored[0].score);
   return top[Math.floor(rand() * top.length)].s;
 }
 
+/**
+ * A sample of one type for an extra drum layer: a closed hihat shot for the 16th layer under the open hat, a percussion or ride shot or
+ * loop for the drops. Material only, loops near the tempo and at most 16 bars; favourites first, then one of the rest by the seed.
+ */
+export function pickLayerSample(samples: Sample[], type: SampleType, bpm: number, opts: { shotOnly?: boolean; rand?: () => number } = {}): Sample | undefined {
+  const pool = samples.filter((s) => {
+    if (!isMaterial(s) || sampleTypeOf(s) !== type) return false;
+    if (sampleFormOf(s, bpm) === 'shot') return true;
+    if (opts.shotOnly) return false;
+    const bars = sampleBars(s, bpm);
+    return (!s.bpm || Math.abs(s.bpm - bpm) <= TEMPO_WINDOW) && (bars === undefined || bars <= MAX_LOOP_BARS + 0.01);
+  });
+  const favs = pool.filter((s) => s.favorite);
+  const from = favs.length ? favs : pool;
+  return from.length ? from[Math.floor((opts.rand ?? (() => 0))() * from.length)] : undefined;
+}
+
 /** A synth one-shot (stab, chord, lead, pluck ...) for the sampler: no loops, no drums. */
 export function pickSynthShot(samples: Sample[], bpm: number, rand: () => number = () => 0): Sample | undefined {
   const pool = samples.filter((s) => s.category !== 'vocal' && has(s.name, SYNTH) && !has(s.name, DRUM) && !isLowEnd(s) && hitLike(s, bpm));
-  const rank = (s: Sample) => Number(s.category === 'synth') * 2 + Number(isOneShot(s, bpm));
+  const rank = (s: Sample) => Number(s.category === 'synth') * 2 + Number(isOneShot(s, bpm)) + (s.favorite ? 0.5 : 0);
   const best = Math.max(-1, ...pool.map(rank));
   const top = pool.filter((s) => rank(s) === best); // every best one, not the first three by name
   return top.length ? top[Math.floor(rand() * top.length)] : undefined;
@@ -258,10 +277,10 @@ export const topLoops = (samples: Sample[], project: Pick<Project, 'bpm' | 'key'
 // ------------------------------------------------------------------ the skeleton
 
 export type Slot = Exclude<NonNullable<Track['built']>, 'fx'> | 'vocal';
-export const SLOT_LABEL: Record<Slot, string> = { kick: 'Kick', low: 'Rumble / Bass', hat: 'Offbeat Hat', top: 'Top Loop', synth: 'Synth', vocal: 'Vocals' };
+export const SLOT_LABEL: Record<Slot, string> = { kick: 'Kick', low: 'Rumble / Bass', hat: 'Offbeat Hat', hat16: 'Hihat 16tel', perc: 'Percussions', ride: 'Rides', top: 'Top Loop', synth: 'Synth', vocal: 'Vocals' };
 
 /** Faders of new tracks before the auto mix measures them. */
-const START_VOLUME: Record<Slot, number> = { kick: 0.9, low: 0.8, hat: 0.5, top: 0.6, synth: 0.7, vocal: 0.8 };
+const START_VOLUME: Record<Slot, number> = { kick: 0.9, low: 0.8, hat: 0.5, hat16: 0.4, perc: 0.45, ride: 0.4, top: 0.6, synth: 0.7, vocal: 0.8 };
 
 export interface Skeleton {
   project: Project;
@@ -312,6 +331,22 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
     slots[slot] = t.id;
     taken.add(t.id);
   };
+  /**
+   * An extra drum layer from the library: the user's own track of that type is kept; else a shot becomes a sampler with its pattern (one
+   * bar, `shotNotes`: closed hats in 16ths, percussion syncopated, rides in 8ths) and a loop an audio track. Nothing in the library = no layer.
+   */
+  const layer = (slot: 'hat16' | 'perc' | 'ride', type: SampleType, shotOnly = false) => {
+    const own = find((t) => t.sampleType === type && !!ownMaterial(t));
+    if (own) return keep(slot, own);
+    const sample = pickLayerSample(samples, type, project.bpm, { shotOnly, rand });
+    if (!sample) return;
+    const name = SLOT_LABEL[slot];
+    const made: Track =
+      sampleFormOf(sample, project.bpm) === 'shot'
+        ? { ...withSamplerSample(createTrack('top', sc, name, 'midi'), sample.id), sampleType: type, clips: [midiMaterial(shotNotes(type, 1), 1)] }
+        : { ...createTrack('top', sc, name, 'audio'), sampleType: type, clips: [{ ...materialClip(sample.id), length: Math.max(1, Math.round(sampleBars(sample, project.bpm) ?? 1)) }] };
+    place(slot, made, () => false);
+  };
 
   // Kick: the user's own kick, else a finished kick sample from the library (Karl: "only ready-made kick samples, the bass and rumble are
   // already in them"). The track stays empty here and the arranger fills it with the kit's kick loop (or a kick one-shot on the grid when
@@ -329,7 +364,8 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
   if (ownBass) keep('low', ownBass);
 
   // Offbeat hat: a library hat one-shot on the off-beats, else the noise hat.
-  const ownHat = find((t) => /\bhats?\b|hihat|hi-hat/i.test(t.name) && !!ownMaterial(t));
+  // (a track loaded as a closed hihat is the 16th layer below, not the offbeat hat)
+  const ownHat = find((t) => (t.sampleType === 'openhat' || (!t.sampleType && /\bhats?\b|hihat|hi-hat/i.test(t.name))) && !!ownMaterial(t));
   if (ownHat) keep('hat', ownHat);
   else {
     const shot = pickDrumShot(samples, 'hat', project.bpm, rand);
@@ -338,6 +374,9 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
       : { ...applyPreset(createTrack('top', sc, 'Offbeat Hat', 'midi'), presetById('hat-open')!), clips: [midiMaterial(generatePattern('hat', { root: 0, bars: 2, seed: opts.seed }), 2)] };
     place('hat', made, () => false);
   }
+
+  // Under the open hat a closed hihat on every 16th (Karl: "the shaker layer for the open hat"): a closed hihat shot on a sampler.
+  layer('hat16', 'closedhat', true);
 
   // Top loop: the user's, else a library loop (the arranger picks it for the empty audio track), else a 909 groove without kick and open hat.
   const ownTop = find((t) => roleOf(t) === 'topLoop' && !!ownMaterial(t));
@@ -351,6 +390,10 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
     place('top', { ...applyPreset(createTrack('top', sc, 'Top Loop 909', 'midi'), presetById('kit-909')!), clips: [midiMaterial(groove, 2)] }, (t) => roleOf(t) === 'topLoop' && trackKind(t) === 'audio');
     notes.push('Kein Top-Loop in der Library: ein 909-Groove (ohne Kick) spielt ihn.');
   }
+
+  // Percussion and rides: extra layers in the drops, when the library has them.
+  layer('perc', 'perc');
+  layer('ride', 'ride');
 
   // Synth: the user's lead, else a rave synth preset or a sampler with a library one-shot.
   const ownLead = find((t) => roleOf(t) === 'lead' && trackKind(t) === 'midi');
@@ -389,9 +432,9 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
 // ------------------------------------------------------------------ mix
 
 /** Low cut per slot (Hz): only kick and rumble/bass own the lows. */
-const LOW_CUT: Partial<Record<Slot, number>> = { hat: 300, top: 180, synth: 150, vocal: 160 };
+const LOW_CUT: Partial<Record<Slot, number>> = { hat: 300, hat16: 300, perc: 200, ride: 300, top: 180, synth: 150, vocal: 160 };
 /** Sends where the track has none yet. */
-const SENDS: Partial<Record<Slot, { reverb: number; delay: number }>> = { hat: { reverb: 0.05, delay: 0 }, synth: { reverb: 0.18, delay: 0.1 }, vocal: { reverb: 0.22, delay: 0.15 } };
+const SENDS: Partial<Record<Slot, { reverb: number; delay: number }>> = { hat: { reverb: 0.05, delay: 0 }, perc: { reverb: 0.08, delay: 0 }, ride: { reverb: 0.06, delay: 0 }, synth: { reverb: 0.18, delay: 0.1 }, vocal: { reverb: 0.22, delay: 0.15 } };
 
 /**
  * The mixing rules every club tune follows: a low cut on everything but kick and bass (one clean low end), reverb/delay sends on
@@ -424,9 +467,9 @@ export function withMixRules(project: Project, slots: Skeleton['slots']): Projec
 }
 
 /** Loudness of each kind of track against the kick (LU), measured solo in the busiest part: the balance of a hard techno drop. */
-export const MIX_LEVEL: Record<Slot | 'pad' | 'other', number> = { kick: 0, low: -3, hat: -13, top: -9, synth: -6, vocal: -5, pad: -10, other: -10 };
+export const MIX_LEVEL: Record<Slot | 'pad' | 'other', number> = { kick: 0, low: -3, hat: -13, hat16: -15, perc: -14, ride: -16, top: -9, synth: -6, vocal: -5, pad: -10, other: -10 };
 
-const ROLE_SLOT: Partial<Record<Role, Slot | 'pad'>> = { kickLoop: 'kick', drums: 'kick', bass: 'low', topLoop: 'top', synthLoop: 'synth', lead: 'synth', pad: 'pad', vocal: 'vocal' };
+const ROLE_SLOT: Partial<Record<Role, Slot | 'pad'>> = { kickLoop: 'kick', drums: 'kick', bass: 'low', topLoop: 'top', synthLoop: 'synth', lead: 'synth', pad: 'pad', vocal: 'vocal', layer: 'perc' };
 
 /** Which level a track is mixed to: its slot in a built tune, else what the arranger reads it as. */
 export function levelClass(track: Track, slots: Skeleton['slots'] = {}): Slot | 'pad' | 'other' {

@@ -4,6 +4,7 @@ import { lufsOf } from '../audio/lufs';
 import { presetById } from '../audio/presets';
 import type { Project, Sample, Track } from '../types';
 import { arrange, roleOf } from './arranger';
+import { sectionsFor } from './arranger';
 import { snareRolls } from './snareRoll';
 import { parsePlan, planSections } from './arrangePlan';
 import { createProject, createTrack, trackKind, trackSynth } from './project';
@@ -30,6 +31,7 @@ import {
   scaleSections,
   transitionHits,
   pickDrumShot,
+  pickLayerSample,
   pickSnareShot,
   pickSynthShot,
   trackWindow,
@@ -132,8 +134,8 @@ describe('sample picks', () => {
 describe('buildSkeleton', () => {
   it('replaces the default project’s empty tracks in place and adds what is missing', () => {
     const { project, slots, added } = buildSkeleton(base(), LIB, recipe(), { seed: 1 });
-    expect(project.tracks.map((t) => t.name)).toEqual(['Kick', 'Offbeat Hat', 'Top Loop', 'Rave Synth', 'Vocals']);
-    expect(added).toEqual(['Kick', 'Offbeat Hat', 'Rave Synth']);
+    expect(project.tracks.map((t) => t.name)).toEqual(['Kick', 'Offbeat Hat', 'Hihat 16tel', 'Top Loop', 'Rave Synth', 'Vocals']);
+    expect(added).toEqual(['Kick', 'Offbeat Hat', 'Hihat 16tel', 'Rave Synth']);
     // The kick is an empty audio track the arranger fills with a finished kick sample; there is no rumble or bass track.
     const kick = project.tracks.find((t) => t.id === slots.kick)!;
     expect(trackKind(kick)).toBe('audio');
@@ -142,7 +144,7 @@ describe('buildSkeleton', () => {
     expect(project.tracks.some((t) => roleOf(t) === 'bass')).toBe(false);
     expect(project.tracks.find((t) => t.id === slots.hat)!.clips[0].sampleId).toBe('h1');
     expect(trackSynth(project.tracks.find((t) => t.id === slots.synth)!).preset).toBe('ht-rave-lead');
-    expect(Object.keys(slots).sort()).toEqual(['hat', 'kick', 'synth', 'top', 'vocal']);
+    expect(Object.keys(slots).sort()).toEqual(['hat', 'hat16', 'kick', 'synth', 'top', 'vocal']);
   });
 
   it('without a library: no synthetic kick (the track stays empty and says so), noise hat, a 909 groove without kick as the top loop', () => {
@@ -177,7 +179,7 @@ describe('buildSkeleton', () => {
     const arranged = arrange(first.project, LIB, { seed: 7, addMissingTracks: false, sections, styles: { bass: 'rumble' } }).project;
     expect(arranged.tracks.find((t) => t.id === first.slots.synth)!.built).toBe('synth');
     const again = buildSkeleton(arranged, LIB, recipe({ low: 'bass' }), { seed: 8, bass: 'reese' });
-    expect(again.project.tracks.map((t) => t.name)).toEqual(['Kick', 'Offbeat Hat', 'Top Loop', 'Rave Synth', 'Vocals']);
+    expect(again.project.tracks.map((t) => t.name)).toEqual(['Kick', 'Offbeat Hat', 'Hihat 16tel', 'Top Loop', 'Rave Synth', 'Vocals']);
     const synth = again.project.tracks.find((t) => t.id === again.slots.synth)!;
     expect(synth.id).not.toBe(first.slots.synth);
     expect(synth.clips).toHaveLength(0); // generated per section again, not the old clip repeated
@@ -496,5 +498,55 @@ describe('references and transitions', () => {
     expect(at('Impact FX')).toEqual([[32, 1.5], [88, 1.5]]);
     expect(at('Uplifter FX')).toEqual([[24, 8], [80, 8]]);
     expect(at('Snare Build')).toEqual([[28, 4], [84, 4]]);
+  });
+});
+
+describe('hat layers, percussion and rides (Karl: "the offbeat hat is an open hihat, closed hihat shots become a 16th layer")', () => {
+  const lib: Sample[] = [
+    sample('ch', 'Closed Hat 1.wav', 'top', { duration: 0.1 }),
+    sample('oh', 'OH 05.wav', 'top', { duration: 0.4 }),
+    sample('hx', 'Hat 7.wav', 'top', { duration: 0.2 }),
+    sample('pc', 'Perc Shot 3.wav', 'top', { duration: 0.2 }),
+    sample('rl', 'Ride Loop 150.wav', 'top', { bpm: 150, duration: 6.4 }),
+    sample('t1', 'Top Loop Groove 150.wav', 'top', { bpm: 150, duration: 6.4 }),
+  ];
+
+  it('the offbeat hat takes an open hihat over any other hat', () => {
+    for (let seed = 0; seed < 5; seed++) expect(pickDrumShot(lib, 'hat', 150, () => seed / 5)?.id).toBe('oh');
+  });
+
+  it('a closed hihat shot becomes a sampler track with 16ths under the open hat', () => {
+    const { project, slots } = buildSkeleton(base(), lib, recipe(), { seed: 3 });
+    const layer = project.tracks.find((t) => t.id === slots.hat16)!;
+    expect([layer.name, trackKind(layer), trackSynth(layer).wave, trackSynth(layer).sampleId, layer.sampleType]).toEqual(['Hihat 16tel', 'midi', 'sample', 'ch', 'closedhat']);
+    expect(layer.clips[0].notes!.map((n) => n.start)).toEqual(Array.from({ length: 16 }, (_, i) => i / 16));
+    expect(roleOf(layer)).toBe('topLoop'); // it plays with the hats, from the intro on
+  });
+
+  it('percussion and ride become extra layers that only play in the drops', () => {
+    const { project, slots } = buildSkeleton(base(), lib, recipe(), { seed: 3 });
+    const perc = project.tracks.find((t) => t.id === slots.perc)!;
+    const ride = project.tracks.find((t) => t.id === slots.ride)!;
+    expect([perc.name, trackKind(perc), roleOf(perc)]).toEqual(['Percussions', 'midi', 'layer']);
+    expect([ride.name, trackKind(ride), roleOf(ride), ride.clips[0].length]).toEqual(['Rides', 'audio', 'layer', 4]); // a 4-bar loop as an audio clip
+    const sections = sectionsFor(64);
+    const done = arrange(project, lib, { sections, seed: 3, addMissingTracks: false }).project;
+    const drops = sections.filter((x) => x.id === 'drop' || x.id === 'drop2');
+    const inDrop = (bar: number) => drops.some((d) => bar >= d.start && bar < d.start + d.bars);
+    for (const id of [slots.perc, slots.ride]) {
+      const clips = done.tracks.find((t) => t.id === id)!.clips;
+      expect(clips.length).toBeGreaterThan(0);
+      expect(clips.every((c) => inDrop(c.start))).toBe(true);
+    }
+  });
+
+  it('no layer without a sample of its type', () => {
+    const { slots } = buildSkeleton(base(), [lib[1], lib[5]], recipe(), { seed: 3 });
+    expect([slots.hat16, slots.perc, slots.ride]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('a favourite wins among the samples of a layer', () => {
+    const two = [sample('c1', 'Closed Hat 1.wav', 'top', { duration: 0.1 }), sample('c2', 'Closed Hat 2.wav', 'top', { duration: 0.1, favorite: true })];
+    for (let seed = 0; seed < 5; seed++) expect(pickLayerSample(two, 'closedhat', 150, { shotOnly: true, rand: () => seed / 5 })?.id).toBe('c2');
   });
 });

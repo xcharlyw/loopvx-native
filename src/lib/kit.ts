@@ -1,8 +1,9 @@
-import type { Project, Sample } from '../types';
+import type { Project, Sample, SampleType } from '../types';
 import { isFinishedKick, isLowEnd } from './kickKind';
 import { keyPitch, keysFit } from './libraryFilter';
 import { isOneShot, sampleBars } from './oneShots';
 import { seededRandom } from './patterns';
+import { sampleTypeOf } from './sampleType';
 
 // The sound kit of an arrangement: ONE kick, top loop, synth loop and vocal that belong together, chosen before anything is laid out.
 // Karl's "Projekt 13" showed what picking each part on its own does: a tutorial's drum stem as the kick loop (a whole tune with long
@@ -85,6 +86,8 @@ export interface KitOptions {
   techno?: boolean;
 }
 
+const TOP_TYPES = new Set<SampleType>(['top', 'groove']);
+
 const words = (s: Sample) => `${s.name} ${s.folder ?? ''}`.toLowerCase().replace(/[^a-z0-9äöüß#]+/g, ' ');
 
 /**
@@ -113,6 +116,7 @@ export function chooseKit(samples: Sample[], opts: KitOptions): Kit {
     let score = s.bpm ? -Math.abs(s.bpm - opts.bpm) * 0.3 : -0.5;
     score += Math.min(1, style.filter((x) => w.includes(x)).length); // a style word helps a little, it never decides alone
     if (techno && OTHER_GENRE.test(w)) score -= 4;
+    if (s.favorite) score += 1.5; // Karl's favourites first, among parts that fit as well
     return score;
   };
   const pick = (role: KitRole, key: string | undefined, pack: string): Sample | undefined => {
@@ -123,6 +127,8 @@ export function chooseKit(samples: Sample[], opts: KitOptions): Kit {
       let score = base(s) + (pack && packOf(s) === pack ? 2 : 0);
       if (role === 'vocal' && key && s.key) score += 1.5; // a known fitting key beats an unknown one
       if (role === 'kick' && !isOneShot(s, opts.bpm)) score += 3; // Karl's finished kick samples (kick + rumble + bass in one loop) beat a single hit
+      // The top loop is a tops or groove loop; a loop of only hats, percussion or rides is a layer, not the top loop.
+      if (role === 'top') score += TOP_TYPES.has(sampleTypeOf(s) ?? 'top') ? 2.5 : 0; // more than the same pack (+2)
       if (!best || score > best.score) best = { s, score };
     }
     return best?.s;

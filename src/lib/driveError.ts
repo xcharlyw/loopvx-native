@@ -3,7 +3,7 @@
 // <!DOCTYPE HTML PUBLIC …"): a company proxy or web filter, or Google's "unusual traffic" page for a network many people share.
 // Showing the raw HTML helped nobody, so the message names the likely cause, the page's title and what to try.
 
-const isHtml = (body: string) => /^\s*(<!--|<!doctype|<html|<head|<body)/i.test(body) || /<html[\s>]/i.test(body);
+export const isHtml = (body: string) => /^\s*(<!--|<!doctype|<html|<head|<body)/i.test(body) || /<html[\s>]/i.test(body);
 
 /** The readable text of an HTML page: its title and the start of its text, without tags, scripts, styles and comments. */
 export function htmlSummary(body: string): { title: string; text: string } {

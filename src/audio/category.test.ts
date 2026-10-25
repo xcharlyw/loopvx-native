@@ -71,7 +71,8 @@ describe('typeHint punch vs bass', () => {
 
 describe('typeHint schranz drive', () => {
   it('a kick builder drive layer is no finished kick', () => {
-    expect(typeHint('RY_IMPAKT_KICK_BUILDER_SCHRANZ_DRIVE_155.wav', '')).toBe('punch');
+    expect(typeHint('RY_IMPAKT_KICK_BUILDER_SCHRANZ_DRIVE_155.wav', '')).toBe('schranz');
+    expect(typeHint('Schranz Loop 155.wav', '')).toBe('schranz');
     expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_ATTACK.wav', '')).toBe('kick');
   });
 });

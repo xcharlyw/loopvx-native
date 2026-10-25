@@ -48,6 +48,7 @@ export const SHOT_PATTERN: Record<SampleType, number[]> = {
   punch: [0, 0.25, 0.5, 0.75],
   rumble: [0, 0.25, 0.5, 0.75],
   drums: [0, 0.25, 0.5, 0.75],
+  schranz: [0, 0.25, 0.5, 0.75],
   bass: [0.125, 0.375, 0.625, 0.875],
   closedhat: SIXTEENTHS,
   openhat: [0.125, 0.375, 0.625, 0.875],

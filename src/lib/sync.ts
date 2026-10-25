@@ -5,7 +5,8 @@ import { copyFile, createFile, uploadLarge, childrenOf, download, DriveAuthError
 import { createProject } from './project';
 import { usedSampleIds } from './duplicates';
 import { planMissing } from './missingSamples';
-import { deleteSample, readSampleData, samplesWithAudio, storeSampleAudio } from './samples';
+import { audioBytes, deleteSample, readSampleData, samplesWithAudio, storeSampleAudio } from './samples';
+import { planEviction } from './cachePlan';
 import { errorText, flushSave, getState, openProject, replaceOpenProject, setSamples, setState, toast } from './store';
 import { planSync, type RemoteEntry, type SyncMemory } from './syncPlan';
 
@@ -13,7 +14,8 @@ import { planSync, type RemoteEntry, type SyncMemory } from './syncPlan';
 // projects as JSON files, samples as their audio files, metadata in Drive app properties.
 
 const MEMORY_KEY = 'driveSync';
-const DEBOUNCE_MS = 8000;
+const DEBOUNCE_MS = 2000; // Drive is the master copy: changes go up quickly
+const CACHE_LIMIT = 400 * 1024 * 1024; // audio kept on this device; the rest is fetched from Drive when a sample plays
 
 interface StoredMemory {
   projects: { synced: string[]; deleted: string[] };
@@ -173,7 +175,7 @@ async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced:
     const existing = local.find((s) => s.id === r.id);
     try {
       if (existing) await db.putSample({ ...existing, ...meta, uri: existing.uri, size: existing.size });
-      else await storeSampleAudio(meta, await download(r.fileId), extOf(meta.name));
+      else await db.putSample(meta); // audio comes from Drive when the sample is first played (`fetchSampleAudio`)
     } catch (e) {
       failed.push(meta.name);
       console.warn('sample download failed', meta.name, e);
@@ -189,22 +191,8 @@ async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced:
     await deleteLocally(() => db.deleteSample(id));
     synced.delete(id);
   }
-  // Metadata can outlive its audio (another device's entry, site data cleared by the browser): fetch the audio of such samples again.
-  const after = await db.getSamples();
-  const have = await samplesWithAudio(after);
-  let healed = 0;
-  for (const s of after) {
-    const file = files.get(s.id);
-    if (have.has(s.id) || !file || deletedMidSync.has(s.id)) continue;
-    try {
-      await storeSampleAudio({ ...s, uri: undefined }, await download(file.id), extOf(s.name));
-      healed++;
-    } catch (e) {
-      failed.push(s.name);
-      console.warn('sample audio download failed', s.name, e);
-    }
-  }
-  if (plan.download.length || plan.deleteLocal.length || healed) setSamples(await db.getSamples());
+  // Audio that this device lacks (another device's sample, a trimmed cache, cleared site data) is not downloaded here: it is fetched from Drive when played.
+  if (plan.download.length || plan.deleteLocal.length) setSamples(await db.getSamples());
   return { synced: [...synced], failed };
 }
 
@@ -233,6 +221,7 @@ async function runSync(manual: boolean) {
       };
     });
     setState({ sync: { state: 'idle', lastSyncAt: Date.now() } });
+    await trimAudioCache(new Set(samples.synced)).catch((e) => console.warn('could not trim the audio cache', e));
     if (samples.failed.length) toast(`Nicht synchronisiert: ${samples.failed.slice(0, 3).join(', ')}${samples.failed.length > 3 ? ' …' : ''}`, 'error');
   } catch (e) {
     const needsSignIn = e instanceof DriveAuthError;
@@ -241,6 +230,67 @@ async function runSync(manual: boolean) {
     if (manual) toast(errorText(e), 'error');
   } finally {
     applying = false;
+  }
+}
+
+// ---------------- Drive as the master copy: audio on demand, a small cache ----------------
+
+const USED_KEY = 'audioUsed';
+const usedNow = new Map<string, number>();
+let usedFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Remember that a sample was just played (the cache removes the longest unused first). Written to storage in batches. */
+export function noteAudioUsed(id: string) {
+  usedNow.set(id, Date.now());
+  if (usedFlushTimer) return;
+  usedFlushTimer = setTimeout(() => {
+    usedFlushTimer = null;
+    void db.getKv<Record<string, number>>(USED_KEY).then((old) => db.setKv(USED_KEY, { ...old, ...Object.fromEntries(usedNow) }));
+  }, 5000);
+}
+
+let remoteIds: Promise<Map<string, string>> | null = null;
+let remoteIdsAt = 0;
+
+/** sample id -> Drive file id of the LOOPVX/Samples copies (one listing shared by everything that loads at the same time). */
+function remoteSampleFiles(): Promise<Map<string, string>> {
+  if (!remoteIds || Date.now() - remoteIdsAt > 60_000) {
+    remoteIdsAt = Date.now();
+    remoteIds = (async () => {
+      const root = await folder('root', 'LOOPVX');
+      const dir = await folder('samples', 'Samples', root);
+      return new Map(remoteEntries(await childrenOf(dir), 'sid').map((r) => [r.id, r.fileId]));
+    })().catch((e) => {
+      remoteIds = null;
+      throw e;
+    });
+  }
+  return remoteIds;
+}
+
+/** Download a sample's audio from Drive (the LOOPVX copy, else the file it was imported from) and keep it in the device cache. */
+export async function fetchSampleAudio(sample: Sample): Promise<Sample | undefined> {
+  if (!(await driveLinked())) return undefined;
+  const fileId = (await remoteSampleFiles()).get(sample.id) ?? sample.driveId;
+  if (!fileId) return undefined;
+  const stored = await storeSampleAudio({ ...sample, uri: undefined }, await download(fileId), extOf(sample.name));
+  setSamples(await db.getSamples());
+  return stored;
+}
+
+/** Keep the audio on this device under `CACHE_LIMIT`: only samples that are safe in Drive, never one the open project plays. */
+async function trimAudioCache(safeInDrive: ReadonlySet<string>) {
+  const samples = await db.getSamples();
+  const bytes = await audioBytes(samples);
+  const used = { ...(await db.getKv<Record<string, number>>(USED_KEY)), ...Object.fromEntries(usedNow) };
+  const entries = [...bytes].map(([id, b]) => ({ id, bytes: b, usedAt: used[id] ?? 0 }));
+  const keep = usedSampleIds([getState().project]);
+  const evict = planEviction(entries, safeInDrive, keep, CACHE_LIMIT);
+  if (!evict.length) return;
+  const byId = new Map(samples.map((x) => [x.id, x]));
+  for (const id of evict) {
+    const sample = byId.get(id);
+    if (sample) await deleteSample(sample);
   }
 }
 
@@ -378,7 +428,8 @@ export function startSync() {
   });
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void syncNow();
+      // Visible: pick up what other devices wrote. Hidden: send the last edits before the tab or app goes away.
+      void syncNow();
     });
   } else {
     AppState.addEventListener('change', (s) => {

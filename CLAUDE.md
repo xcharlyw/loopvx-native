@@ -1012,3 +1012,13 @@ category the rules now read differently (`categoryHint`: a name or nearest folde
 carries it), "Rückgängig" restores the old categories. Left alone: stems, takes, renders and generated vocals (`isMaterial`), and every sample whose category the user set by hand (`Sample.categorySet`, set by the sample editor
 when its category is changed; older hand edits are unknown and show in the list to untick). A name that says nothing keeps its category, except a label that only the old fragment rules could have given ("Stops" = top): that becomes Other.
 Checked in Chromium (iPhone 14 Pro Max): 3 of 6 samples listed, the hand-set one and the stem untouched, apply and undo.
+
+## Drive is the master copy (device = cache)
+
+Karl: "no samples or project should store on device, all in Google Drive". LOOPVX needs a Google sign-in with Drive access (`SignInGate` in `App.tsx`, shown while `driveLinked()` is false; a first sign-in uploads what the device still holds).
+Projects and samples live in LOOPVX/Projekte and LOOPVX/Samples; the device keeps only a cache:
+- **Audio on demand**: a sync brings new remote samples as metadata only. `engine.loadBuffer` calls `engine.fetchAudio` (`fetchSampleAudio` in `sync.ts`: the LOOPVX copy, else the original `driveId` file) when a sample's audio is missing, stores it and decodes it. The old eager "heal" download in the sync is gone; "Fehlende Samples laden" still prefetches.
+- **Cache limit**: after every successful sync `trimAudioCache` removes the audio used longest ago until the cache is under `CACHE_LIMIT` (400 MB), only samples confirmed in Drive and never one the open project plays (`planEviction`, `cachePlan.ts`, tested; last use from `noteAudioUsed`, kv `audioUsed`).
+- **Sync** starts 2 s after a change (was 8 s) and on every visibility change.
+- Unavoidable local data: the Supabase session and Google refresh token, settings (kv), and the project/sample metadata list (a cache of what Drive holds). Offline there is no new audio: only what is cached plays.
+Checked: tsc, jest, web export. **Not tried against the real Drive or on a phone.**

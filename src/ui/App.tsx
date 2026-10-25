@@ -10,8 +10,10 @@ import { preparePageAudio } from '../audio/pageAudio';
 import { C } from '../constants/theme';
 import { matchesKey } from '../lib/keymap';
 import { boot, getState, setBrowserW, setState, useStore } from '../lib/store';
-import { getSession } from '../lib/supabase';
-import { startSync } from '../lib/sync';
+import { getSession, useSession } from '../lib/supabase';
+import { driveLinked } from '../lib/drive';
+import { fetchSampleAudio, noteAudioUsed, startSync, syncNow } from '../lib/sync';
+import { SignInGate } from './SignInGate';
 import { ArrangeView } from './ArrangeView';
 import { BottomBar } from './BottomBar';
 import { ClipPanel } from './ClipPanel';
@@ -272,13 +274,22 @@ export function App() {
     BarlowCondensed_700Bold,
   });
 
+  const session = useSession();
+  const [linked, setLinked] = useState<boolean | null>(null); // null = not checked yet
+  const checkLinked = () => void driveLinked().then(setLinked, () => setLinked(false));
+
   useShortcuts();
   useAudioUnlock();
 
   useEffect(() => {
     // getSession restores the login (on web it also finishes a Google sign-in that just redirected
     // back with ?code=), then Drive sync starts.
-    void Promise.all([boot(), getSession()]).then(startSync);
+    engine.fetchAudio = fetchSampleAudio; // Drive is the master copy: missing audio is fetched from there
+    engine.onAudioUsed = noteAudioUsed;
+    void Promise.all([boot(), getSession()]).then(() => {
+      checkLinked();
+      startSync();
+    });
     // Friends, chats and unread messages (a quiet no-op when signed out or the community tables are missing).
     watchSocialAuth(() => void leaveChat());
     void getSession()
@@ -288,9 +299,17 @@ export function App() {
     void bootMidi();
   }, []);
 
+  // Signing in or out changes whether Drive is linked.
+  useEffect(() => {
+    if (ready) checkLinked();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.user.id, ready]);
+
   return (
     <SafeAreaProvider style={{ backgroundColor: C.bg }}>
-      {ready && fontsLoaded ? (
+      {ready && fontsLoaded && linked === false ? (
+        <SignInGate onDone={() => { checkLinked(); void syncNow(); }} />
+      ) : ready && fontsLoaded && linked ? (
         <ZoomBox>
           <Shell />
         </ZoomBox>

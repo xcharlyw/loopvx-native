@@ -666,6 +666,10 @@ export class AudioEngine {
 
   /** Called with the decoded duration so the sample record can be updated. */
   onDuration?: (sampleId: string, duration: number) => void;
+  /** Google Drive is the master copy: audio this device does not have (or no longer has) is fetched from there, then decoded. */
+  fetchAudio?: (sample: Sample) => Promise<Sample | undefined>;
+  /** A sample's audio was just loaded from this device (the cache keeps the least recently used out of its limit). */
+  onAudioUsed?: (sampleId: string) => void;
 
   /** Create the AudioContext (suspended until `unlock`); enough for decoding. */
   private async ensureContext(): Promise<AudioContext> {
@@ -754,7 +758,15 @@ export class AudioEngine {
     const p = (async () => {
       // Decoding works on a suspended context, so loading waveforms never starts audio outside a tap.
       const ctx = await this.ensureContext();
-      const buffer = await ctx.decodeAudioData(await sampleSource(sample));
+      let buffer: AudioBuffer;
+      try {
+        buffer = await ctx.decodeAudioData(await sampleSource(sample));
+      } catch (e) {
+        const fetched = await this.fetchAudio?.(sample).catch(() => undefined);
+        if (!fetched) throw e;
+        buffer = await ctx.decodeAudioData(await sampleSource(fetched));
+      }
+      this.onAudioUsed?.(sampleId);
       this.buffers.set(sampleId, buffer);
       if (sample.duration !== buffer.duration) this.onDuration?.(sampleId, buffer.duration);
       return buffer;

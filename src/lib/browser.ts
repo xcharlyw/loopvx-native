@@ -3,6 +3,7 @@ import { DEVICE_PRESETS, type DevicePreset } from '../audio/devicepresets';
 import { ARP_PRESETS, SEQ_PRESETS, type ArpPreset, type SeqPreset } from '../audio/notefxPresets';
 import { PRESET_CATEGORIES, PRESETS, type SoundPreset } from '../audio/presets';
 import type { DeviceType, Project, Sample } from '../types';
+import { KICK_KIND_LABEL, kickKindOf } from './kickKind';
 import { CATEGORY_LABELS, trackKind } from './project';
 import type { UserDevicePreset } from './userPresets';
 
@@ -46,7 +47,8 @@ export function matchesAll(texts: (string | undefined)[], words: string[]): bool
 
 /** What a sample can be found by: name, folder, category, key, tempo ("150", "150 bpm"), loop or one-shot. */
 export function sampleTexts(s: Sample): string[] {
-  return [s.name, s.folder, CATEGORY_LABELS[s.category], s.key, s.bpm ? `${s.bpm} bpm loop` : 'one-shot oneshot'].filter((x): x is string => !!x);
+  const kind = kickKindOf(s);
+  return [s.name, s.folder, CATEGORY_LABELS[s.category], kind ? KICK_KIND_LABEL[kind] : undefined, s.key, s.bpm ? `${s.bpm} bpm loop` : 'one-shot oneshot'].filter((x): x is string => !!x);
 }
 export const sampleMatches = (s: Sample, words: string[]) => matchesAll(sampleTexts(s), words);
 

@@ -141,16 +141,16 @@ export function structureFromMix(m: MixBars): PlanSection[] {
 const NAME: Record<PlanSectionType, string> = { intro: 'Intro', build: 'Build', drop: 'Drop', break: 'Break', outro: 'Outro' };
 
 /** What plays in a section, from its mutes: "kick, bass, hats" or "no kick". */
-function parts(s: PlanSection, lang: 'de' | 'en'): string {
+function parts(s: PlanSection, lang: 'de' | 'en', withVocal: boolean): string {
   const off = new Set(s.mute ?? []);
-  const on = [!off.has('kickLoop') && 'kick', !off.has('bass') && 'bass', !off.has('topLoop') && 'hats', !off.has('lead') && 'synth'].filter(Boolean) as string[];
-  if (lang === 'de') return on.length ? on.map((x) => ({ kick: 'Kick', bass: 'Bass', hats: 'Hats', synth: 'Synth' })[x]).join(' + ') : 'nur Flächen';
+  const on = [!off.has('kickLoop') && 'kick', !off.has('bass') && 'bass', !off.has('topLoop') && 'hats', !off.has('lead') && 'synth', withVocal && !off.has('vocal') && 'vocal'].filter(Boolean) as string[];
+  if (lang === 'de') return on.length ? on.map((x) => ({ kick: 'Kick', bass: 'Bass', hats: 'Hats', synth: 'Synth', vocal: 'Vocal' })[x]).join(' + ') : 'nur Flächen';
   return on.length ? on.join(', ') : 'no drums, no bass';
 }
 
 /** "Intro 16 (kick, hats) · Drop 32 (kick, bass, hats, synth) · …" for the model, or in German for the panel. */
-export function refStructureText(sections: PlanSection[], lang: 'de' | 'en' = 'en'): string {
-  return sections.map((s) => `${NAME[s.type]} ${s.bars} (${parts(s, lang)})`).join(' · ');
+export function refStructureText(sections: PlanSection[], lang: 'de' | 'en' = 'en', withVocal = false): string {
+  return sections.map((s) => `${NAME[s.type]} ${s.bars} (${parts(s, lang, withVocal)})`).join(' · ');
 }
 
 /** The audio track that plays a reference tune from its bar 1: muted (switch it on to compare), marked so the builder and the mix leave it alone. */

@@ -1,0 +1,48 @@
+import type { Sample } from '../types';
+
+// The kinds of low-end samples in the library (Karl: "tell Kick Loop/Shot — finished, with bass or rumble — from Kick Punch, Rumble and
+// Bass; the auto arranger takes only finished kick loops or shots"). The kind comes from the file and folder name unless the user set
+// it in the sample editor (`Sample.kickKind`). Pure, so it is tested.
+
+export type KickKind = 'finished' | 'punch' | 'rumble' | 'bass';
+export const KICK_KINDS: KickKind[] = ['finished', 'punch', 'rumble', 'bass'];
+
+/** The names shown in the library (tags, filter, editor). */
+export const KICK_KIND_LABEL: Record<KickKind, string> = { finished: 'Kick Loop/Shot', punch: 'Kick Punch', rumble: 'Rumble', bass: 'Bass' };
+/** What each kind is, for the editor's hint. */
+export const KICK_KIND_HINT: Record<KickKind, string> = {
+  finished: 'fertige Kick mit Bass oder Rumble (Loop oder Shot): nur diese nimmt der Auto-Arranger',
+  punch: 'nur der Punch der Kick, ohne Bass oder Rumble',
+  rumble: 'Rumble allein',
+  bass: 'Bass allein',
+};
+
+const text = (s: Pick<Sample, 'name' | 'folder'>) => `${s.folder ?? ''} ${s.name}`.toLowerCase().replace(/\.[a-z0-9]{2,5}$/, '').replace(/[^a-z0-9]+/g, ' ');
+const KICK = /\b(kick|kicks|bd|bassdrum|bass drum)\b/;
+const PUNCH = /\b(punch|punchy|punches)\b/;
+const RUMBLE = /\b(rumble|rumbles|rumbling|rumbler)\b/;
+const BASS = /\b(bass|basses|bassline|basslines|sub|subs|808)\b/;
+
+/**
+ * The kind of a low-end sample, or undefined for any other sample (a hat, a synth, a vocal). A name with "kick" is a **finished** kick
+ * (a loop or a shot, "Kick Rumble Loop" and "Kick Bass Loop" too) unless it says "punch"; without "kick" a name with "rumble" is a
+ * rumble and one with "bass" a bass. A sample the importer filed under Kick but whose name says none of it counts as finished.
+ */
+export function kickKindOf(s: Pick<Sample, 'name' | 'folder' | 'category' | 'kickKind'>): KickKind | undefined {
+  if (s.kickKind) return s.kickKind;
+  const t = text(s);
+  if (KICK.test(t)) return PUNCH.test(t) ? 'punch' : 'finished';
+  if (RUMBLE.test(t)) return 'rumble';
+  if (BASS.test(t)) return 'bass';
+  if (s.category === 'kick') return PUNCH.test(t) ? 'punch' : 'finished';
+  return undefined;
+}
+
+/** A finished kick (loop or shot): the only kind the auto arranger and the track builder take as THE kick. */
+export const isFinishedKick = (s: Pick<Sample, 'name' | 'folder' | 'category' | 'kickKind'>): boolean => s.category === 'kick' && kickKindOf(s) === 'finished';
+
+/** A low-end sample that is no melody and no kick: a rumble or a bass (never picked as the synth loop either). */
+export const isLowEnd = (s: Pick<Sample, 'name' | 'folder' | 'category' | 'kickKind'>): boolean => {
+  const k = kickKindOf(s);
+  return k === 'rumble' || k === 'bass';
+};

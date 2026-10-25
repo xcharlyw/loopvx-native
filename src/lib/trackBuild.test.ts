@@ -151,7 +151,7 @@ describe('buildSkeleton', () => {
     expect(trackKind(kick)).toBe('audio');
     expect(kick.clips).toHaveLength(0);
     expect(roleOf(kick)).toBe('kickLoop');
-    expect(notes.some((n) => /Keine Kick/.test(n))).toBe(true);
+    expect(notes.some((n) => /Keine fertige Kick/.test(n))).toBe(true);
     expect(slots.low).toBeUndefined();
     expect(trackSynth(project.tracks.find((t) => t.id === slots.hat)!).wave).toBe('noise');
     const top = project.tracks.find((t) => t.id === slots.top)!;
@@ -255,6 +255,43 @@ describe('a synth loop as the melody', () => {
     expect(trackSynth(project.tracks.find((t) => t.id === slots.synth)!).preset).toBe('tl-hard');
     const named = buildSkeleton(base(), LIB, recipe({ genre: 'trance', sound: 'ht-hoover' }), { seed: 1 });
     expect(trackSynth(named.project.tracks.find((t) => t.id === named.slots.synth)!).preset).toBe('ht-hoover');
+  });
+});
+
+describe('the pickers use the whole library, not the first names in the alphabet', () => {
+  const names = ['001_PSP_PYREZ', '002_PSP_PYREZ', '003_PSP_PYREZ', '004_PSP_PYREZ', '005_PSP_PYREZ', '006_PSP_PYREZ', 'RY_HADES', 'SSE', 'Zed'];
+  const reach = (make: (i: number) => Sample, pickOne: (list: Sample[], rand: () => number) => Sample | undefined) => {
+    const list = names.map((_, i) => make(i));
+    const got = new Set(Array.from({ length: 90 }, (_, k) => pickOne(list, () => k / 90)?.id));
+    return got.size;
+  };
+
+  it('every kick one-shot, hat, snare, synth one-shot, impact and riser can be picked', () => {
+    expect(reach((i) => sample(`k${i}`, `${names[i]} Kick 01 One Shot.wav`, 'kick', { duration: 0.4 }), (l, r) => pickDrumShot(l, 'kick', 150, r))).toBe(names.length);
+    expect(reach((i) => sample(`h${i}`, `${names[i]} Open Hat 01 One Shot.wav`, 'top', { duration: 0.3 }), (l, r) => pickDrumShot(l, 'hat', 150, r))).toBe(names.length);
+    expect(reach((i) => sample(`s${i}`, `${names[i]} Snare 01 One Shot.wav`, 'top', { duration: 0.3 }), (l, r) => pickSnareShot(l, 150, r))).toBe(names.length);
+    expect(reach((i) => sample(`y${i}`, `${names[i]} Rave Stab 01.wav`, 'synth', { duration: 0.8 }), (l, r) => pickSynthShot(l, 150, r))).toBe(names.length);
+    expect(reach((i) => sample(`i${i}`, `${names[i]} FX Impact 01.wav`, 'other', { duration: 2 }), (l, r) => pickTransition(l, 'impact', r))).toBe(names.length);
+    expect(reach((i) => sample(`r${i}`, `${names[i]} FX Uplifter 01.wav`, 'other', { duration: 6 }), (l, r) => pickTransition(l, 'riser', r))).toBe(names.length);
+  });
+});
+
+describe('kick shots for the skeleton are finished kicks', () => {
+  it('pickDrumShot takes no punch, rumble or bass as the kick', () => {
+    const lib = [sample('p', 'Punch Kick 01 One Shot.wav', 'kick', { duration: 0.4 }), sample('r', 'Rumble 01 One Shot.wav', 'kick', { duration: 0.8 }), sample('f', 'Hard Kick 02 One Shot.wav', 'kick', { duration: 0.4 })];
+    for (let i = 0; i < 10; i++) expect(pickDrumShot(lib, 'kick', 150, () => i / 10)?.id).toBe('f');
+    expect(pickDrumShot(lib.slice(0, 2), 'kick', 150)).toBeUndefined();
+  });
+
+  it('says so when the library has only punches, rumbles and basses', () => {
+    const lib = [sample('p', 'Punch Kick 150.wav', 'kick', { bpm: 150, duration: 3.2 }), sample('r', 'Rumble Loop 150.wav', 'kick', { bpm: 150, duration: 3.2 })];
+    const { notes } = buildSkeleton(base(), lib, recipe({ vocal: 'none' }), { seed: 1 });
+    expect(notes.some((n) => /Keine fertige Kick/.test(n))).toBe(true);
+  });
+
+  it('the sampler melody is no bass', () => {
+    const lib = [sample('b', 'Sub Bass Stab One Shot.wav', 'synth', { duration: 0.5 }), sample('l', 'Rave Stab One Shot.wav', 'synth', { duration: 0.5 })];
+    for (let i = 0; i < 10; i++) expect(pickSynthShot(lib, 150, () => i / 10)?.id).toBe('l');
   });
 });
 

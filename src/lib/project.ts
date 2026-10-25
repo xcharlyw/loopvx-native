@@ -18,7 +18,7 @@ export const CATEGORY_COLORS: Record<SampleCategory, string> = {
 };
 
 export const CATEGORY_LABELS: Record<SampleCategory, string> = {
-  kick: 'Kick + Bass',
+  kick: 'Kick',
   top: 'Top Loop',
   synth: 'Synth / Lead',
   vocal: 'Vocals',

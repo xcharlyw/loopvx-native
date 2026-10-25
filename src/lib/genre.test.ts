@@ -1,5 +1,5 @@
 import { presetById } from '../audio/presets';
-import { BUILD_GENRES, GENRES, TEMPO, TEMPO_CHOICES, clampTempo, genreOf, isGenre, tempoHint } from './genre';
+import { BUILD_GENRES, DEFAULT_TEMPO, GENRES, TEMPO, buildTempo, clampTempo, genreOf, isGenre } from './genre';
 import { BUILD_SOUNDS } from './trackBuild';
 
 describe('genres', () => {
@@ -11,13 +11,8 @@ describe('genres', () => {
     }
   });
 
-  it('keeps every typical tempo inside the builder range', () => {
-    for (const g of BUILD_GENRES) {
-      const [lo, hi] = GENRES[g].tempo;
-      expect(lo).toBeGreaterThanOrEqual(TEMPO.min);
-      expect(hi).toBeLessThanOrEqual(TEMPO.max);
-      expect(lo).toBeLessThan(hi);
-    }
+  it('searches no generic words that every techno pack has in its names', () => {
+    for (const g of BUILD_GENRES) for (const w of ['hard', 'techno']) expect(GENRES[g].words).not.toContain(w);
   });
 
   it('knows its names and falls back to hard techno', () => {
@@ -29,23 +24,28 @@ describe('genres', () => {
 });
 
 describe('tempo', () => {
-  it('offers 135 to 160 in steps of five', () => {
-    expect(TEMPO_CHOICES).toEqual([135, 140, 145, 150, 155, 160]);
+  it('is 150 to 160 BPM and nothing else', () => {
+    expect(TEMPO).toEqual({ min: 150, max: 160 });
+    expect(DEFAULT_TEMPO).toBe(150);
   });
 
   it('clamps into the range and ignores what is no tempo', () => {
-    expect(clampTempo(128)).toBe(135);
+    expect(clampTempo(128)).toBe(150);
     expect(clampTempo(172.4)).toBe(160);
-    expect(clampTempo(149.6)).toBe(150);
+    expect(clampTempo(154.6)).toBe(155);
+    expect(clampTempo(150)).toBe(150);
+    expect(clampTempo(160)).toBe(160);
     expect(clampTempo('abc')).toBeUndefined();
     expect(clampTempo(0)).toBeUndefined();
     expect(clampTempo(undefined)).toBeUndefined();
   });
 
-  it('says when the tempo is outside what the genre usually runs at', () => {
-    expect(tempoHint('hard-techno', 150)).toBe('Hard Techno: typisch 145–160 BPM.');
-    expect(tempoHint('hard-techno', 135)).toContain('darunter');
-    expect(tempoHint('melodic-techno', 160)).toContain('darüber');
-    expect(tempoHint('techno', undefined)).toBe('Techno: typisch 135–145 BPM.');
+  it('builds at the first tempo given, brought into the range, else at 150', () => {
+    expect(buildTempo(undefined, 156, 128)).toBe(156);
+    expect(buildTempo(undefined, undefined, 128)).toBe(150);
+    expect(buildTempo(135, 156)).toBe(150);
+    expect(buildTempo(172, 150)).toBe(160);
+    expect(buildTempo(undefined, undefined, undefined)).toBe(150);
+    expect(buildTempo(0, NaN, 'x', 158)).toBe(158);
   });
 });

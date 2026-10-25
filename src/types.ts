@@ -14,6 +14,8 @@ export interface Sample {
    */
   warp?: 'repitch' | 'stretch';
   key?: string;
+  /** What kind of low-end sample it is, when the user set it (else it is read from the name, kickKind.ts): finished kick loop/shot, kick punch, rumble or bass. */
+  kickKind?: 'finished' | 'punch' | 'rumble' | 'bass';
   /** Length in seconds, filled after the first decode. */
   duration?: number;
   /** Splice asset id when the sample was downloaded from Splice (its id is `splice:<uuid>`). */

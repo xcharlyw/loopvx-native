@@ -1,8 +1,9 @@
 import { SUGGESTED_PRESET, applyPreset, presetById } from '../audio/presets';
 import { sampleLengthBars } from '../audio/timing';
 import type { Clip, Note, Project, Sample, Track } from '../types';
-import { isMaterial, type Kit } from './kit';
+import { TEMPO_WINDOW, isMaterial, type Kit } from './kit';
 import { clipPitchFor, pitchText, pitchToKey } from './keyFit';
+import { isFinishedKick, isLowEnd } from './kickKind';
 import { isRecording, keyPitch, keysFit } from './libraryFilter';
 import { withMarkers } from './markers';
 import { drumHitOf, hitClips, isOneShot, sampleBars } from './oneShots';
@@ -118,10 +119,13 @@ function snareRoll(): Note[] {
   return Array.from({ length: 16 }, (_, i) => ({ pitch: 38, start: i / 16, length: 1 / 16, velocity: Math.round((0.3 + (i / 15) * 0.7) * 100) / 100 }));
 }
 
-/** Library samples that fit a role: right category, tempo within ±8 BPM of the project (or unknown), key that mixes. */
+/**
+ * Library samples that fit a role: right category, tempo within `TEMPO_WINDOW` BPM of the project (or unknown), key that mixes. The kick
+ * is only a **finished kick loop or shot** (a kick punch, a rumble or a bass is no kick), and a bass or rumble is no synth loop.
+ */
 export function candidates(samples: Sample[], category: Sample['category'], project: Pick<Project, 'bpm' | 'key'>): Sample[] {
   // Recordings are never picked: a take recorded onto the kick track carries its category and the project tempo, but it is no kick loop.
-  const fits = samples.filter((s) => s.category === category && !isRecording(s) && isMaterial(s) && (!s.bpm || Math.abs(s.bpm - project.bpm) <= 8) && (category === 'kick' || category === 'top' || keysFit(s.key, project.key)));
+  const fits = samples.filter((s) => s.category === category && (category !== 'kick' || isFinishedKick(s)) && (category !== 'synth' || !isLowEnd(s)) && !isRecording(s) && isMaterial(s) && (!s.bpm || Math.abs(s.bpm - project.bpm) <= TEMPO_WINDOW) && (category === 'kick' || category === 'top' || keysFit(s.key, project.key)));
   return fits.sort((a, b) => Math.abs((a.bpm ?? project.bpm) - project.bpm) - Math.abs((b.bpm ?? project.bpm) - project.bpm) || a.name.localeCompare(b.name));
 }
 
@@ -179,7 +183,7 @@ const plain = (v: string) => v.toLowerCase().replace(/\.[a-z0-9]{2,5}$/i, '').re
 
 /**
  * The library sample for an effect: a sample named by the plan (loosely matched), else the best match for the plan's search
- * words and the kind's own words in the name and folder. Short one-shots win for hits; vocals never. One of the best three is
+ * words and the kind's own words in the name and folder. Short one-shots win for hits; vocals never. Any of the best ones is
  * picked, so rolling again changes the sound.
  */
 export function findFxSample(samples: Sample[], hit: Pick<FxHit, 'kind' | 'search' | 'sample' | 'key'>, rand: () => number = () => 0): Sample | undefined {
@@ -214,9 +218,10 @@ export function findFxSample(samples: Sample[], hit: Pick<FxHit, 'kind' | 'searc
       return { x, score: score ? score + keyBonus + (oneShot && !x.bpm ? 0.5 : 0) - (x.duration && x.duration > 12 ? 1 : 0) : 0 };
     })
     .filter((e) => e.score >= 1)
-    .sort((a, b) => b.score - a.score || (a.x.duration ?? 99) - (b.x.duration ?? 99) || a.x.name.localeCompare(b.x.name));
+    .sort((a, b) => b.score - a.score || (a.x.duration ?? 99) - (b.x.duration ?? 99));
   if (!scored.length) return undefined;
-  const top = scored.filter((e) => e.score >= scored[0].score - 0.25).slice(0, 3);
+  // Every sound that scores as well (not the first three by name): the whole library gets its turn.
+  const top = scored.filter((e) => e.score >= scored[0].score - 0.25);
   return top[Math.floor(rand() * top.length)].x;
 }
 
@@ -360,8 +365,11 @@ function clipsFor(role: Role, track: Track, sections: Section[], project: Projec
     const loops = pool.filter((s) => !isOneShot(s, project.bpm));
     const shots = drumRole ? pool.filter((s) => isOneShot(s, project.bpm)).sort((a, b) => Number(drumHitOf(b.name, 'kick') === 'hat') - Number(drumHitOf(a.name, 'kick') === 'hat')) : [];
     const usable = loops.length ? loops : shots;
-    // The nearest few, so "Neu würfeln" changes the pick without leaving the tempo.
-    sample = usable.length ? usable[Math.floor(rand() * Math.min(3, usable.length))] : undefined;
+    // Any loop about as near in tempo as the nearest one (within 3 BPM of it), over the whole library: "Neu würfeln" changes the pick
+    // without leaving the tempo, and no pack wins because its file names start first in the alphabet.
+    const away = (s: Sample) => Math.abs((s.bpm ?? project.bpm) - project.bpm);
+    const near = usable.filter((s) => away(s) <= away(usable[0]) + 3);
+    sample = near.length ? near[Math.floor(rand() * near.length)] : undefined;
     if (!sample) return { clips, missing: true };
   }
   const sampleHit = hitOf(sample);

@@ -997,6 +997,16 @@ straight as an audio file, a shot as a sample with a 4/4 kick MIDI; favourites t
 Checked in Chromium (1440 × 900) with uploaded synthetic WAVs: Kick Loop 150 → the Kick track (audio), Hard Kick Shot → new MIDI track with a sampler and 32 notes on 0, ¼, ½, ¾ of every bar, Closed Hat Shot
 → new MIDI track "Closed Hihat" with off-beats after Top Loop, Sub Bass Loop → new audio track "Bass" after Synth / Lead. **Not heard; not run on Karl's real library.**
 
+**Hats, layers and favourites in the arranger** (Karl: "the offbeat hat track takes an Open Hihat, closed hihat shots become a 16th MIDI, the shaker layer for the open hat"; plus "prefer favourites" and
+"use the fine types"): a closed hihat shot's pattern is **every 16th** (`SHOT_PATTERN.closedhat`, velocities 0.55 on the beat / 0.9 on the off-beat 8th / 0.7 between, `velocityAt`), also when loaded from the
+library. "Track bauen" (`buildSkeleton`): the **Offbeat Hat** prefers an open hihat (`pickDrumShot`: type `openhat` +3, a favourite +0.5; a track loaded as "Closed Hihat" is never taken as the offbeat hat);
+`layer()` adds, when the library has them, **"Hihat 16tel"** (`built: 'hat16'`, a closed hihat **shot** on a sampler with the 16th bar, plays as a topLoop from the intro on), **"Percussions"** and **"Rides"**
+(`built: 'perc' / 'ride'`, a shot = sampler with its pattern, a loop = audio track with the loop's length; `pickLayerSample`: material, near the tempo, ≤ 16 bars, favourites first). The user's own track of that
+type (`Track.sampleType`) is kept instead. New arranger role **`layer`** (`roleOf`: `built` perc/ride or `sampleType` perc/ride) plays **only in the drops** (`SPANS.layer`). Mix: low cut 300/200/300 Hz,
+small reverb sends on perc/ride, levels -15/-14/-16 LU (`MIX_LEVEL`). **Favourites**: `chooseKit` +1.5 per favourite part, the arranger's library pick takes a favourite among the near loops, the drum/synth/layer
+pickers prefer them. **Top loop kind**: the kit's top (+2.5, more than the same-pack +2) and the arranger's pick prefer type Tops/Grooves over a hats-only, percussion or ride loop (those are layers now), so a
+PYREZ percussion loop is no longer the top loop when a real top loop exists. Tested (trackBuild.test.ts, kit.test.ts, sampleType.test.ts); **not checked in the browser, not heard**.
+
 **Library neu einsortieren** (Library → folder bar ⋯ → "Neu einsortieren", `ui/browser/Resort.tsx`, pure `lib/resort.ts`, tested): files the **existing** library by the whole-word rules above. `resortPlan` lists the samples whose
 category the rules now read differently (`categoryHint`: a name or nearest folder that names something); the card shows each as "Kick → Top Loop", a tap takes one out, "n einsortieren" applies (`upsertSamples`, so Drive sync
 carries it), "Rückgängig" restores the old categories. Left alone: stems, takes, renders and generated vocals (`isMaterial`), and every sample whose category the user set by hand (`Sample.categorySet`, set by the sample editor

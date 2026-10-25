@@ -7,6 +7,7 @@ import { isFinishedKick, isLowEnd } from './kickKind';
 import { isRecording, keyPitch, keysFit } from './libraryFilter';
 import { withMarkers } from './markers';
 import { drumHitOf, hitClips, isOneShot, sampleBars } from './oneShots';
+import { sampleTypeOf } from './sampleType';
 import { generatePattern, seededRandom, type PatternStyle } from './patterns';
 import { createMidiClip, createTrack, projectHarmony, trackKind, trackSynth, uid } from './project';
 import { SNARE_TRACK, rollClips, type SnareRoll } from './snareRoll';
@@ -52,11 +53,13 @@ export function sectionsFor(length: ArrangeLength): Section[] {
   return out;
 }
 
-export type Role = 'drums' | 'bass' | 'lead' | 'pad' | 'kickLoop' | 'topLoop' | 'synthLoop' | 'vocal';
+export type Role = 'drums' | 'bass' | 'lead' | 'pad' | 'kickLoop' | 'topLoop' | 'synthLoop' | 'vocal' | 'layer';
 
 /** What a track does in the arrangement, judged from its kind, instrument and category; undefined for a track the arranger leaves alone. */
 export function roleOf(track: Track): Role | undefined {
   if (track.reference || track.built === 'fx') return undefined;
+  // Percussion and rides are extra layers that only play in the drops (Karl: "percussion and rides as extra layers in the drops").
+  if (track.built === 'perc' || track.built === 'ride' || track.sampleType === 'perc' || track.sampleType === 'ride') return ownMaterial(track) ? 'layer' : undefined;
   if (trackKind(track) === 'audio') {
     if (track.category === 'kick') return 'kickLoop';
     if (track.category === 'top') return 'topLoop';
@@ -95,6 +98,7 @@ const SPANS: Record<Role, Partial<Record<SectionId, [number, number]>>> = {
   lead: { build: [0.5, 1], drop: [0, 1], break: [0, 1], build2: [0, 1], drop2: [0, 1] },
   pad: { build: [0.5, 1], break: [0, 1], build2: [0, 1], outro: [0, 0.5] },
   vocal: { break: [0.25, 1], drop: [0.25, 0.75], drop2: [0, 0.5] },
+  layer: { drop: [0, 1], drop2: [0, 1] },
 };
 
 /** The generator style for a MIDI role in a section (kit grooves for the drums). */
@@ -369,7 +373,12 @@ function clipsFor(role: Role, track: Track, sections: Section[], project: Projec
     // without leaving the tempo, and no pack wins because its file names start first in the alphabet.
     const away = (s: Sample) => Math.abs((s.bpm ?? project.bpm) - project.bpm);
     const near = usable.filter((s) => away(s) <= away(usable[0]) + 3);
-    sample = near.length ? near[Math.floor(rand() * near.length)] : undefined;
+    // A top loop is a tops or groove loop when there is one (a hats-only, percussion or ride loop is a layer), and favourites go first.
+    const tops = track.category === 'top' ? near.filter((s) => ['top', 'groove'].includes(sampleTypeOf(s) ?? 'top')) : near;
+    const fitting = tops.length ? tops : near;
+    const favs = fitting.filter((s) => s.favorite);
+    const from = favs.length ? favs : fitting;
+    sample = from.length ? from[Math.floor(rand() * from.length)] : undefined;
     if (!sample) return { clips, missing: true };
   }
   const sampleHit = hitOf(sample);

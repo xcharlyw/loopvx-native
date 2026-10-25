@@ -84,8 +84,11 @@ describe('shotNotes', () => {
     expect(n.map((x) => x.start)).toEqual([0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75]);
     expect(new Set(n.map((x) => x.pitch))).toEqual(new Set([60]));
   });
-  it('hats on the off-beats, claps on 2 and 4, an effect once', () => {
-    expect(shotNotes('closedhat', 1).map((x) => x.start)).toEqual([0.125, 0.375, 0.625, 0.875]);
+  it('a closed hat is a 16th layer with the off-beat accented, an open hat on the off-beats, claps on 2 and 4, an effect once', () => {
+    const closed = shotNotes('closedhat', 1);
+    expect(closed.map((x) => x.start)).toEqual(Array.from({ length: 16 }, (_, i) => i / 16));
+    expect(closed.map((x) => x.velocity).slice(0, 4)).toEqual([0.55, 0.7, 0.9, 0.7]);
+    expect(shotNotes('openhat', 1).map((x) => x.start)).toEqual([0.125, 0.375, 0.625, 0.875]);
     expect(shotNotes('clap', 1).map((x) => x.start)).toEqual([0.25, 0.75]);
     expect(shotNotes('fx', 4).map((x) => x.start)).toEqual([0]);
   });

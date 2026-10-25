@@ -168,3 +168,21 @@ describe('hasEmptyBars', () => {
     expect(hasEmptyBars([0, 0])).toBe(true);
   });
 });
+
+describe('favourites and the kind of top loop', () => {
+  const synth = S('syn', 'Lead Loop 150 Fmin.wav', 'synth', { folder: 'A', bpm: 150, key: 'F minor', duration: 6.4 });
+  const kicks = [S('k1', 'Kick Loop 150 A.wav', 'kick', { folder: 'A', bpm: 150, duration: 6.4 }), S('k2', 'Kick Loop 150 B.wav', 'kick', { folder: 'A', bpm: 150, duration: 6.4, favorite: true })];
+
+  it('a favourite wins among parts that fit as well', () => {
+    for (let seed = 1; seed <= 8; seed++) expect(chooseKit([synth, ...kicks], { bpm: 150, seed }).kick?.id).toBe('k2');
+  });
+
+  it('the top loop is a tops or groove loop, not a hats-only, percussion or ride loop', () => {
+    const tops = [
+      S('hat', 'Hihat Loop 150.wav', 'top', { folder: 'A', bpm: 150, duration: 6.4 }),
+      S('perc', 'Perc Loop 150.wav', 'top', { folder: 'A', bpm: 150, duration: 6.4 }),
+      S('groove', 'Groove Loop 150.wav', 'top', { folder: 'B', bpm: 150, duration: 6.4 }),
+    ];
+    for (let seed = 1; seed <= 8; seed++) expect(chooseKit([synth, ...tops], { bpm: 150, seed }).top?.id).toBe('groove');
+  });
+});

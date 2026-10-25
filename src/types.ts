@@ -293,7 +293,7 @@ export interface Track {
   /** The group track this track plays through (instead of straight into the master); one level, groups do not nest. */
   groupId?: string;
   /** Made by "Track bauen" for this slot (kick, low, hat, top, synth): building again replaces it instead of keeping it as own material. */
-  built?: 'kick' | 'low' | 'hat' | 'top' | 'synth' | 'fx';
+  built?: 'kick' | 'low' | 'hat' | 'hat16' | 'perc' | 'ride' | 'top' | 'synth' | 'fx';
   /** A reference tune on top of the project (to compare, like in Ableton): never arranged, mixed or exported with the tune. */
   reference?: boolean;
   /** Instrument for the track's MIDI clips (defaults apply when missing). */

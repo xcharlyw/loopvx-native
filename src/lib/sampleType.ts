@@ -36,10 +36,12 @@ export function sampleFormOf(s: Pick<Sample, 'name' | 'folder' | 'category' | 't
   return type && DRUM_TYPES.has(type) ? 'shot' : 'loop';
 }
 
+const SIXTEENTHS = Array.from({ length: 16 }, (_, i) => i / 16);
+
 /**
  * Where a one-shot plays in each bar of its MIDI clip (in bars): kick, punch, rumble and a drum hit four on the floor (Karl: "4to4 Kick"),
- * bass, hats, tops and grooves on the off-beats, claps and snares on 2 and 4, rides on every 8th, percussion syncopated on 16ths; a vocal,
- * a lead or a pad once a bar, an effect once at the start.
+ * a closed hihat on every 16th (Karl: "the shaker layer for the open hat"), bass, open hats, tops and grooves on the off-beats, claps and
+ * snares on 2 and 4, rides on every 8th, percussion syncopated on 16ths; a vocal, a lead or a pad once a bar, an effect once at the start.
  */
 export const SHOT_PATTERN: Record<SampleType, number[]> = {
   kick: [0, 0.25, 0.5, 0.75],
@@ -47,7 +49,7 @@ export const SHOT_PATTERN: Record<SampleType, number[]> = {
   rumble: [0, 0.25, 0.5, 0.75],
   drums: [0, 0.25, 0.5, 0.75],
   bass: [0.125, 0.375, 0.625, 0.875],
-  closedhat: [0.125, 0.375, 0.625, 0.875],
+  closedhat: SIXTEENTHS,
   openhat: [0.125, 0.375, 0.625, 0.875],
   top: [0.125, 0.375, 0.625, 0.875],
   groove: [0.125, 0.375, 0.625, 0.875],
@@ -64,6 +66,13 @@ export const SHOT_PATTERN: Record<SampleType, number[]> = {
 /** Sustained sounds hold their note for the bar; drum hits get a 16th (the sampler plays a one-shot to its end anyway). */
 const HELD = new Set<SampleType | undefined>(['lead', 'pad', 'vocal']);
 
+/** A 16th hat layer breathes: the off-beat 8th is accented, the 16ths in between are softer (like a shaker), the beat softest. */
+function velocityAt(type: SampleType | undefined, pos: number): number {
+  if (type !== 'closedhat') return 0.9;
+  const step = Math.round(pos * 16) % 4;
+  return step === 2 ? 0.9 : step === 0 ? 0.55 : 0.7;
+}
+
 /** The notes of a one-shot's MIDI clip over `bars` bars on the sampler's root (C3 = 60); an effect only once at the start. */
 export function shotNotes(type: SampleType | undefined, bars: number, pitch = 60): Note[] {
   const at = type ? SHOT_PATTERN[type] : [0];
@@ -71,7 +80,7 @@ export function shotNotes(type: SampleType | undefined, bars: number, pitch = 60
   const out: Note[] = [];
   for (let bar = 0; bar < bars; bar++) {
     if (type === 'fx' && bar > 0) break;
-    for (const pos of at) out.push({ pitch, start: bar + pos, length, velocity: 0.9 });
+    for (const pos of at) out.push({ pitch, start: bar + pos, length, velocity: velocityAt(type, pos) });
   }
   return out;
 }

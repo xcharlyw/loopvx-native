@@ -28,6 +28,8 @@ export const ARRANGE_ENDPOINT = `${API_BASE}/arrange`;
 export const SPLICE_ENDPOINT = `${API_BASE}/splice`;
 /** Trades the Google refresh token for a Drive access token (needs the client secret, so server-side). */
 export const DRIVE_TOKEN_ENDPOINT = `${API_BASE}/drive-token`;
+/** Relays Drive requests for networks that block googleapis.com (see lib/driveRelay.ts). */
+export const DRIVE_PROXY_ENDPOINT = `${API_BASE}/drive-proxy`;
 
 /** Drive access: the app's own LOOPVX folder (drive.file) for sync ... */
 export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';

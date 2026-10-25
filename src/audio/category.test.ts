@@ -88,3 +88,14 @@ describe('kick builder parts', () => {
     expect(typeHint('Hard Kick Rumble Loop 150.wav', '')).toBe('kick');
   });
 });
+
+describe('schranz parts', () => {
+  it('Schranz Attack, Body, GateFx and Rumble are Attack, Body, GateFx and Rumble', () => {
+    expect(typeHint('SCHRANZ_ATTACK_155.wav', '')).toBe('attack');
+    expect(typeHint('RY_Schranz_Body_03.wav', '')).toBe('body');
+    expect(typeHint('SCHRANZ_GATEFX_01.wav', '')).toBe('gate');
+    expect(typeHint('SCHRANZ_RUMBLE_01.wav', '')).toBe('rumble');
+    expect(typeHint('KICK_BUILDER_SCHRANZ_DRIVE_155.wav', '')).toBe('schranz');
+    expect(typeHint('Schranz Loop 155.wav', '')).toBe('schranz');
+  });
+});

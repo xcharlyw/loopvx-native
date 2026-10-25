@@ -74,3 +74,10 @@ describe('kick builder parts', () => {
     expect(part('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_RUMBLE_01.wav')).toBe('rumble');
   });
 });
+
+describe('schranz parts', () => {
+  it('Schranz Attack and Body are builder parts, no finished kick', () => {
+    expect(kickKindOf({ name: 'SCHRANZ_KICK_ATTACK_01.wav', category: 'kick' })).toBeUndefined();
+    expect(kickKindOf({ name: 'SCHRANZ_BODY_01.wav', category: 'kick' })).toBeUndefined();
+  });
+});

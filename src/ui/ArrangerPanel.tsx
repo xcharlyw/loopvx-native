@@ -11,6 +11,7 @@ import { spliceAvailable } from '../lib/splice';
 import { planSections, userSearchWords, type ArrangePlan } from '../lib/arrangePlan';
 import { KIT_LABEL, KIT_ROLES, chooseKit, isMaterial, kitKey, kitText, swapOptions, type Kit, type KitOptions, type KitRole } from '../lib/kit';
 import { prepareKit } from '../lib/kitRun';
+import type { SnareRoll } from '../lib/snareRoll';
 import { transitionFx } from '../lib/trackBuildRun';
 import type { Project } from '../types';
 import { errorText, getState, setState, toast, updateProject, useStore } from '../lib/store';
@@ -90,10 +91,12 @@ export function ArrangerPanel() {
     const source = fxOnly ? current : { ...current, bpm: p.bpm ?? current.bpm, key: key ?? current.key, ...(key && key !== current.key ? { scale: undefined } : {}) };
     // Impact, uplifter and snare build into every drop (what the plan already places itself is left to the plan).
     let fx = p.fx;
+    let rolls: SnareRoll[] = [];
     if (!fxOnly) {
       const sections = planSections(p);
       const trans = await transitionFx(sections, pool.filter(isMaterial), source.bpm, Math.floor(Math.random() * 2 ** 31), p.fx.map((h) => h.kind));
       fx = [...p.fx, ...trans.hits];
+      rolls = trans.rolls;
       pool = [...pool, ...trans.picked.filter((x) => !pool.some((y) => y.id === x.id))];
     }
     const result = arrange(source, pool, {
@@ -104,6 +107,7 @@ export function ArrangerPanel() {
       addRoles: p.addRoles,
       fx,
       fxOnly,
+      rolls,
       ...(chosen ? { kit: chosen.kit } : {}),
     });
     updateProject(() => result.project);
@@ -111,7 +115,9 @@ export function ArrangerPanel() {
     if (!fxOnly) setCursor(0);
     const lacking = [...result.missingSamples, ...result.fxMissing];
     const offKey = result.offKey.length ? ` Nicht in ${result.project.key}: ${result.offKey.join(', ')}.` : '';
-    toast((lacking.length ? `Fertig. Keine passenden Samples für: ${lacking.join(', ')}.` : fromDrive.length ? `Fertig, neu geladen: ${fromDrive.map((x) => x.name).join(', ')}.` : 'Fertig.') + keyNote + offKey);
+    const pitchNote = result.pitched.length ? ` In die Tonart gepitcht: ${result.pitched.join(', ')}.` : '';
+    const rollNote = result.rolls.length ? ` Snare-Build aus „${result.rolls[0].sample}“ vor ${result.rolls.length} Drop${result.rolls.length > 1 ? 's' : ''} gebaut.` : '';
+    toast((lacking.length ? `Fertig. Keine passenden Samples für: ${lacking.join(', ')}.` : fromDrive.length ? `Fertig, neu geladen: ${fromDrive.map((x) => x.name).join(', ')}.` : 'Fertig.') + keyNote + pitchNote + rollNote + offKey);
   };
 
   const go = async () => {

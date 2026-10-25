@@ -5,6 +5,7 @@ import { lufsOf, peakDbOf } from '../audio/lufs';
 import type { Device, Project, Sample } from '../types';
 import { setCursor } from './actions';
 import { arrange, type ArrangeResult, type ArrangeStyles, type FxHit, type Section } from './arranger';
+import { genreOf } from './genre';
 import { planSections, type ArrangePlan } from './arrangePlan';
 import { prepareArrange } from './arrangePrep';
 import { startProgress } from './exportProgressRun';
@@ -30,6 +31,7 @@ import {
   masterChain,
   masterLimiter,
   nextLimiterGain,
+  pickSnareShot,
   pickTransition,
   scaleSections,
   TRANSITIONS,
@@ -43,6 +45,7 @@ import {
   type Measured,
   type Skeleton,
 } from './trackBuild';
+import { snareRolls, type SnareRoll } from './snareRoll';
 import { generateVocal } from './vocals';
 
 // "Track bauen", the part that needs the engine: build the skeleton and the arrangement (one undo step), an AI vocal on request, then
@@ -70,7 +73,7 @@ export function bassStyle(recipe: BuildRecipe, styles: ArrangeStyles): NonNullab
  * Impact on every drop, uplifter and snare build into it (Karl's sets), from the library's material by name (impacts may be filed as
  * vocals). The samples' lengths are measured so the risers end exactly on the drop. Used by "Track bauen" and by "Ausführen".
  */
-export async function transitionFx(sections: Section[], material: Sample[], bpm: number, seed: number, skip: FxHit['kind'][] = []): Promise<{ hits: FxHit[]; picked: Sample[] }> {
+export async function transitionFx(sections: Section[], material: Sample[], bpm: number, seed: number, skip: FxHit['kind'][] = []): Promise<{ hits: FxHit[]; picked: Sample[]; rolls: SnareRoll[] }> {
   const rand = seededRandom(seed + 3);
   const picks: Partial<Record<TransitionKind, { name: string; bars: number }>> = {};
   const picked: Sample[] = [];
@@ -84,7 +87,17 @@ export async function transitionFx(sections: Section[], material: Sample[], bpm:
     picks[kind] = { name: s.name, bars: sampleLengthBars(seconds, bpm, s.bpm) };
     picked.push(s);
   }
-  return { hits: transitionHits(sections, picks), picked };
+  // No ready-made snare build in the library: build it from a snare sample, 1/2 notes speeding up to 1/16 into every drop (snareRoll.ts).
+  let rolls: SnareRoll[] = [];
+  if (!picks.snare && !skip.includes(TRANSITIONS.snare.kind)) {
+    const shot = pickSnareShot(material, bpm, rand);
+    const seconds = shot ? (shot.duration ?? (await engine.loadBuffer(shot.id).then((b) => b.duration).catch(() => undefined))) : undefined;
+    if (shot && seconds) {
+      rolls = snareRolls(sections, { id: shot.id, bars: sampleLengthBars(seconds, bpm, shot.bpm) });
+      if (rolls.length) picked.push(shot);
+    }
+  }
+  return { hits: transitionHits(sections, picks), picked, rolls };
 }
 
 /**
@@ -94,14 +107,18 @@ export async function transitionFx(sections: Section[], material: Sample[], bpm:
  */
 export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnalysis[] = [], follow: number | null = null): Promise<BuildOutcome> {
   const recipe = plan.build ?? DEFAULT_RECIPE;
+  const profile = genreOf(recipe.genre);
   const current = getState().project;
-  const bpm = plan.bpm ?? current.bpm;
+  const bpm = plan.bpm ?? recipe.bpm ?? current.bpm;
   const seed = Math.floor(Math.random() * 2 ** 31);
   // Library vocals only when they were asked for: an AI vocal is made afterwards, "none" means none.
   // Only real pack material (no stems, renders, takes or generated voices: kit.ts).
   const material = pool.filter(isMaterial);
   const usable = recipe.vocal === 'library' ? material : material.filter((s) => s.category !== 'vocal');
-  const styles: ArrangeStyles = { ...plan.styles, bass: bassStyle(recipe, plan.styles), lead: plan.styles.lead ?? leadStyleFor(recipe.synth === 'synth' ? recipe.sound : undefined) };
+  // The genre's melody and drum style where the plan names none (a screech or stab sound keeps its own style).
+  const sound = recipe.sound ?? profile.sound;
+  const soundLead = leadStyleFor(recipe.synth === 'synth' ? sound : undefined);
+  const styles: ArrangeStyles = { ...plan.styles, bass: bassStyle(recipe, plan.styles), lead: plan.styles.lead ?? (soundLead !== 'hook' ? soundLead : profile.lead), drums: plan.styles.drums ?? profile.drums };
   const base: Project = { ...current, bpm, ...(plan.key && plan.key !== current.key ? { key: plan.key, scale: undefined } : {}) };
   const skeleton = buildSkeleton(base, usable, recipe, { seed, bass: styles.bass });
   // Lengths of the one-shots (they are placed hit by hit) and, without a key from the plan, the key of the user's own synth loop.
@@ -114,8 +131,11 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   }
   // The top loop and the vocal come from one kit; without a key from the text or the user's loops, the kit's synth loop sets it
   // (the generated rumble and melody then play in it, and the vocal fits it).
-  const kitRes = await prepareKit(prep.samples, { bpm, key: plan.key ?? prep.key, seed });
-  const kit: Kit = { ...(kitRes.kit.top ? { top: kitRes.kit.top } : {}), ...(kitRes.kit.vocal ? { vocal: kitRes.kit.vocal } : {}) };
+  const kitRes = await prepareKit(prep.samples, { bpm, key: plan.key ?? prep.key, seed, style: profile.words, techno: profile.techno });
+  // With a synth loop as the melody, the kit's synth loop plays it (the melody track is audio then).
+  const synthTrack = skeleton.project.tracks.find((t) => t.id === skeleton.slots.synth);
+  const loopMelody = !!synthTrack && trackKind(synthTrack) === 'audio';
+  const kit: Kit = { ...(kitRes.kit.top ? { top: kitRes.kit.top } : {}), ...(kitRes.kit.vocal ? { vocal: kitRes.kit.vocal } : {}), ...(loopMelody && kitRes.kit.synth ? { synth: kitRes.kit.synth } : {}) };
   const kitK = !plan.key && !prep.key ? kitKey(kitRes.kit, source) : undefined;
   if (kitK) {
     source = { ...source, key: kitK, scale: undefined };
@@ -125,10 +145,10 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   const shape = follow !== null && refs[follow] ? refs[follow].sections : plan.sections;
   const sections = planSections({ sections: refs.length ? scaleSections(shape, bars) : fitSections(shape, bars) });
   // Transitions like in Karl's sets: impact on the drop, uplifter and snare build into it (from the whole library: impacts were imported as vocals).
-  const { hits, picked } = await transitionFx(sections, material, bpm, seed);
+  const { hits, picked, rolls } = await transitionFx(sections, material, bpm, seed);
   const fx = [...plan.fx, ...hits];
   const arrangeSamples = [...kitRes.samples, ...picked.filter((s) => !kitRes.samples.some((x) => x.id === s.id))];
-  const arranged = arrange(source, arrangeSamples, { seed, addMissingTracks: plan.addRoles.includes('pad'), addRoles: ['pad'], sections, styles, fx, kit });
+  const arranged = arrange(source, arrangeSamples, { seed, addMissingTracks: plan.addRoles.includes('pad'), addRoles: ['pad'], sections, styles, fx, kit, rolls });
   // Transition tracks belong to this build: building again replaces them.
   const fxTracks = new Set(Object.values(TRANSITIONS).map((t) => t.track));
   const result = { ...arranged, project: { ...arranged.project, tracks: arranged.project.tracks.map((t) => (fxTracks.has(t.name) && trackKind(t) === 'audio' && !t.built ? { ...t, built: 'fx' as const } : t)) } };

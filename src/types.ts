@@ -235,6 +235,11 @@ export interface Clip {
   fadeOut?: number;
   /** Deactivated (Live's "Deactivate clip", key 0): stays in place, greyed out, and is not played or rendered. */
   muted?: boolean;
+  /**
+   * Semitones (-12..+12) the audio clip is shifted to sit in the project's key. A clip with `pitch` set (also 0) is time-stretched,
+   * so tempo changes keep its pitch; without it the sample's own warp mode applies (re-pitch by default).
+   */
+  pitch?: number;
 }
 
 export interface SessionSlot {

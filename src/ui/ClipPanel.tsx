@@ -5,6 +5,7 @@ import { sampleLengthBars } from '../audio/timing';
 import { BEATS_PER_BAR } from '../config';
 import { C, font, mono } from '../constants/theme';
 import { openSlicePanel, toggleMuteSelectedClips, consolidateSelectedClip, copySelectedClips, loopSelection, pasteClipsAtCursor, detectSampleTempo, exportMidiClip, scaleSelectedClip, setSampleBpm, setSampleWarp, stretchClipToBars } from '../lib/actions';
+import { pitchText } from '../lib/keyFit';
 import { findClip, updateClip } from '../lib/project';
 import { errorText, setState, toast, updateProject, useStore } from '../lib/store';
 import type { Clip } from '../types';
@@ -233,6 +234,24 @@ function LevelSection({ clip }: { clip: Clip }) {
           </Btn>
         </View>
       )}
+      {!clip.notes && (
+        <View style={[s.row, { marginTop: 14 }]}>
+          <Txt style={{ width: 92 }}>Tonhöhe</Txt>
+          <Btn small accessibilityLabel="Tonhöhe einen Halbton tiefer" onPress={() => setClip({ pitch: Math.max(-12, (clip.pitch ?? 0) - 1) })}>
+            −1
+          </Btn>
+          <Txt style={[s.value, { minWidth: 64, textAlign: 'center' }]}>{clip.pitch === undefined ? 'Aus' : `${pitchText(clip.pitch)} HT`}</Txt>
+          <Btn small accessibilityLabel="Tonhöhe einen Halbton höher" onPress={() => setClip({ pitch: Math.min(12, (clip.pitch ?? 0) + 1) })}>
+            +1
+          </Btn>
+          {clip.pitch !== undefined && (
+            <Btn small accessibilityLabel="Tonhöhe aus" onPress={() => setClip({ pitch: undefined })}>
+              Aus
+            </Btn>
+          )}
+        </View>
+      )}
+      {!clip.notes && clip.pitch !== undefined && <Txt style={s.note}>Der Clip wird time-gestretcht (die Tonart bleibt bei jedem Tempo) und um die Halbtöne (HT) verschoben. Die Arrangement-KI setzt das, damit ein Sample in der Tonart des Projekts spielt.</Txt>}
       {(['fadeIn', 'fadeOut'] as const).map((key) => (
         <View key={key}>
           <Txt style={[s.label, { marginTop: 14 }]}>{key === 'fadeIn' ? 'Fade-In' : 'Fade-Out'}</Txt>

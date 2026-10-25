@@ -6,10 +6,12 @@ import type { Clip, Device, Project, Sample, Track } from '../types';
 import { candidates, ownMaterial, roleOf, type ArrangeStyles, type FxHit, type FxKind, type Role, type Section } from './arranger';
 import { laneOf, laneValue } from './automation';
 import type { PlanSection } from './arrangePlan';
-import { isMaterial } from './kit';
+import { genreOf, isGenre, type BuildGenre } from './genre';
+import { isMaterial, kitCandidates } from './kit';
 import { isOneShot } from './oneShots';
 import { generatePattern, seededRandom } from './patterns';
 import { createMidiClip, createTrack, trackKind, trackSynth, uid } from './project';
+import { SNARE_TRACK } from './snareRoll';
 
 // "Track bauen": a whole club tune from nothing (Karl: "kick + rumble or kick and bass 4/4, offbeat hihat, top loop, synth with a
 // MIDI rave melody (synth or sampler), vocal AI or library, 3-4 minutes, mix and master"). This module is the pure part:
@@ -21,7 +23,8 @@ import { createMidiClip, createTrack, trackKind, trackSynth, uid } from './proje
 // The audio side (renders, measuring, AI vocal) is in trackBuildRun.ts.
 
 export type LowEnd = 'rumble' | 'bass';
-export type SynthSource = 'synth' | 'sampler';
+/** The melody: a MIDI synth preset, a synth loop from the library (audio, pitched into the key when needed) or a sampler with a library one-shot. */
+export type SynthSource = 'synth' | 'loop' | 'sampler';
 export type VocalSource = 'ai' | 'library' | 'none';
 export type LoudnessTarget = 'club' | 'hard';
 
@@ -30,7 +33,7 @@ export interface BuildRecipe {
   minutes: number;
   /** Kick + rumble (rolling sub between the kicks) or kick + bass (offbeat, reese, acid). */
   low: LowEnd;
-  /** The melody plays on a synth preset or on a sampler with a library one-shot. */
+  /** The melody plays on a synth preset, a library synth loop or a sampler with a library one-shot. */
   synth: SynthSource;
   /** Synth preset id (one of BUILD_SOUNDS) for synth = 'synth'. */
   sound?: string;
@@ -40,6 +43,10 @@ export interface BuildRecipe {
   lyrics?: string;
   /** Master loudness: club (-8 LUFS in the drop) or hard (-6.5, like loud hard techno releases). */
   loudness: LoudnessTarget;
+  /** The genre the user chose: steers the kit, the synth sound and the melody style (genre.ts); hard techno when missing. */
+  genre?: BuildGenre;
+  /** The tempo the user chose (135..160 BPM); the project takes it when the tune is built. */
+  bpm?: number;
 }
 
 export const DEFAULT_RECIPE: BuildRecipe = { minutes: 3.5, low: 'rumble', synth: 'synth', vocal: 'library', loudness: 'hard' };
@@ -78,9 +85,10 @@ export function parseBuild(raw: unknown): BuildRecipe {
   return {
     minutes,
     low: pick(['rumble', 'bass'] as const, r.low) ?? DEFAULT_RECIPE.low,
-    synth: pick(['synth', 'sampler'] as const, r.synth) ?? DEFAULT_RECIPE.synth,
+    synth: pick(['synth', 'loop', 'sampler'] as const, r.synth) ?? DEFAULT_RECIPE.synth,
     vocal: pick(['ai', 'library', 'none'] as const, r.vocal) ?? DEFAULT_RECIPE.vocal,
     loudness: pick(['club', 'hard'] as const, r.loudness) ?? DEFAULT_RECIPE.loudness,
+    ...(isGenre(r.genre) ? { genre: r.genre } : {}),
     ...(sound ? { sound } : {}),
     ...(vocalPrompt ? { vocalPrompt } : {}),
     ...(lyrics ? { lyrics } : {}),
@@ -157,7 +165,7 @@ export type TransitionKind = 'impact' | 'riser' | 'snare';
 export const TRANSITIONS: Record<TransitionKind, { re: RegExp; track: string; kind: FxKind }> = {
   impact: { re: /\b(impact|impacts|boom|downhit|slam)\b/, track: 'Impact FX', kind: 'impact' },
   riser: { re: /\b(uplift|uplifter|uplifters|riser|risers|upsweep|sweep up|white noise up)\b/, track: 'Uplifter FX', kind: 'riser' },
-  snare: { re: /\b(snare ?(build|roll|fill|rush)s?|build ?up ?snare|snarebuild|snareroll|drum ?roll)\b/, track: 'Snare Build', kind: 'other' },
+  snare: { re: /\b(snare ?(build|roll|fill|rush)s?|build ?up ?snare|snarebuild|snareroll|drum ?roll)\b/, track: SNARE_TRACK, kind: 'other' },
 };
 
 /** A library sample for a transition, by its name or folder (not by category: Karl's impact shots were imported as vocals). */
@@ -167,6 +175,22 @@ export function pickTransition(samples: Sample[], kind: TransitionKind, rand: ()
   const named = hits.filter((s) => re.test(plain(s.name).replace(/[^a-z0-9]+/g, ' ')));
   const pool = (named.length ? named : hits).slice(0, 5);
   return pool.length ? pool[Math.floor(rand() * pool.length)] : undefined;
+}
+
+const SNARE = /\b(snare|snares|snr)\b/;
+
+/**
+ * A single snare hit for the snare build when the library has no ready-made one: named as a snare, a one-shot (never a loop, never a
+ * vocal), a real one-shot preferred. One of the best three by the seed.
+ */
+export function pickSnareShot(samples: Sample[], bpm: number, rand: () => number = () => 0): Sample | undefined {
+  const scored = samples
+    .filter((s) => s.category !== 'vocal' && !s.id.startsWith('rec:') && has(s.name, SNARE) && !has(s.name, TRANSITIONS.snare.re) && hitLike(s, bpm))
+    .map((s) => ({ s, score: (isOneShot(s, bpm) ? 2 : 0) + (has(s.name, /\b(shot|one shot|oneshot|hit)\b/) ? 1 : 0) }))
+    .sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name));
+  if (!scored.length) return undefined;
+  const top = scored.filter((e) => e.score === scored[0].score).slice(0, 3);
+  return top[Math.floor(rand() * top.length)].s;
 }
 
 /**
@@ -328,11 +352,21 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
 
   // Synth: the user's lead, else a rave synth preset or a sampler with a library one-shot.
   const ownLead = find((t) => roleOf(t) === 'lead' && trackKind(t) === 'midi');
+  const ownLoop = recipe.synth === 'loop' ? find((t) => roleOf(t) === 'synthLoop' && !!ownMaterial(t)) : undefined;
+  const loopFound = recipe.synth === 'loop' && (!!ownLoop || kitCandidates(samples, 'synth', project.bpm).length > 0);
   if (ownLead) keep('synth', ownLead);
-  else {
+  else if (loopFound) {
+    // A synth loop carries the melody: the user's own, else the kit's loop from the library (the arranger fills the empty audio track,
+    // and puts it in the project key by pitching it when it is not).
+    const spare = ownLoop ?? find((t) => roleOf(t) === 'synthLoop' && trackKind(t) === 'audio' && empty(t));
+    if (spare) keep('synth', spare);
+    else place('synth', createTrack('synth', sc, 'Synth Loop', 'audio'), () => false);
+  } else {
+    if (recipe.synth === 'loop') notes.push('Kein Synth-Loop in der Library: die Melodie spielt ein Synth.');
     const shot = recipe.synth === 'sampler' ? pickSynthShot(samples, project.bpm, rand) : undefined;
     if (recipe.synth === 'sampler' && !shot) notes.push('Kein Synth-One-Shot (Stab, Chord, Lead …) in der Library: die Melodie spielt ein Synth.');
-    const made = shot ? withSamplerSample(createTrack('synth', sc, 'Synth Sampler', 'midi'), shot.id) : applyPreset(createTrack('synth', sc, 'Rave Synth', 'midi'), presetById(recipe.sound ?? DEFAULT_SOUND) ?? presetById(DEFAULT_SOUND)!);
+    const sound = recipe.sound ?? genreOf(recipe.genre).sound;
+    const made = shot ? withSamplerSample(createTrack('synth', sc, 'Synth Sampler', 'midi'), shot.id) : applyPreset(createTrack('synth', sc, 'Rave Synth', 'midi'), presetById(sound) ?? presetById(DEFAULT_SOUND)!);
     place('synth', made, (t) => roleOf(t) === 'synthLoop' && trackKind(t) === 'audio');
   }
 

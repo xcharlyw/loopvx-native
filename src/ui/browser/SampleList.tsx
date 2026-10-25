@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 import { C, font, mono } from '../../constants/theme';
 import { sampleMatches, shortKey } from '../../lib/browser';
 import { allFolders, childFolders, moveSamples, normPath, parentOf, prettyPath, samplesIn } from '../../lib/folders';
+import { KICK_KINDS, KICK_KIND_HINT, KICK_KIND_LABEL, kickKindOf, type KickKind } from '../../lib/kickKind';
 import { keysFit, sortSamples, type SortBy } from '../../lib/libraryFilter';
 import { CATEGORY_COLORS, CATEGORY_LABELS, KEYS } from '../../lib/project';
 import { deleteSample } from '../../lib/samples';
@@ -22,6 +23,8 @@ import { useNav, type NavList } from './nav';
 
 const FILTERS: (SampleCategory | 'all')[] = ['all', 'kick', 'top', 'synth', 'vocal', 'other'];
 const SHORT: Record<SampleCategory, string> = { kick: 'Kick', top: 'Top', synth: 'Synth', vocal: 'Vocal', other: 'Sonst.' };
+/** The filter chips for the kinds of low-end samples (the full names are in the editor and the accessibility labels). */
+const KIND_SHORT: Record<KickKind, string> = { finished: 'Kick fertig', punch: 'Punch', rumble: 'Rumble', bass: 'Bass' };
 export const COL_BPM = 40;
 export const COL_KEY = 40;
 
@@ -49,25 +52,27 @@ export function SampleList({ words, sel, setSel, nav, path, setPath, autoPreview
   const [filter, setFilter] = useState<SampleCategory | 'all'>('all');
   const [tempoMatch, setTempoMatch] = useState(false);
   const [keyMatch, setKeyMatch] = useState(false);
+  const [kindFilter, setKindFilter] = useState<KickKind | null>(null);
   const [sortBy, setSortBy] = useState<SortBy>('name');
   const [editing, setEditing] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [picking, setPicking] = useState(false);
   // Without a search or filter the library is browsed folder by folder; with one, all folders are searched at once.
-  const browsing = !words.length && filter === 'all' && !tempoMatch && !keyMatch;
+  const browsing = !words.length && filter === 'all' && !tempoMatch && !keyMatch && !kindFilter;
 
   const list = useMemo(() => {
     if (browsing) return sortSamples(samplesIn(samples, path), sortBy);
     return sortSamples(
       samples
         .filter((x) => filter === 'all' || x.category === filter)
+        .filter((x) => !kindFilter || kickKindOf(x) === kindFilter)
         .filter((x) => sampleMatches(x, words))
         .filter((x) => !tempoMatch || !x.bpm || Math.abs(x.bpm - bpm) <= 2)
         .filter((x) => !keyMatch || keysFit(x.key, key)),
       sortBy,
     );
-  }, [samples, filter, words, tempoMatch, keyMatch, sortBy, bpm, key, browsing, path]);
+  }, [samples, filter, words, tempoMatch, keyMatch, kindFilter, sortBy, bpm, key, browsing, path]);
   const folders = browsing ? childFolders(allFolders(samples, extra), path) : [];
 
   const tick = (id: string) =>
@@ -136,6 +141,9 @@ export function SampleList({ words, sel, setSel, nav, path, setPath, autoPreview
         ))}
         <Tag on={tempoMatch} onPress={() => setTempoMatch(!tempoMatch)} label={`${bpm} BPM`} a11y="Nur im Projekttempo" />
         <Tag on={keyMatch} onPress={() => setKeyMatch(!keyMatch)} label={`♮ ${key}`} a11y="Nur passende Tonarten" />
+        {KICK_KINDS.map((k) => (
+          <Tag key={k} on={kindFilter === k} onPress={() => setKindFilter(kindFilter === k ? null : k)} label={KIND_SHORT[k]} a11y={`Nur ${KICK_KIND_LABEL[k]}`} />
+        ))}
       </ScrollView>
 
       {browsing && <FolderBar path={path} setPath={setPath} selecting={selecting} onSelecting={(on) => (on ? setSelecting(true) : stopSelecting())} />}
@@ -176,7 +184,7 @@ export function SampleList({ words, sel, setSel, nav, path, setPath, autoPreview
             <BrowserRow
               id={id}
               title={baseName(x.name)}
-              sub={!browsing && x.folder ? prettyPath(normPath(x.folder)) : undefined}
+              sub={[!browsing && x.folder ? prettyPath(normPath(x.folder)) : undefined, kickKindOf(x) ? KICK_KIND_LABEL[kickKindOf(x)!] : undefined].filter(Boolean).join(' · ') || undefined}
               color={CATEGORY_COLORS[x.category]}
               glyph={selecting ? (ticked.has(x.id) ? '☑' : '☐') : undefined}
               cols={[
@@ -222,12 +230,15 @@ function SampleEditor({ sample, onDone, onMove }: { sample: Sample; onDone: () =
   const [bpm, setBpm] = useState(sample.bpm ? String(sample.bpm) : '');
   const [key, setKey] = useState(sample.key ?? '');
   const [category, setCategory] = useState<SampleCategory>(sample.category);
+  // The kind of low-end sample: left on "Auto" it is read from the name (kickKind.ts), set here it stays.
+  const [kind, setKind] = useState<KickKind | undefined>(sample.kickKind);
+  const auto = kickKindOf({ ...sample, category, kickKind: undefined });
   const categories = Object.keys(CATEGORY_LABELS) as SampleCategory[];
   const keys = ['', ...KEYS, ...(key && !KEYS.includes(key) ? [key] : [])];
 
   const save = async () => {
     const v = Number(bpm.replace(',', '.'));
-    await upsertSample({ ...sample, bpm: v >= 40 && v <= 250 ? v : undefined, key: key || undefined, category });
+    await upsertSample({ ...sample, bpm: v >= 40 && v <= 250 ? v : undefined, key: key || undefined, category, kickKind: kind });
     onDone();
   };
   const remove = async () => {
@@ -251,6 +262,12 @@ function SampleEditor({ sample, onDone, onMove }: { sample: Sample; onDone: () =
           {CATEGORY_LABELS[category]}
         </Txt>
       </Pressable>
+      <Pressable style={s.field} accessibilityLabel="Kick-Art" onPress={() => setKind(cycle<KickKind | undefined>([undefined, ...KICK_KINDS], kind))}>
+        <Txt numberOfLines={1} style={s.fieldText}>
+          {kind ? KICK_KIND_LABEL[kind] : auto ? `Auto: ${KICK_KIND_LABEL[auto]}` : 'Kick-Art'}
+        </Txt>
+      </Pressable>
+      {(kind ?? auto) && <Txt style={[s.note, { width: '100%' }]}>{`${KICK_KIND_LABEL[(kind ?? auto)!]}: ${KICK_KIND_HINT[(kind ?? auto)!]}.`}</Txt>}
       <Btn small style={s.cell} accessibilityLabel="Sample in Ordner verschieben" onPress={onMove}>
         In Ordner
       </Btn>

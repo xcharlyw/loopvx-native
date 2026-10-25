@@ -7,6 +7,7 @@ import { candidates, ownMaterial, roleOf, type ArrangeStyles, type FxHit, type F
 import { laneOf, laneValue } from './automation';
 import type { PlanSection } from './arrangePlan';
 import { genreOf, isGenre, type BuildGenre } from './genre';
+import { isFinishedKick, isLowEnd } from './kickKind';
 import { isMaterial, kitCandidates } from './kit';
 import { isOneShot } from './oneShots';
 import { generatePattern, seededRandom } from './patterns';
@@ -234,7 +235,7 @@ const hitLike = (s: Sample, bpm: number) => !has(s.name, LOOP) && (isOneShot(s, 
 export function pickDrumShot(samples: Sample[], hit: 'kick' | 'hat', bpm: number, rand: () => number = () => 0): Sample | undefined {
   const word = hit === 'kick' ? KICK : HAT;
   const scored = samples
-    .filter((s) => s.category !== 'vocal' && has(s.name, word) && hitLike(s, bpm) && !(hit === 'hat' && has(s.name, KICK)))
+    .filter((s) => s.category !== 'vocal' && has(s.name, word) && hitLike(s, bpm) && !(hit === 'hat' && has(s.name, KICK)) && (hit !== 'kick' || isFinishedKick(s)))
     .map((s) => ({ s, score: (isOneShot(s, bpm) ? 2 : 0) + (s.category === (hit === 'kick' ? 'kick' : 'top') ? 1 : 0) + (hit === 'hat' && has(s.name, /\b(open|oh|openhat)\b/) ? 1 : 0) }))
     .sort((a, b) => b.score - a.score);
   if (!scored.length) return undefined;
@@ -244,7 +245,7 @@ export function pickDrumShot(samples: Sample[], hit: 'kick' | 'hat', bpm: number
 
 /** A synth one-shot (stab, chord, lead, pluck ...) for the sampler: no loops, no drums. */
 export function pickSynthShot(samples: Sample[], bpm: number, rand: () => number = () => 0): Sample | undefined {
-  const pool = samples.filter((s) => s.category !== 'vocal' && has(s.name, SYNTH) && !has(s.name, DRUM) && hitLike(s, bpm));
+  const pool = samples.filter((s) => s.category !== 'vocal' && has(s.name, SYNTH) && !has(s.name, DRUM) && !isLowEnd(s) && hitLike(s, bpm));
   const rank = (s: Sample) => Number(s.category === 'synth') * 2 + Number(isOneShot(s, bpm));
   const best = Math.max(-1, ...pool.map(rank));
   const top = pool.filter((s) => rank(s) === best); // every best one, not the first three by name
@@ -318,8 +319,8 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
   const ownKick = find((t) => (roleOf(t) === 'kickLoop' || roleOf(t) === 'drums') && !!ownMaterial(t));
   if (ownKick) keep('kick', ownKick);
   else {
-    const hasKick = samples.some((s) => s.category === 'kick' && isMaterial(s));
-    if (!hasKick) notes.push('Keine Kick in der Library: die Kick-Spur bleibt leer (die App baut keine synthetische Kick).');
+    const hasKick = samples.some((s) => isFinishedKick(s) && isMaterial(s));
+    if (!hasKick) notes.push('Keine fertige Kick (Loop oder Shot) in der Library: die Kick-Spur bleibt leer (die App baut keine synthetische Kick und nimmt keinen Kick Punch, Rumble oder Bass als Kick).');
     place('kick', createTrack('kick', sc, 'Kick', 'audio'), (t) => roleOf(t) === 'kickLoop' && trackKind(t) === 'audio');
   }
 

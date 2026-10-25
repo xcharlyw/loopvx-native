@@ -50,8 +50,8 @@ describe('arrange without a library', () => {
       expect(t.clips.every((c) => c.notes && c.notes.length > 0 && c.start >= 0 && c.start + c.length <= 128 + 1e-9)).toBe(true);
       expect(overlaps(t)).toBe(false);
     }
-    expect(r.missingSamples).toEqual(['Kick + Bass', 'Top Loop', 'Synth / Lead', 'Vocals']);
-    expect(r.project.tracks.filter((t) => t.name.toLowerCase().includes('bass') && t.name !== 'Kick + Bass' && t.name !== 'Rumble Bass')).toEqual([]);
+    expect(r.missingSamples).toEqual(['Kick', 'Top Loop', 'Synth / Lead', 'Vocals']);
+    expect(r.project.tracks.filter((t) => t.name.toLowerCase().includes('bass') && t.name !== 'Rumble Bass')).toEqual([]);
   });
   it('leaves the break without kick and bass and opens the drops with a crash', () => {
     const drums = r.project.tracks.find((t) => t.name === 'Drums 909')!;
@@ -108,7 +108,7 @@ describe('arrange with a library', () => {
   const r = arrange(base(), lib, opts);
   it('puts the best-matching samples on the audio tracks', () => {
     const by = (name: string) => r.project.tracks.find((t) => t.name === name)!;
-    expect(new Set(by('Kick + Bass').clips.map((c) => c.sampleId))).toEqual(new Set(['k1']));
+    expect(new Set(by('Kick').clips.map((c) => c.sampleId))).toEqual(new Set(['k1']));
     expect(new Set(by('Synth / Lead').clips.map((c) => c.sampleId))).toEqual(new Set(['s1'])); // E minor clashes with F minor
     expect(by('Vocals').clips.length).toBeGreaterThan(0);
     expect(r.missingSamples).toEqual([]);
@@ -564,5 +564,44 @@ describe('the arranger picks from the whole library (Karl: "not just PSP PYREZ")
     const loops = [sample('near', 'top', { name: 'Zed_TOP_150.wav', bpm: 150, duration: 3.2 }), sample('far', 'top', { name: '001_AAA_TOP_158.wav', bpm: 158, duration: 3.2 })];
     const p = { ...base(), bpm: 150 };
     for (let seed = 1; seed <= 20; seed++) expect(arrange(p, loops, { seed, length: 64, addMissingTracks: false }).project.tracks[1].clips[0]?.sampleId).toBe('near');
+  });
+});
+
+describe('the kick is a finished kick loop or shot (Karl: "kick loop/shot, kick punch, rumble, bass: the auto arranger takes only the finished ones")', () => {
+  const kicks = [
+    sample('fin', 'kick', { name: 'PSP_KICK_LOOP_150_BPM.wav', bpm: 150, duration: 3.2 }),
+    sample('punch', 'kick', { name: 'HARD_PUNCH_KICK_150.wav', bpm: 150, duration: 3.2 }),
+    sample('rumble', 'kick', { name: 'RUMBLE_LOOP_150.wav', bpm: 150, duration: 3.2 }),
+    sample('bass', 'kick', { name: 'SUB_BASS_LOOP_150.wav', bpm: 150, duration: 3.2, kickKind: 'bass' }),
+    sample('typed', 'kick', { name: 'Kick Loop 150 typed as punch.wav', bpm: 150, duration: 3.2, kickKind: 'punch' }),
+  ];
+  const empty = (): Project => {
+    const p = base();
+    return { ...p, tracks: p.tracks.map((t) => ({ ...t, clips: [] })) };
+  };
+
+  it('puts only the finished kick on the kick track, whatever the seed', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const r = arrange(empty(), kicks, { seed, length: 64, addMissingTracks: false });
+      expect(new Set(r.project.tracks[0].clips.map((c) => c.sampleId))).toEqual(new Set(['fin']));
+    }
+  });
+
+  it('leaves the kick track empty (and names it) when the library has no finished kick', () => {
+    const r = arrange(empty(), kicks.slice(1), { seed: 1, length: 64, addMissingTracks: false });
+    expect(r.project.tracks[0].clips).toEqual([]);
+    expect(r.missingSamples).toContain('Kick');
+  });
+
+  it('a rumble or bass is not the synth loop either', () => {
+    const lib = [sample('lead', 'synth', { name: 'Rave Lead 150 Fmin.wav', bpm: 150, key: 'F minor', duration: 3.2 }), sample('bassloop', 'synth', { name: 'Sub Bass Loop 150 Fmin.wav', bpm: 150, key: 'F minor', duration: 3.2 })];
+    for (let seed = 1; seed <= 20; seed++) expect(new Set(arrange(empty(), lib, { seed, length: 64, addMissingTracks: false }).project.tracks[2].clips.map((c) => c.sampleId))).toEqual(new Set(['lead']));
+  });
+
+  it('the user\'s own kick is arranged as it is, whatever kind it is', () => {
+    const p = empty();
+    p.tracks[0] = { ...p.tracks[0], clips: [{ id: 'c', sampleId: 'punch', start: 0, length: 4, offset: 0 }] };
+    const r = arrange(p, kicks, { seed: 1, length: 64, addMissingTracks: false });
+    expect(new Set(r.project.tracks[0].clips.map((c) => c.sampleId))).toEqual(new Set(['punch']));
   });
 });

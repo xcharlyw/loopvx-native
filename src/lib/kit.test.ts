@@ -39,6 +39,32 @@ describe('kitCandidates', () => {
   });
 });
 
+describe('only finished kicks are the kick of the kit', () => {
+  const lib: Sample[] = [
+    S('fin', 'Kick Loop 155.wav', 'kick', { bpm: 155, duration: 6.2 }),
+    S('fin2', 'Hard Kick Shot.wav', 'kick', { duration: 0.4 }),
+    S('punch', 'Punch Kick 155.wav', 'kick', { bpm: 155, duration: 6.2 }),
+    S('rumble', 'Rumble Loop 155.wav', 'kick', { bpm: 155, duration: 6.2 }),
+    S('typed', 'Kick Loop 2 155.wav', 'kick', { bpm: 155, duration: 6.2, kickKind: 'rumble' }),
+    S('bass', 'Sub Bass Loop 155 Fmin.wav', 'synth', { bpm: 155, key: 'F minor', duration: 6.2 }),
+    S('lead', 'Rave Lead 155 Fmin.wav', 'synth', { bpm: 155, key: 'F minor', duration: 6.2 }),
+  ];
+
+  it('takes finished kick loops and shots only, and no bass or rumble as the synth', () => {
+    expect(kitCandidates(lib, 'kick', 155).map((s) => s.id)).toEqual(['fin', 'fin2']);
+    expect(kitCandidates(lib, 'synth', 155).map((s) => s.id)).toEqual(['lead']);
+    for (let seed = 1; seed <= 20; seed++) {
+      const kit = chooseKit(lib, { bpm: 155, seed });
+      expect(['fin', 'fin2']).toContain(kit.kick!.id);
+      expect(kit.synth!.id).toBe('lead');
+    }
+  });
+
+  it('has no kick when the library holds only punches and rumbles', () => {
+    expect(chooseKit(lib.filter((s) => !['fin', 'fin2'].includes(s.id)), { bpm: 155, seed: 1 }).kick).toBeUndefined();
+  });
+});
+
 describe('the whole library gets its turn (Karl: "use my whole library, not just PSP PYREZ")', () => {
   // Four complete packs at the same tempo and key; one of them has file names that start with numbers (they sort first).
   const PACKS = ['PSP PYREZ', 'RY WRAITH', 'SSE', 'Zed Audio'];

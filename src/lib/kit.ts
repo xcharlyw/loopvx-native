@@ -1,4 +1,5 @@
 import type { Project, Sample } from '../types';
+import { isFinishedKick, isLowEnd } from './kickKind';
 import { keyPitch, keysFit } from './libraryFilter';
 import { isOneShot, sampleBars } from './oneShots';
 import { seededRandom } from './patterns';
@@ -58,6 +59,8 @@ export const TEMPO_WINDOW = 10;
 export function kitCandidates(samples: Sample[], role: KitRole, bpm: number, skip: Set<string> = new Set()): Sample[] {
   return samples.filter((s) => {
     if (s.category !== role || skip.has(s.id) || !isMaterial(s)) return false;
+    if (role === 'kick' && !isFinishedKick(s)) return false; // only a finished kick loop or shot: no kick punch, no rumble, no bass
+    if (role === 'synth' && isLowEnd(s)) return false; // a bass or a rumble is no melody
     if (s.bpm && Math.abs(s.bpm - bpm) > TEMPO_WINDOW) return false;
     if (role === 'vocal') return true; // vocal phrases may be long and have rests between them
     const bars = sampleBars(s, bpm);

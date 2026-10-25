@@ -176,7 +176,7 @@ export function MixerPanel() {
         </ScrollView>
       </View>
       {level >= 0.99 && <Txt style={s.clip}>Clipping auf dem Master: Spuren leiser machen.</Txt>}
-      <Txt style={s.note}>Regler: ziehen nach oben/unten, Doppeltipp setzt zurück. Hall und Delay sind die Sends der Spur. Startwerte für Hard Techno: Kick + Bass 0 dB, Top Loop −6 dB, Vocals −6 dB, Synth −9 dB.</Txt>
+      <Txt style={s.note}>Regler: ziehen nach oben/unten, Doppeltipp setzt zurück. Hall und Delay sind die Sends der Spur. Startwerte für Hard Techno: Kick 0 dB, Top Loop −6 dB, Vocals −6 dB, Synth −9 dB.</Txt>
     </Sheet>
   );
 }

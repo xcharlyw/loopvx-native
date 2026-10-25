@@ -24,7 +24,8 @@ describe('project helpers', () => {
   it('renames only the given track and caps the length', () => {
     const p = createProject();
     const next = renameTrack(p, p.tracks[3].id, 'Lead Vocals');
-    expect(next.tracks.map((t) => t.name)).toEqual(['Kick + Bass', 'Top Loop', 'Synth / Lead', 'Lead Vocals']);
+    expect(next.tracks.map((t) => t.name)).toEqual(['Kick', 'Top Loop', 'Synth / Lead', 'Lead Vocals']);
+    expect(p.tracks.map((t) => t.name)).toEqual(['Kick', 'Top Loop', 'Synth / Lead', 'Vocals']); // a new project says Kick, not Kick + Bass
     expect(renameTrack(p, p.tracks[0].id, 'x'.repeat(100)).tracks[0].name).toHaveLength(40);
     expect(p.tracks[3].name).toBe('Vocals');
   });

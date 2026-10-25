@@ -3,6 +3,7 @@ import { sampleLengthBars } from '../audio/timing';
 import type { Clip, Note, Project, Sample, Track } from '../types';
 import { TEMPO_WINDOW, isMaterial, type Kit } from './kit';
 import { clipPitchFor, pitchText, pitchToKey } from './keyFit';
+import { isFinishedKick, isLowEnd } from './kickKind';
 import { isRecording, keyPitch, keysFit } from './libraryFilter';
 import { withMarkers } from './markers';
 import { drumHitOf, hitClips, isOneShot, sampleBars } from './oneShots';
@@ -118,10 +119,13 @@ function snareRoll(): Note[] {
   return Array.from({ length: 16 }, (_, i) => ({ pitch: 38, start: i / 16, length: 1 / 16, velocity: Math.round((0.3 + (i / 15) * 0.7) * 100) / 100 }));
 }
 
-/** Library samples that fit a role: right category, tempo within ±8 BPM of the project (or unknown), key that mixes. */
+/**
+ * Library samples that fit a role: right category, tempo within `TEMPO_WINDOW` BPM of the project (or unknown), key that mixes. The kick
+ * is only a **finished kick loop or shot** (a kick punch, a rumble or a bass is no kick), and a bass or rumble is no synth loop.
+ */
 export function candidates(samples: Sample[], category: Sample['category'], project: Pick<Project, 'bpm' | 'key'>): Sample[] {
   // Recordings are never picked: a take recorded onto the kick track carries its category and the project tempo, but it is no kick loop.
-  const fits = samples.filter((s) => s.category === category && !isRecording(s) && isMaterial(s) && (!s.bpm || Math.abs(s.bpm - project.bpm) <= TEMPO_WINDOW) && (category === 'kick' || category === 'top' || keysFit(s.key, project.key)));
+  const fits = samples.filter((s) => s.category === category && (category !== 'kick' || isFinishedKick(s)) && (category !== 'synth' || !isLowEnd(s)) && !isRecording(s) && isMaterial(s) && (!s.bpm || Math.abs(s.bpm - project.bpm) <= TEMPO_WINDOW) && (category === 'kick' || category === 'top' || keysFit(s.key, project.key)));
   return fits.sort((a, b) => Math.abs((a.bpm ?? project.bpm) - project.bpm) - Math.abs((b.bpm ?? project.bpm) - project.bpm) || a.name.localeCompare(b.name));
 }
 

@@ -79,6 +79,22 @@ export async function readSampleData(sample: Sample): Promise<ArrayBuffer> {
   return new File(sample.uri).arrayBuffer();
 }
 
+/** The size in bytes of the audio each sample has on this device. */
+export async function audioBytes(samples: Sample[]): Promise<Map<string, number>> {
+  const sizes = new Map<string, number>();
+  for (const s of samples) {
+    try {
+      if (s.uri) {
+        const f = new File(s.uri);
+        if (f.exists) sizes.set(s.id, f.size ?? 0);
+      }
+    } catch {
+      /* unreadable uri: not counted */
+    }
+  }
+  return sizes;
+}
+
 export async function deleteSample(sample: Sample): Promise<void> {
   if (!sample.uri) return;
   try {

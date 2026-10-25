@@ -92,6 +92,23 @@ export async function readSampleData(sample: Sample): Promise<ArrayBuffer> {
   return blob.arrayBuffer();
 }
 
+/** The size in bytes of the audio each sample has on this device. */
+export async function audioBytes(samples: Sample[]): Promise<Map<string, number>> {
+  const idb = await openDb();
+  const wanted = new Set(samples.map((s) => s.id));
+  return new Promise((resolve, reject) => {
+    const sizes = new Map<string, number>();
+    const req = idb.transaction(STORE, 'readonly').objectStore(STORE).openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) return resolve(sizes);
+      if (wanted.has(String(cursor.key))) sizes.set(String(cursor.key), (cursor.value as Blob).size);
+      cursor.continue();
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
 export async function deleteSample(sample: Sample): Promise<void> {
   await tx('readwrite', (st) => st.delete(sample.id));
 }

@@ -1,4 +1,5 @@
-import type { Sample } from '../types';
+import { kickSampleIds } from '../audio/kickbuilder';
+import type { Sample, SynthSettings } from '../types';
 
 // Duplicate samples: the same file reached twice, e.g. "Version 34 - Hard Kick Pack" and "Version 34 - Mini Hard Techno Kick Pack"
 // both holding "Kick 12.wav". A file counts as a duplicate when its name (without case) and byte size are the same; a file
@@ -92,13 +93,14 @@ export function libraryDuplicates(samples: Sample[], usedIds: Set<string>): Dupl
 }
 
 /** Every sample id the given projects play (clips, session slots, sample instruments). */
-export function usedSampleIds(projects: { tracks: { clips: { sampleId: string }[]; slots: ({ sampleId: string } | null)[]; synth?: { sampleId?: string }; frozen?: { sampleId: string } }[] }[]): Set<string> {
+export function usedSampleIds(projects: { tracks: { clips: { sampleId: string }[]; slots: ({ sampleId: string } | null)[]; synth?: { sampleId?: string; kickLayers?: SynthSettings['kickLayers'] }; frozen?: { sampleId: string } }[] }[]): Set<string> {
   const ids = new Set<string>();
   for (const p of projects)
     for (const t of p.tracks) {
       for (const c of t.clips) if (c.sampleId) ids.add(c.sampleId);
       for (const sl of t.slots) if (sl?.sampleId) ids.add(sl.sampleId);
       if (t.synth?.sampleId) ids.add(t.synth.sampleId);
+      for (const id of kickSampleIds(t.synth)) ids.add(id);
       if (t.frozen) ids.add(t.frozen.sampleId);
     }
   return ids;

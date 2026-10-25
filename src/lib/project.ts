@@ -1,3 +1,4 @@
+import { kickSampleIds } from '../audio/kickbuilder';
 import { snapBars } from '../audio/timing';
 import { MAX_DEVICES, createDevice, deviceParams } from '../audio/devices';
 import { setLane } from './automation';
@@ -271,6 +272,7 @@ export function arrangementSampleIds(project: Project): Set<string> {
     }
     for (const c of t.clips) if (c.sampleId) ids.add(c.sampleId);
     if (t.synth?.wave === 'sample' && t.synth.sampleId && t.clips.some(isMidiClip)) ids.add(t.synth.sampleId);
+    if (t.synth?.wave === 'kickbuilder' && t.clips.some(isMidiClip)) for (const id of kickSampleIds(t.synth)) ids.add(id);
   }
   return ids;
 }

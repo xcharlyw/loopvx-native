@@ -443,7 +443,7 @@ const SENDS: Partial<Record<Slot, { reverb: number; delay: number }>> = { hat: {
  */
 export function withMixRules(project: Project, slots: Skeleton['slots']): Project {
   const kick = project.tracks.find((t) => t.id === slots.kick);
-  const kickMidi = kick && trackKind(kick) === 'midi' && ['kick', 'kit909', 'sample'].includes(trackSynth(kick).wave) ? kick.id : undefined;
+  const kickMidi = kick && trackKind(kick) === 'midi' && ['kick', 'kit909', 'sample', 'kickbuilder'].includes(trackSynth(kick).wave) ? kick.id : undefined;
   const slotOf = (id: string) => (Object.entries(slots) as [Slot, string][]).find(([, v]) => v === id)?.[0];
   return {
     ...project,

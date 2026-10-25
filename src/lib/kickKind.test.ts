@@ -64,3 +64,13 @@ describe('isFinishedKick / isLowEnd', () => {
     expect(isLowEnd(s('Rave Lead.wav', 'synth'))).toBe(false);
   });
 });
+
+describe('kick builder parts', () => {
+  const part = (name: string) => kickKindOf({ name, category: 'kick' });
+  it('are never finished kicks', () => {
+    expect(part('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_ATTACK_01.wav')).toBeUndefined();
+    expect(part('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_BODY_01.wav')).toBeUndefined();
+    expect(part('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_GATEFX_01.wav')).toBeUndefined();
+    expect(part('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_RUMBLE_01.wav')).toBe('rumble');
+  });
+});

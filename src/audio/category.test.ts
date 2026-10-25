@@ -82,6 +82,8 @@ describe('kick builder parts', () => {
     expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_ATTACK_01.wav', '')).toBe('attack');
     expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_BODY_01.wav', '')).toBe('body');
     expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_GATE_01.wav', '')).toBe('gate');
+    expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_GATEFX_01.wav', '')).toBe('gate');
+    expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_GateFx_01.wav', '')).toBe('gate');
     expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_RUMBLE_01.wav', '')).toBe('rumble');
     expect(typeHint('Hard Kick Rumble Loop 150.wav', '')).toBe('kick');
   });

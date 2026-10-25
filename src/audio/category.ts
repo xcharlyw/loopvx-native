@@ -19,7 +19,7 @@ export const TYPE_LABEL: Record<SampleType, string> = {
   schranz: 'Schranz',
   body: 'Body',
   attack: 'Attack',
-  gate: 'Gate',
+  gate: 'GateFx',
   closedhat: 'Closed Hihat',
   openhat: 'Open Hihat',
   top: 'Tops',
@@ -77,7 +77,7 @@ const SCHRANZ = set('schranz');
 const BUILDER = set('builder');
 const BODY = set('body');
 const ATTACK = set('attack');
-const GATE = set('gate');
+const GATE = set('gate gates gatefx');
 const RUMBLE = set('rumble rumbles rumbling');
 const PUNCH = set('punch punchy punches');
 const HAT = set('hat hats hihat hihats hh');

@@ -27,7 +27,9 @@ const NOT_NAME = /\b(tutorial|full ?mix|original mix|extended mix|radio edit|mix
 const STEM_NAME = / - (drums|bass|synth \+ fx|keys|gitarre|vocal|kick|top loop|clap \+ snare|hihats|other)\.[a-z0-9]{2,5}$/i;
 
 /** A sample made to build tracks with (a pack loop or one-shot, an upload), not a stem, a render, a take or a generated voice. */
-export function isMaterial(s: Pick<Sample, 'id' | 'name' | 'folder'>): boolean {
+export function isMaterial(s: Pick<Sample, 'id' | 'name' | 'folder'> & { duration?: number }): boolean {
+  // Over a minute is a whole tune or a long recording, never a loop or a hit to build with.
+  if (s.duration && s.duration > 60) return false;
   return !NOT_ID.test(s.id) && !NOT_FOLDER.test(s.folder ?? '') && !TUNE_FOLDER.test(s.folder ?? '') && !NOT_NAME.test(s.name) && !STEM_NAME.test(s.name);
 }
 

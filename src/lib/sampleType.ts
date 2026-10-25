@@ -40,6 +40,10 @@ export function sampleFormOf(s: Pick<Sample, 'name' | 'folder' | 'category' | 't
   const w = words(s.name);
   if (w.includes('loop') || w.includes('loops')) return 'loop';
   if (w.some((x) => x === 'shot' || x === 'shots' || x === 'oneshot' || x === 'oneshots' || x === 'hit' || x === 'hits' || x === 'single') || /one[\s_-]?shot/i.test(s.name)) return 'shot';
+  // A sample that already lies in a "Shots" / "Loops" folder is one (the nearest two folders; a word in the name decided above).
+  const inFolder = (s.folder ?? '').split('/').filter(Boolean).slice(-2).flatMap(words);
+  if (inFolder.some((x) => x === 'shot' || x === 'shots' || x === 'oneshot' || x === 'oneshots' || x === 'hits')) return 'shot';
+  if (inFolder.some((x) => x === 'loop' || x === 'loops')) return 'loop';
   const length = lengthOf(s);
   if (length) return (length * (s.bpm ?? projectBpm)) / 240 < 0.75 ? 'shot' : 'loop';
   if (s.bpm) return 'loop';

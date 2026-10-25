@@ -45,6 +45,13 @@ export function allFolders(samples: Pick<Sample, 'folder'>[], extra: string[] = 
 export const childFolders = (all: string[], parent: string): string[] => all.filter((f) => parentOf(f) === parent);
 
 /** Samples directly in `folder` ('' = loose samples at the top level). */
+/** The top folder the stem separation writes to; its samples live under Orte › Stems, not in the Samples list. */
+export const STEMS_ROOT = 'Stems Export';
+export const isStemSample = (s: Pick<Sample, 'folder'>): boolean => {
+  const top = normPath(s.folder).split(SEP)[0];
+  return top.toLowerCase() === STEMS_ROOT.toLowerCase();
+};
+
 export const samplesIn = (samples: Sample[], folder: string): Sample[] => samples.filter((s) => normPath(s.folder) === folder);
 
 /** How many samples a folder holds, with and without its sub-folders. */

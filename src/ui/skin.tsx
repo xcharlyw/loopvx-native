@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { faderRatio } from '../lib/faderTaper';
 import { C, font, mono } from '../constants/theme';
 import { Txt } from './kit';
 
@@ -85,14 +86,14 @@ export function LedMeter({ level, height, width = 7, count = 22 }: { level: numb
 }
 
 /** dB marks next to a fader whose value is linear gain 0..max (Live's mixer scale). */
-export function FaderScale({ max, height, marks = [6, 0, -6, -12, -24] }: { max: number; height: number; marks?: number[] }) {
+export function FaderScale({ max, height, marks = [6, 0, -6, -12, -24, -48] }: { max: number; height: number; marks?: number[] }) {
   return (
     <View style={{ width: 18, height }}>
       {marks
         .map((db) => ({ db, g: Math.pow(10, db / 20) }))
         .filter((m) => m.g <= max)
         .map((m) => (
-          <Txt key={m.db} style={[s.mark, { top: (1 - m.g / max) * (height - 16) + 8 - 6 }]}>
+          <Txt key={m.db} style={[s.mark, { top: (1 - faderRatio(m.g, max)) * (height - 16) + 8 - 6 }]}>
             {m.db > 0 ? `+${m.db}` : String(m.db)}
           </Txt>
         ))}

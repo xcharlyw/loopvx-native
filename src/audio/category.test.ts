@@ -99,3 +99,12 @@ describe('schranz parts', () => {
     expect(typeHint('Schranz Loop 155.wav', '')).toBe('schranz');
   });
 });
+
+describe('tunes', () => {
+  it('finished tunes go to Tunes: Soundeo folders and mix names', () => {
+    expect(typeHint('Artist - Kick Back.mp3', 'NEW MUSIC SOUNDEO')).toBe('tune');
+    expect(typeHint('Artist - Bass Line (Original Mix).mp3', '')).toBe('tune');
+    expect(typeHint('Kick Loop 150.wav', 'PSP/Drums')).toBe('kick');
+    expect(typeHint('Hard Kick.wav', 'Tunes/Packs')).toBe('tune');
+  });
+});

@@ -12,6 +12,10 @@ export interface SheetLayout {
   width: number;
   /** undefined: as tall as the screen. */
   height?: number;
+  /** A full-size side panel that leaves the arrangement usable: no dimmed backdrop, taps outside go to the arrangement. */
+  modeless?: boolean;
+  /** A dialog in the middle of the screen (Export) instead of a side panel. */
+  center?: boolean;
 }
 
 /** A full-size panel can be scaled down (a handle drags it, the arrows step to 67 %): it then docks at the bottom like the half size. */
@@ -50,10 +54,18 @@ export const DETAIL_PANELS = ['clip', 'piano', 'devices', 'instrument', 'automat
 /** Share of a phone screen the mixer docks at: its faders fit, and the transport bar with the mixer button stays free below it. */
 export const PHONE_MIXER = 0.62;
 
+/** Panels that must not take the arrangement away (Karl: only the export may): they dock on a phone and float beside it on a wide screen. */
+export const STAY_PANELS = ['community', 'arranger'] as const;
+
 export function placementFor(panel: string, size: SheetSize, win: { width: number; height: number }, wide: boolean, scale = 1): SheetLayout & { detail: boolean } {
   // A phone's full-size mixer docks above the transport bar instead of covering it, so the mixer button closes it again.
   if (!wide && panel === 'mixer' && size === 'full') {
     return { docked: true, width: win.width, height: Math.max(MIN_DOCKED, Math.round(win.height * PHONE_MIXER * scale)), detail: true };
+  }
+  if (size === 'full' && scale >= 1 && panel === 'export') return { docked: false, width: Math.min(480, win.width - 24), center: true, detail: false };
+  if (size === 'full' && scale >= 1 && (STAY_PANELS as readonly string[]).includes(panel)) {
+    if (!wide) return { docked: true, width: win.width, height: Math.max(MIN_DOCKED, Math.round(win.height * PHONE_MIXER)), detail: false };
+    return { docked: false, modeless: true, width: Math.min(420, win.width), detail: false };
   }
   if (!wide || !(DETAIL_PANELS as readonly string[]).includes(panel)) return { ...sheetLayout(size, win, scale), detail: false };
   if (size === 'bar') return { docked: true, width: win.width, height: BAR_HEIGHT, detail: true };
@@ -65,7 +77,7 @@ export function placementFor(panel: string, size: SheetSize, win: { width: numbe
 
 /** The height a panel has at full size (the scale is a fraction of it): the whole window, or the detail view's share on a wide screen. */
 export function fullHeight(panel: string, win: { height: number }, wide: boolean): number {
-  if (!wide && panel === 'mixer') return Math.round(win.height * PHONE_MIXER);
+  if (!wide && (panel === 'mixer' || (STAY_PANELS as readonly string[]).includes(panel))) return Math.round(win.height * PHONE_MIXER);
   if (!wide || !(DETAIL_PANELS as readonly string[]).includes(panel)) return win.height;
   return Math.round(win.height * (panel === 'mixer' ? 0.62 : 0.46));
 }

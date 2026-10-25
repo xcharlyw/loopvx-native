@@ -30,7 +30,12 @@ describe('placement on a wide screen (Live layout)', () => {
     expect(placementFor('mixer', 'full', win, true).height).toBe(558);
   });
   it('keeps the other panels and every panel on a phone as they were', () => {
-    expect(placementFor('export', 'full', win, true)).toEqual({ docked: false, width: 420, detail: false });
+    expect(placementFor('projects', 'full', win, true)).toEqual({ docked: false, width: 420, detail: false });
+    // the export is a dialog in the middle
+    expect(placementFor('export', 'full', win, true)).toEqual({ docked: false, width: 480, center: true, detail: false });
+    // the AI Arranger and the community leave the arrangement usable: docked on a phone, no backdrop on a wide screen
+    expect(placementFor('arranger', 'full', { width: 390, height: 800 }, false)).toEqual({ docked: true, width: 390, height: 496, detail: false });
+    expect(placementFor('community', 'full', win, true)).toEqual({ docked: false, modeless: true, width: 420, detail: false });
     expect(placementFor('piano', 'full', { width: 390, height: 800 }, false)).toEqual({ docked: false, width: 390, detail: false });
     // a phone's mixer docks above the transport bar (its button stays reachable), and scales with the grip
     expect(placementFor('mixer', 'full', { width: 430, height: 900 }, false)).toEqual({ docked: true, width: 430, height: 558, detail: true });

@@ -184,7 +184,7 @@ export function ArrangerPanel() {
 
   const fxOnly = plan?.scope === 'fx_only';
   return (
-    <Sheet title="Arrangement">
+    <Sheet title="AI Arranger">
       <Txt style={s.note}>
         {`Schreib, was die KI machen soll (${project.bpm} BPM, ${project.key}). Sie setzt es sofort um, z. B. „Impact FX bei Takt 65 auf neuer Spur“, „baue ein 128-Takte-Arrangement mit langem Break“ oder „bau mir einen Track mit Rave-Synth und Vocals“. Mit „Rückgängig“ (↩) nimmst du alles zurück.`}
       </Txt>

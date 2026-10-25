@@ -26,7 +26,8 @@ import { useNav, type NavList } from './nav';
 /** Karl's sorting: all, the favourites, then every type (Kick … Vocal). */
 type Filter = 'all' | 'fav' | SampleType;
 const FILTERS: Filter[] = ['all', 'fav', ...SAMPLE_TYPES];
-const typeColor = (t: SampleType | undefined) => CATEGORY_COLORS[t ? TYPE_CATEGORY[t] : 'other'];
+// Schranz has its own colour (pink); the other types take the colour of their coarse category.
+const typeColor = (t: SampleType | undefined) => (t === 'schranz' ? '#ff4fa3' : CATEGORY_COLORS[t ? TYPE_CATEGORY[t] : 'other']);
 /** The low-end kind a type stands for (the arranger's finished-kick rule reads it). */
 const TYPE_KICK_KIND: Partial<Record<SampleType, KickKind>> = { kick: 'finished', punch: 'punch', rumble: 'rumble', bass: 'bass' };
 export const COL_BPM = 40;

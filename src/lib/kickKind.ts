@@ -20,6 +20,7 @@ export const KICK_KIND_HINT: Record<KickKind, string> = {
 const text = (s: Pick<Sample, 'name' | 'folder'>) => `${s.folder ?? ''} ${s.name}`.toLowerCase().replace(/\.[a-z0-9]{2,5}$/, '').replace(/[^a-z0-9]+/g, ' ');
 const KICK = /\b(kick|kicks|bd|bassdrum|bass drum)\b/;
 const PUNCH = /\b(punch|punchy|punches)\b/;
+const SCHRANZ = /\bschranz\b/i; // Schranz loops and kick builder layers have their own type, they are no finished kick
 const RUMBLE = /\b(rumble|rumbles|rumbling|rumbler)\b/;
 const BASS = /\b(bass|basses|bassline|basslines|sub|subs|808)\b/;
 
@@ -31,6 +32,7 @@ const BASS = /\b(bass|basses|bassline|basslines|sub|subs|808)\b/;
 export function kickKindOf(s: Pick<Sample, 'name' | 'folder' | 'category' | 'kickKind'>): KickKind | undefined {
   if (s.kickKind) return s.kickKind;
   const t = text(s);
+  if (SCHRANZ.test(s.name.replace(/[^A-Za-z0-9]+/g, ' '))) return undefined; // the name only: a "Schranz" pack folder says nothing about each file
   if (KICK.test(t)) return PUNCH.test(t) ? 'punch' : 'finished';
   if (RUMBLE.test(t)) return 'rumble';
   if (BASS.test(t)) return 'bass';

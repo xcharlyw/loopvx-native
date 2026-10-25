@@ -7,7 +7,7 @@ import type { SampleCategory, SampleType } from '../types';
 // The fine type (`SampleType`) is what the library shows and what decides the track a sample is loaded onto; the coarse category
 // (`SampleCategory`: kick / top / synth / vocal / other) is derived from it and is what the arranger works with.
 
-export const SAMPLE_TYPES: SampleType[] = ['kick', 'bass', 'rumble', 'punch', 'drums', 'closedhat', 'openhat', 'top', 'clap', 'snare', 'ride', 'fx', 'perc', 'groove', 'lead', 'pad', 'vocal'];
+export const SAMPLE_TYPES: SampleType[] = ['kick', 'bass', 'rumble', 'punch', 'drums', 'schranz', 'closedhat', 'openhat', 'top', 'clap', 'snare', 'ride', 'fx', 'perc', 'groove', 'lead', 'pad', 'vocal'];
 
 /** Karl's names for the library and for the tracks a sample is loaded onto. */
 export const TYPE_LABEL: Record<SampleType, string> = {
@@ -16,6 +16,7 @@ export const TYPE_LABEL: Record<SampleType, string> = {
   rumble: 'Rumble',
   punch: 'Punch',
   drums: 'Drums',
+  schranz: 'Schranz',
   closedhat: 'Closed Hihat',
   openhat: 'Open Hihat',
   top: 'Tops',
@@ -40,6 +41,7 @@ export const TYPE_CATEGORY: Record<SampleType, SampleCategory> = {
   rumble: 'kick',
   bass: 'synth',
   drums: 'other',
+  schranz: 'other', // its own track: a schranz loop carries its own kick, so it is no top loop and no finished kick
   closedhat: 'top',
   openhat: 'top',
   top: 'top',
@@ -65,6 +67,7 @@ const words = (text: string): string[] =>
 const set = (list: string) => new Set(list.split(' '));
 const VOCAL = set('vocal vocals vox acapella acappella accapella voice voices spoken speech rap chant chants shout shouts lyric lyrics phrase phrases');
 const KICK = set('kick kicks kik bd bassdrum kickdrum');
+const SCHRANZ = set('schranz');
 const RUMBLE = set('rumble rumbles rumbling');
 const PUNCH = set('punch punchy punches');
 const HAT = set('hat hats hihat hihats hh');
@@ -98,6 +101,7 @@ function typeOfWords(w: string[]): SampleType | undefined {
   const has = (list: Set<string>) => w.some((x) => list.has(x));
   if (has(VOCAL)) return 'vocal';
   if (noKickPhrase(w)) return 'top';
+  if (has(SCHRANZ)) return 'schranz'; // also "KICK_BUILDER_SCHRANZ_DRIVE": no finished kick
   if (has(KICK)) return has(PUNCH) ? 'punch' : 'kick';
   if (has(RUMBLE)) return 'rumble';
   if (has(OPEN_HAT) || (w.includes('open') && has(HAT))) return 'openhat';
@@ -110,7 +114,7 @@ function typeOfWords(w: string[]): SampleType | undefined {
   if (has(PERC)) return 'perc';
   if (has(DRUMS)) return 'drums';
   if (has(FX)) return 'fx';
-  if (has(BASS)) return 'bass';
+  if (has(BASS)) return has(PUNCH) ? 'punch' : 'bass'; // "REVERSE_BASS_PUNCH" is a punch
   if (has(PAD)) return 'pad';
   if (has(LEAD)) return 'lead';
   // "Hook" alone is a vocal hook in most packs; next to a synth word it was a synth riff and has been caught above.

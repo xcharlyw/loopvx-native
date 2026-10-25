@@ -446,6 +446,8 @@ export async function stretchClipToBars(sample: Sample, clipId: string, bars: nu
 export async function detectSampleTempo(sample: Sample): Promise<TempoGuess | undefined> {
   const buffer = await engine.loadBuffer(sample.id);
   const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+  // A one-shot (kick, hit) has no tempo: measuring it gave junk like "~80" and turned a shot into a "loop".
+  if (buffer.duration <= 1.2) return undefined;
   const guess = detectTempo(toMono(channels), buffer.sampleRate);
   return guess && { ...guess, bpm: snapTempo(guess.bpm, buffer.duration) };
 }
@@ -910,6 +912,14 @@ export interface AuditionInfo {
 export async function auditionSample(sample: Sample): Promise<AuditionInfo> {
   let current = sample;
   let detected = false;
+  // Library rows read loop/shot from the length; samples without one (Drive imports) showed "Loop" until first played.
+  if (current.duration === undefined) {
+    const length = await engine.loadBuffer(sample.id).then((b) => b.duration).catch(() => undefined);
+    if (length) {
+      current = { ...(getState().samples.find((x) => x.id === sample.id) ?? sample), duration: length };
+      await upsertSample(current);
+    }
+  }
   if (!current.bpm && current.category !== 'vocal' && (current.duration === undefined || current.duration > 1.2)) {
     const guess = await detectSampleTempo(current).catch(() => null);
     if (guess && guess.confidence >= (guess.source === 'loop' ? 0.35 : 0.5)) {

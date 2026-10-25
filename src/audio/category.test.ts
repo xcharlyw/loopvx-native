@@ -1,4 +1,4 @@
-import { parseCategory } from './category';
+import { parseCategory, typeHint } from './category';
 
 describe('parseCategory', () => {
   it('reads typical pack names', () => {
@@ -59,5 +59,12 @@ describe('parseCategory', () => {
   it('files nothing under a category when there is no hint', () => {
     expect(parseCategory('0412.wav')).toBe('other');
     expect(parseCategory('')).toBe('other');
+  });
+});
+
+describe('typeHint punch vs bass', () => {
+  it('a bass punch is a punch, a plain bass stays bass', () => {
+    expect(typeHint('001_PSP_PYREZ_REVERSE_BASS_PUNCH_160_BPM.wav', '')).toBe('punch');
+    expect(typeHint('Sub Bass Loop 150.wav', '')).toBe('bass');
   });
 });

@@ -110,7 +110,7 @@ function typeOfWords(w: string[]): SampleType | undefined {
   if (has(PERC)) return 'perc';
   if (has(DRUMS)) return 'drums';
   if (has(FX)) return 'fx';
-  if (has(BASS)) return 'bass';
+  if (has(BASS)) return has(PUNCH) ? 'punch' : 'bass'; // "REVERSE_BASS_PUNCH" is a punch
   if (has(PAD)) return 'pad';
   if (has(LEAD)) return 'lead';
   // "Hook" alone is a vocal hook in most packs; next to a synth word it was a synth riff and has been caught above.

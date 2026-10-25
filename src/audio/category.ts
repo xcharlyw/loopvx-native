@@ -45,7 +45,8 @@ function categoryOfWords(w: string[]): SampleCategory | undefined {
 /** How many folders above the file are read when the name says nothing (the pack folder up top is usually a brand, not a sound). */
 const FOLDER_DEPTH = 2;
 
-export function parseCategory(name: string, folder = ''): SampleCategory {
+/** The category the name (else the nearest folders) names, or undefined when they say nothing at all (an effect word is a real answer: 'other'). */
+export function categoryHint(name: string, folder = ''): SampleCategory | undefined {
   const byName = categoryOfWords(words(name));
   if (byName) return byName;
   const parts = folder.split('/').filter(Boolean).reverse().slice(0, FOLDER_DEPTH);
@@ -53,5 +54,7 @@ export function parseCategory(name: string, folder = ''): SampleCategory {
     const byFolder = categoryOfWords(words(part));
     if (byFolder) return byFolder;
   }
-  return 'other';
+  return undefined;
 }
+
+export const parseCategory = (name: string, folder = ''): SampleCategory => categoryHint(name, folder) ?? 'other';

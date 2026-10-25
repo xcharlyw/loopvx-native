@@ -238,7 +238,7 @@ function SampleEditor({ sample, onDone, onMove }: { sample: Sample; onDone: () =
 
   const save = async () => {
     const v = Number(bpm.replace(',', '.'));
-    await upsertSample({ ...sample, bpm: v >= 40 && v <= 250 ? v : undefined, key: key || undefined, category, kickKind: kind });
+    await upsertSample({ ...sample, bpm: v >= 40 && v <= 250 ? v : undefined, key: key || undefined, category, kickKind: kind, categorySet: category !== sample.category ? true : sample.categorySet });
     onDone();
   };
   const remove = async () => {

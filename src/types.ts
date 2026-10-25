@@ -6,6 +6,8 @@ export interface Sample {
   id: string;
   name: string;
   category: SampleCategory;
+  /** The user chose the category by hand (sample editor): "Library neu einsortieren" leaves it alone. */
+  categorySet?: boolean;
   /** Native tempo of the loop, parsed from the file name or set by the user. Undefined for one-shots. */
   bpm?: number;
   /**

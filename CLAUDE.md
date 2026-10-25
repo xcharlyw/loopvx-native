@@ -978,3 +978,9 @@ audio track and category label is now **"Kick"** (`CATEGORY_LABELS.kick`, was "K
 words (kick, bd, bassdrum, rumble), top words (hat, snare, clap, perc, ride, tom …), effect words (impact, riser, uplifter, sweep, crash, fx …) = Other, synth words (synth, lead, pluck, arp, screech, stab, pad, chord, hoover,
 reese, bass, sub, music, melody …), a lone "hook" = vocal. **The file name decides first**; the two nearest folders are read only when the name says nothing, so a pack folder ("Hard Vocal Pack") no longer labels its kicks.
 Only new loads are sorted this way; samples already in the library keep the category they have (the user may have set it by hand in the sample editor).
+
+**Library neu einsortieren** (Library → folder bar ⋯ → "Neu einsortieren", `ui/browser/Resort.tsx`, pure `lib/resort.ts`, tested): files the **existing** library by the whole-word rules above. `resortPlan` lists the samples whose
+category the rules now read differently (`categoryHint`: a name or nearest folder that names something); the card shows each as "Kick → Top Loop", a tap takes one out, "n einsortieren" applies (`upsertSamples`, so Drive sync
+carries it), "Rückgängig" restores the old categories. Left alone: stems, takes, renders and generated vocals (`isMaterial`), and every sample whose category the user set by hand (`Sample.categorySet`, set by the sample editor
+when its category is changed; older hand edits are unknown and show in the list to untick). A name that says nothing keeps its category, except a label that only the old fragment rules could have given ("Stops" = top): that becomes Other.
+Checked in Chromium (iPhone 14 Pro Max): 3 of 6 samples listed, the hand-set one and the stem untouched, apply and undo.

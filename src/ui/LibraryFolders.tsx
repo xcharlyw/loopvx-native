@@ -10,6 +10,7 @@ import { runLoadMissing } from '../lib/sync';
 import { confirmDestructive } from './confirm';
 import { Btn, Chip, Txt } from './kit';
 import { rowDomId } from './browser/keys';
+import { ResortCard } from './browser/Resort';
 
 /** Make a folder (it exists empty until samples are put in); the one place that checks names and duplicates. Returns its path, or null with a toast. */
 export function addFolder(parent: string, name: string): string | null {
@@ -32,6 +33,7 @@ export function addFolder(parent: string, name: string): string | null {
 export function FolderBar({ path, setPath, selecting, onSelecting }: { path: string; setPath: (p: string) => void; selecting: boolean; onSelecting: (on: boolean) => void }) {
   const [naming, setNaming] = useState<string | null>(null);
   const [tools, setTools] = useState(false);
+  const [resort, setResort] = useState(false);
   const parts = path ? path.split('/') : [];
   const samples = useStore((st) => st.samples);
   const extra = useStore((st) => st.folders);
@@ -118,8 +120,12 @@ export function FolderBar({ path, setPath, selecting, onSelecting }: { path: str
           <Btn small accessibilityLabel="Fehlende Samples laden" onPress={() => void runLoadMissing()}>
             Fehlende laden
           </Btn>
+          <Btn small accessibilityLabel="Library neu einsortieren" onPress={() => setResort(!resort)}>
+            Neu einsortieren
+          </Btn>
         </View>
       )}
+      {resort && <ResortCard onClose={() => setResort(false)} />}
       {naming !== null && (
         <View style={s.crumbs}>
           <TextInput style={s.input} autoFocus value={naming} onChangeText={setNaming} onSubmitEditing={create} selectTextOnFocus placeholder="Ordnername" placeholderTextColor={C.dim} accessibilityLabel="Ordnername" />

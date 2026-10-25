@@ -173,7 +173,7 @@ export function pickTransition(samples: Sample[], kind: TransitionKind, rand: ()
   const re = TRANSITIONS[kind].re;
   const hits = samples.filter((s) => !s.id.startsWith('rec:') && re.test(plain(`${s.name} ${s.folder ?? ''}`).replace(/[^a-z0-9]+/g, ' '))).sort((a, b) => a.name.localeCompare(b.name));
   const named = hits.filter((s) => re.test(plain(s.name).replace(/[^a-z0-9]+/g, ' ')));
-  const pool = (named.length ? named : hits).slice(0, 5);
+  const pool = named.length ? named : hits; // all of them: the first five by name were always the same pack
   return pool.length ? pool[Math.floor(rand() * pool.length)] : undefined;
 }
 
@@ -181,15 +181,15 @@ const SNARE = /\b(snare|snares|snr)\b/;
 
 /**
  * A single snare hit for the snare build when the library has no ready-made one: named as a snare, a one-shot (never a loop, never a
- * vocal), a real one-shot preferred. One of the best three by the seed.
+ * vocal), a real one-shot preferred. Any of the best ones, by the seed.
  */
 export function pickSnareShot(samples: Sample[], bpm: number, rand: () => number = () => 0): Sample | undefined {
   const scored = samples
     .filter((s) => s.category !== 'vocal' && !s.id.startsWith('rec:') && has(s.name, SNARE) && !has(s.name, TRANSITIONS.snare.re) && hitLike(s, bpm))
     .map((s) => ({ s, score: (isOneShot(s, bpm) ? 2 : 0) + (has(s.name, /\b(shot|one shot|oneshot|hit)\b/) ? 1 : 0) }))
-    .sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name));
+    .sort((a, b) => b.score - a.score);
   if (!scored.length) return undefined;
-  const top = scored.filter((e) => e.score === scored[0].score).slice(0, 3);
+  const top = scored.filter((e) => e.score === scored[0].score);
   return top[Math.floor(rand() * top.length)].s;
 }
 
@@ -229,24 +229,25 @@ const hitLike = (s: Sample, bpm: number) => !has(s.name, LOOP) && (isOneShot(s, 
 
 /**
  * The library one-shot for a drum slot: a kick or an (open) hat by name, never a loop, the right category preferred. One of the
- * best three by the seed, so another run can pick another sound.
+ * best ones by the seed, so another run can pick another sound.
  */
 export function pickDrumShot(samples: Sample[], hit: 'kick' | 'hat', bpm: number, rand: () => number = () => 0): Sample | undefined {
   const word = hit === 'kick' ? KICK : HAT;
   const scored = samples
     .filter((s) => s.category !== 'vocal' && has(s.name, word) && hitLike(s, bpm) && !(hit === 'hat' && has(s.name, KICK)))
     .map((s) => ({ s, score: (isOneShot(s, bpm) ? 2 : 0) + (s.category === (hit === 'kick' ? 'kick' : 'top') ? 1 : 0) + (hit === 'hat' && has(s.name, /\b(open|oh|openhat)\b/) ? 1 : 0) }))
-    .sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name));
+    .sort((a, b) => b.score - a.score);
   if (!scored.length) return undefined;
-  const top = scored.filter((e) => e.score === scored[0].score).slice(0, 3);
+  const top = scored.filter((e) => e.score === scored[0].score);
   return top[Math.floor(rand() * top.length)].s;
 }
 
 /** A synth one-shot (stab, chord, lead, pluck ...) for the sampler: no loops, no drums. */
 export function pickSynthShot(samples: Sample[], bpm: number, rand: () => number = () => 0): Sample | undefined {
   const pool = samples.filter((s) => s.category !== 'vocal' && has(s.name, SYNTH) && !has(s.name, DRUM) && hitLike(s, bpm));
-  const sorted = pool.sort((a, b) => Number(b.category === 'synth') - Number(a.category === 'synth') || Number(isOneShot(b, bpm)) - Number(isOneShot(a, bpm)) || a.name.localeCompare(b.name));
-  const top = sorted.slice(0, 3);
+  const rank = (s: Sample) => Number(s.category === 'synth') * 2 + Number(isOneShot(s, bpm));
+  const best = Math.max(-1, ...pool.map(rank));
+  const top = pool.filter((s) => rank(s) === best); // every best one, not the first three by name
   return top.length ? top[Math.floor(rand() * top.length)] : undefined;
 }
 

@@ -546,3 +546,23 @@ describe('snare build from a snare sample', () => {
     expect(roleOf({ ...track, name: 'Anything', built: 'fx' })).toBeUndefined();
   });
 });
+
+describe('the arranger picks from the whole library (Karl: "not just PSP PYREZ")', () => {
+  it('a library top loop is any of the loops about as near in tempo, not one of the first three by name', () => {
+    const names = ['001_PSP_PYREZ', '002_PSP_PYREZ', '003_PSP_PYREZ', '004_PSP_PYREZ', 'RY_HADES', 'SSE', 'Zed'];
+    const loops = names.map((n, i) => sample(`t${i}`, 'top', { name: `${n}_TOP_LOOP_150.wav`, bpm: 150, duration: (240 / 150) * 2 }));
+    const p = base();
+    const picked = new Set<string>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const r = arrange(p, loops, { seed, length: 64, addMissingTracks: false });
+      picked.add(r.project.tracks[1].clips[0]?.sampleId ?? '');
+    }
+    expect(picked.size).toBe(names.length);
+  });
+
+  it('a loop far from the tempo still loses to a near one', () => {
+    const loops = [sample('near', 'top', { name: 'Zed_TOP_150.wav', bpm: 150, duration: 3.2 }), sample('far', 'top', { name: '001_AAA_TOP_158.wav', bpm: 158, duration: 3.2 })];
+    const p = { ...base(), bpm: 150 };
+    for (let seed = 1; seed <= 20; seed++) expect(arrange(p, loops, { seed, length: 64, addMissingTracks: false }).project.tracks[1].clips[0]?.sampleId).toBe('near');
+  });
+});

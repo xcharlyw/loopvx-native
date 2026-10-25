@@ -33,7 +33,57 @@ describe('kitCandidates', () => {
     expect(kitCandidates(LIB, 'synth', 155).map((s) => s.id)).toEqual(['cmaj', 'cmin']);
     expect(kitCandidates(LIB, 'kick', 155).map((s) => s.id)).toEqual(['kick', 'kick2']);
     expect(kitCandidates(LIB, 'top', 155).map((s) => s.id)).toEqual(['top', 'top2']);
-    expect(kitCandidates(LIB, 'top', 160).map((s) => s.id)).toEqual(['top']); // 150 is 10 BPM away
+    // the window is 10 BPM (150..160 is the builder's range, so every pack in it fits at every tempo of it); 11 away is out
+    expect(kitCandidates(LIB, 'top', 160).map((s) => s.id)).toEqual(['top', 'top2']);
+    expect(kitCandidates(LIB, 'top', 161).map((s) => s.id)).toEqual(['top']);
+  });
+});
+
+describe('the whole library gets its turn (Karl: "use my whole library, not just PSP PYREZ")', () => {
+  // Four complete packs at the same tempo and key; one of them has file names that start with numbers (they sort first).
+  const PACKS = ['PSP PYREZ', 'RY WRAITH', 'SSE', 'Zed Audio'];
+  const pack = (p: string, i: number): Sample[] => {
+    const num = p === 'PSP PYREZ' ? `00${i + 1}_` : '';
+    const f = p;
+    return [
+      S(`${p}-k`, `${num}${p}_KICK_LOOP_155.wav`, 'kick', { folder: f, bpm: 155, duration: 6.2 }),
+      S(`${p}-t`, `${num}${p}_TOP_LOOP_155.wav`, 'top', { folder: f, bpm: 155, duration: 6.2 }),
+      S(`${p}-s`, `${num}${p}_SYNTH_LOOP_155_FMin.wav`, 'synth', { folder: f, bpm: 155, key: 'F minor', duration: 12.4 }),
+      S(`${p}-v`, `${num}${p}_VOCAL_155_FMin.wav`, 'vocal', { folder: f, bpm: 155, key: 'F minor' }),
+    ];
+  };
+  const lib = PACKS.flatMap(pack);
+
+  it('picks every pack in turn, none wins for its file names', () => {
+    const counts = new Map<string, number>();
+    for (let seed = 1; seed <= 80; seed++) {
+      const kit = chooseKit(lib, { bpm: 155, seed });
+      const p = packOf(kit.synth!).toUpperCase();
+      counts.set(p, (counts.get(p) ?? 0) + 1);
+    }
+    expect([...counts.keys()].sort()).toEqual(PACKS.map((p) => p.toUpperCase()).sort());
+    for (const n of counts.values()) expect(n).toBeGreaterThanOrEqual(8);
+  });
+
+  it('a kit keeps its parts in one pack when the library has complete packs', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const kit = chooseKit(lib, { bpm: 155, seed });
+      expect(new Set([kit.kick, kit.top, kit.synth, kit.vocal].map((s) => packOf(s!))).size).toBe(1);
+    }
+  });
+
+  it('a style word helps a little but never decides alone', () => {
+    const withWord = lib.map((s) => (packOf(s) === 'sse' ? { ...s, name: s.name.replace('SSE', 'SSE_RAVE') } : s));
+    const picked = new Set<string>();
+    for (let seed = 1; seed <= 80; seed++) picked.add(packOf(chooseKit(withWord, { bpm: 155, seed, style: ['rave'] }).synth!));
+    expect(picked.size).toBeGreaterThan(1);
+  });
+
+  it('uses a pack at 150 BPM in a tune of 160 and the other way round', () => {
+    const only150 = lib.map((s) => ({ ...s, bpm: 150 }));
+    expect(chooseKit(only150, { bpm: 160, seed: 1 }).synth).toBeDefined();
+    const only160 = lib.map((s) => ({ ...s, bpm: 160 }));
+    expect(chooseKit(only160, { bpm: 150, seed: 1 }).kick).toBeDefined();
   });
 });
 

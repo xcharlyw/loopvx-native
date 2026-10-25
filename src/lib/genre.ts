@@ -22,7 +22,7 @@ export interface GenreProfile {
 export const GENRES: Record<BuildGenre, GenreProfile> = {
   'hard-techno': {
     label: 'Hard Techno',
-    words: ['hard', 'techno', 'rave', 'raveyard', 'industrial'],
+    words: ['rave', 'raveyard', 'industrial', 'gabber'],
     techno: true,
     sound: 'ht-rave-lead',
     lead: 'hook',
@@ -31,7 +31,7 @@ export const GENRES: Record<BuildGenre, GenreProfile> = {
   },
   techno: {
     label: 'Techno',
-    words: ['techno', 'peak', 'warehouse', 'driving'],
+    words: ['peak', 'warehouse', 'driving', 'minimal'],
     techno: true,
     sound: 'ht-pluck',
     lead: 'hypnotic',

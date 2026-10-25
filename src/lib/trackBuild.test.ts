@@ -258,6 +258,24 @@ describe('a synth loop as the melody', () => {
   });
 });
 
+describe('the pickers use the whole library, not the first names in the alphabet', () => {
+  const names = ['001_PSP_PYREZ', '002_PSP_PYREZ', '003_PSP_PYREZ', '004_PSP_PYREZ', '005_PSP_PYREZ', '006_PSP_PYREZ', 'RY_HADES', 'SSE', 'Zed'];
+  const reach = (make: (i: number) => Sample, pickOne: (list: Sample[], rand: () => number) => Sample | undefined) => {
+    const list = names.map((_, i) => make(i));
+    const got = new Set(Array.from({ length: 90 }, (_, k) => pickOne(list, () => k / 90)?.id));
+    return got.size;
+  };
+
+  it('every kick one-shot, hat, snare, synth one-shot, impact and riser can be picked', () => {
+    expect(reach((i) => sample(`k${i}`, `${names[i]} Kick 01 One Shot.wav`, 'kick', { duration: 0.4 }), (l, r) => pickDrumShot(l, 'kick', 150, r))).toBe(names.length);
+    expect(reach((i) => sample(`h${i}`, `${names[i]} Open Hat 01 One Shot.wav`, 'top', { duration: 0.3 }), (l, r) => pickDrumShot(l, 'hat', 150, r))).toBe(names.length);
+    expect(reach((i) => sample(`s${i}`, `${names[i]} Snare 01 One Shot.wav`, 'top', { duration: 0.3 }), (l, r) => pickSnareShot(l, 150, r))).toBe(names.length);
+    expect(reach((i) => sample(`y${i}`, `${names[i]} Rave Stab 01.wav`, 'synth', { duration: 0.8 }), (l, r) => pickSynthShot(l, 150, r))).toBe(names.length);
+    expect(reach((i) => sample(`i${i}`, `${names[i]} FX Impact 01.wav`, 'other', { duration: 2 }), (l, r) => pickTransition(l, 'impact', r))).toBe(names.length);
+    expect(reach((i) => sample(`r${i}`, `${names[i]} FX Uplifter 01.wav`, 'other', { duration: 6 }), (l, r) => pickTransition(l, 'riser', r))).toBe(names.length);
+  });
+});
+
 describe('snare shot for the snare build', () => {
   const lib = [
     sample('a', 'Hard Snare 01.wav', 'top', { duration: 0.3 }),

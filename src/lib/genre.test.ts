@@ -11,6 +11,10 @@ describe('genres', () => {
     }
   });
 
+  it('searches no generic words that every techno pack has in its names', () => {
+    for (const g of BUILD_GENRES) for (const w of ['hard', 'techno']) expect(GENRES[g].words).not.toContain(w);
+  });
+
   it('knows its names and falls back to hard techno', () => {
     expect(isGenre('trance')).toBe(true);
     expect(isGenre('polka')).toBe(false);

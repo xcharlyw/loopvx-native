@@ -111,14 +111,15 @@ function typeOfWords(w: string[]): SampleType | undefined {
   const has = (list: Set<string>) => w.some((x) => list.has(x));
   if (has(VOCAL)) return 'vocal';
   if (noKickPhrase(w)) return 'top';
-  if (has(SCHRANZ)) return 'schranz'; // also "KICK_BUILDER_SCHRANZ_DRIVE": no finished kick
   // The layers of a kick builder pack ("KICK_BUILDER_INDUSTRIAL_ATTACK / BODY / GATE / RUMBLE") are no finished kicks.
-  if (has(KICK) || has(BUILDER)) {
+  if (has(KICK) || has(BUILDER) || has(SCHRANZ)) {
     if (has(ATTACK)) return 'attack';
     if (has(BODY)) return 'body';
     if (has(GATE)) return 'gate';
-    if (has(BUILDER) && has(RUMBLE)) return 'rumble';
+    if ((has(BUILDER) || has(SCHRANZ)) && has(RUMBLE)) return 'rumble';
   }
+  // Any other schranz sound (loops, "Schranz Drive") has its own type; "Schranz Attack" and "Schranz Body" were caught above as Attack and Body.
+  if (has(SCHRANZ)) return 'schranz';
   if (has(KICK)) return has(PUNCH) ? 'punch' : 'kick';
   if (has(RUMBLE)) return 'rumble';
   if (has(OPEN_HAT) || (w.includes('open') && has(HAT))) return 'openhat';

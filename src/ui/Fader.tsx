@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { faderGain, faderRatio } from '../lib/faderTaper';
 import { layoutPx } from './events';
 import { C } from '../constants/theme';
 
@@ -22,6 +23,8 @@ interface Props {
   style?: StyleProp<ViewStyle>;
   /** Vertical faders: a hardware console cap (a wide grooved block) instead of the round thumb. */
   cap?: boolean;
+  /** A volume fader: the travel is a dB scale (`faderTaper.ts`), `value` is the linear gain and `max` its top. */
+  taper?: boolean;
 }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -42,17 +45,18 @@ export function Fader({
   trackBorderColor,
   style,
   cap,
+  taper,
 }: Props) {
   const thumbSize = cap ? 18 : thumbSizeProp;
   const [size, setSize] = useState(0);
   const origin = useRef(0);
-  const ratio = clamp01((value - min) / (max - min || 1));
+  const ratio = taper ? faderRatio(value, max) : clamp01((value - min) / (max - min || 1));
   const travel = Math.max(0, size - thumbSize);
 
   const toValue = (along: number) => {
     let r = travel > 0 ? (along - thumbSize / 2) / travel : 0;
     if (vertical) r = 1 - r;
-    onChange(min + clamp01(r) * (max - min));
+    onChange(taper ? faderGain(r, max) : min + clamp01(r) * (max - min));
   };
 
   // Location is only trustworthy on the first touch (the target is this view);

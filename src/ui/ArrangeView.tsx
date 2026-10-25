@@ -466,6 +466,7 @@ export function ArrangeView() {
                       </Pressable>
                     ) : !small && !autoMode && (
                       <Fader
+                        taper
                         value={track.volume}
                         max={1.5}
                         onChange={(v) => updateProject((p) => mapTrack(p, track.id, (t) => ({ ...t, volume: v })), { reschedule: false })}

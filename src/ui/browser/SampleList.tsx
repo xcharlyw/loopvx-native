@@ -2,7 +2,8 @@ import { useMemo, useState, type MutableRefObject } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { C, font, mono } from '../../constants/theme';
 import { sampleMatches, shortKey } from '../../lib/browser';
-import { allFolders, childFolders, moveSamples, normPath, parentOf, prettyPath, samplesIn } from '../../lib/folders';
+import { KEY_NOTES, keyPicked, type KeyPick } from '../../lib/keyFilter';
+import { allFolders, childFolders, isStemSample, moveSamples, normPath, parentOf, prettyPath, samplesIn } from '../../lib/folders';
 import { SAMPLE_TYPES, TYPE_CATEGORY, TYPE_LABEL } from '../../audio/category';
 import type { KickKind } from '../../lib/kickKind';
 import { sampleFormOf, sampleTypeOf } from '../../lib/sampleType';
@@ -41,6 +42,8 @@ interface Props {
   sel: string | null;
   setSel: (id: string | null) => void;
   nav: MutableRefObject<NavList | null>;
+  /** Which part of the library: the samples (stems left out) or the stems of separated tunes (Orte › Stems). */
+  scope?: 'library' | 'stems';
   path: string;
   setPath: (p: string) => void;
   /** A tap auditions (Live's preview switch). */
@@ -49,8 +52,9 @@ interface Props {
   insert: (x: Sample) => void;
 }
 
-export function SampleList({ words, sel, setSel, nav, path, setPath, autoPreview, audition, insert }: Props) {
-  const samples = useStore((st) => st.samples);
+export function SampleList({ words, sel, setSel, nav, scope = 'library', path, setPath, autoPreview, audition, insert }: Props) {
+  const all = useStore((st) => st.samples);
+  const samples = useMemo(() => all.filter((x) => isStemSample(x) === (scope === 'stems')), [all, scope]);
   const extra = useStore((st) => st.folders);
   const bpm = useStore((st) => st.project.bpm);
   const key = useStore((st) => st.project.key);
@@ -58,13 +62,15 @@ export function SampleList({ words, sel, setSel, nav, path, setPath, autoPreview
   const [formFilter, setFormFilter] = useState<'loop' | 'shot' | null>(null);
   const [tempoMatch, setTempoMatch] = useState(false);
   const [keyMatch, setKeyMatch] = useState(false);
+  const [keyPick, setKeyPick] = useState<KeyPick>({});
+  const picked = !!(keyPick.note || keyPick.mode);
   const [sortBy, setSortBy] = useState<SortBy>('name');
   const [editing, setEditing] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [picking, setPicking] = useState(false);
   // Without a search or filter the library is browsed folder by folder; with one, all folders are searched at once.
-  const browsing = !words.length && filter === 'all' && !tempoMatch && !keyMatch && !formFilter;
+  const browsing = !words.length && filter === 'all' && !tempoMatch && !keyMatch && !picked && !formFilter;
 
   const list = useMemo(() => {
     if (browsing) return sortSamples(samplesIn(samples, path), sortBy);
@@ -74,10 +80,11 @@ export function SampleList({ words, sel, setSel, nav, path, setPath, autoPreview
         .filter((x) => !formFilter || sampleFormOf(x, bpm) === formFilter)
         .filter((x) => sampleMatches(x, words))
         .filter((x) => !tempoMatch || !x.bpm || Math.abs(x.bpm - bpm) <= 2)
-        .filter((x) => !keyMatch || keysFit(x.key, key)),
+        .filter((x) => !keyMatch || keysFit(x.key, key))
+        .filter((x) => keyPicked(x.key, keyPick)),
       sortBy,
     );
-  }, [samples, filter, words, tempoMatch, keyMatch, formFilter, sortBy, bpm, key, browsing, path]);
+  }, [samples, filter, words, tempoMatch, keyMatch, keyPick, formFilter, sortBy, bpm, key, browsing, path]);
   const folders = browsing ? childFolders(allFolders(samples, extra), path) : [];
 
   const tick = (id: string) =>
@@ -157,6 +164,13 @@ export function SampleList({ words, sel, setSel, nav, path, setPath, autoPreview
         <Tag on={formFilter === 'shot'} onPress={() => setFormFilter(formFilter === 'shot' ? null : 'shot')} label="Shots" a11y="Nur One-Shots" />
         <Tag on={tempoMatch} onPress={() => setTempoMatch(!tempoMatch)} label={`${bpm} BPM`} a11y="Nur im Projekttempo" />
         <Tag on={keyMatch} onPress={() => setKeyMatch(!keyMatch)} label={`♮ ${key}`} a11y="Nur passende Tonarten" />
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={[s.tags, { paddingTop: 0 }]}>
+        <Tag on={keyPick.mode === 'minor'} onPress={() => setKeyPick({ ...keyPick, mode: keyPick.mode === 'minor' ? undefined : 'minor' })} label="Moll" a11y="Nur Moll (minor)" />
+        <Tag on={keyPick.mode === 'major'} onPress={() => setKeyPick({ ...keyPick, mode: keyPick.mode === 'major' ? undefined : 'major' })} label="Dur" a11y="Nur Dur (major)" />
+        {KEY_NOTES.map((n) => (
+          <Tag key={n} on={keyPick.note === n} onPress={() => setKeyPick({ ...keyPick, note: keyPick.note === n ? undefined : n })} label={n} a11y={`Nur Tonart ${n}`} />
+        ))}
       </ScrollView>
 
       {browsing && <FolderBar path={path} setPath={setPath} selecting={selecting} onSelecting={(on) => (on ? setSelecting(true) : stopSelecting())} />}

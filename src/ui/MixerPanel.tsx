@@ -100,6 +100,7 @@ function Strip({ track, level, index }: { track: Track; level: number; index: nu
           thumbColor={track.color}
           trackColor={SKIN.slot}
           trackBorderColor="#2a2a30"
+          taper
           value={track.volume}
           max={1.5}
           onChange={(v) => updateProject((p) => mapTrack(p, track.id, (x) => ({ ...x, volume: v })), { reschedule: false })}
@@ -156,6 +157,7 @@ export function MixerPanel() {
                 thumbColor={C.accent}
                 trackColor={SKIN.slot}
                 trackBorderColor="#2a2a30"
+                taper
                 value={master}
                 max={1.2}
                 onChange={(v) => {

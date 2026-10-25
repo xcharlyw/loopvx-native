@@ -65,6 +65,7 @@ export function LibraryPanel() {
     keptPath = p;
     setPathState(p);
   };
+  const [stemPath, setStemPath] = useState('');
   const setAutoPreview = (on: boolean) => {
     keptAutoPreview = on;
     setAutoPreviewState(on);
@@ -85,8 +86,8 @@ export function LibraryPanel() {
   useEffect(() => {
     if (!jump) return;
     setQuery('');
-    setState({ browserCat: 'samples', libraryJump: null });
-    setPath(jump);
+    setState({ browserCat: 'stems', libraryJump: null });
+    setStemPath(jump);
   }, [jump]);
 
   const audition = async (x: Sample, restart = false) => {
@@ -171,7 +172,12 @@ export function LibraryPanel() {
       case 'record':
         return <RecordPlace open={(p) => (setCat('samples'), setPath(p))} />;
       case 'stems':
-        return <StemsPlace open={(p) => (setCat('samples'), setPath(p))} />;
+        return (
+          <View style={{ flex: 1, minHeight: 0 }}>
+            <StemsPlace />
+            <SampleList {...common} scope="stems" path={stemPath} setPath={setStemPath} audition={(x, r) => void audition(x, r)} insert={insert} />
+          </View>
+        );
     }
   })();
 
@@ -264,12 +270,9 @@ function RecordPlace({ open }: { open: (path: string) => void }) {
   );
 }
 
-/** Orte › Stems: split a finished tune into stems (ElevenLabs), and the tunes already split. */
-function StemsPlace({ open }: { open: (path: string) => void }) {
-  const samples = useStore((st) => st.samples);
-  const extra = useStore((st) => st.folders);
+/** Orte › Stems: split a finished tune into stems (ElevenLabs); the stems are listed below it, apart from the Samples. */
+function StemsPlace() {
   const status = useStore((st) => st.stemStatus);
-  const tunes = childFolders(allFolders(samples, extra), 'Stems Export');
   return (
     <View style={s.place}>
       <Txt style={s.note}>Einen fertigen Tune hochladen: die KI trennt ihn in Drums, Bass, Synth + FX, Keys, Gitarre und Vocal. Die Stems landen im Ordner „Stems Export / Name des Tunes“.</Txt>
@@ -279,11 +282,6 @@ function StemsPlace({ open }: { open: (path: string) => void }) {
         </Btn>
       </View>
       {status && <Txt style={[s.note, { color: C.accent }]}>{status}</Txt>}
-      {tunes.length > 0 && <GroupTitle>Getrennte Tunes</GroupTitle>}
-      {tunes.map((f) => (
-        <BrowserRow key={f} id={`f:${f}`} title={nameOf(f)} sub={`${countIn(samples, f).total} Stems`} glyph="▤" color="#d8b45a" selected={false} onSelect={() => open(f)} />
-      ))}
-      {!tunes.length && !status && <Txt style={browserStyles.empty}>Noch keine getrennten Tunes.</Txt>}
     </View>
   );
 }

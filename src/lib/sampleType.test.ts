@@ -70,6 +70,10 @@ describe('sampleFormOf', () => {
   });
   it('then a tempo means a loop, a drum without one is a shot, anything else a loop', () => {
     expect(sampleFormOf(s('Kick 150.wav', { bpm: 150 }), 150)).toBe('loop');
+    // a sample in a Shots / Loops folder is one; a word in the name wins over the folder
+    expect(sampleFormOf(s('Kick 150.wav', { bpm: 150, folder: 'Pack/Kick Shots' }), 150)).toBe('shot');
+    expect(sampleFormOf(s('Kick 03.wav', { folder: 'Pack/Loops' }), 150)).toBe('loop');
+    expect(sampleFormOf(s('Kick Loop 150.wav', { folder: 'Pack/Shots' }), 150)).toBe('loop');
     // never decoded (a Drive import): the file size gives the length
     expect(sampleFormOf(s('KICK_BUILDER_SCHRANZ_DRIVE_155.wav', { bpm: 155, size: 90_000 }), 150)).toBe('shot');
     expect(sampleFormOf(s('HARDCORE_KICK_160_BPM_D.wav', { bpm: 160, size: 520_000 }), 150)).toBe('loop');

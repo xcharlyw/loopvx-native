@@ -88,6 +88,9 @@ function noKickPhrase(w: string[]): boolean {
   return / (no|without|minus|sans) kick /.test(joined) || / nokick /.test(joined) || / top (loop|loops) /.test(joined);
 }
 
+/** The "schranz drive" layer of a kick builder pack. */
+const drivePart = (w: string[]): boolean => ` ${w.join(' ')} `.includes(' schranz drive ');
+
 /**
  * The type the words name, or undefined when they name none. Order: vocal, "no kick / top loop", kick (a kick with rumble or bass in its name is
  * a finished kick, with "punch" a punch), rumble, the hats (open before closed, a plain hat is closed), claps, snares, rides, tops, grooves,
@@ -98,7 +101,8 @@ function typeOfWords(w: string[]): SampleType | undefined {
   const has = (list: Set<string>) => w.some((x) => list.has(x));
   if (has(VOCAL)) return 'vocal';
   if (noKickPhrase(w)) return 'top';
-  if (has(KICK)) return has(PUNCH) ? 'punch' : 'kick';
+  // "KICK_BUILDER_SCHRANZ_DRIVE" is a layer to build a kick from, not a finished kick.
+  if (has(KICK)) return has(PUNCH) || drivePart(w) ? 'punch' : 'kick';
   if (has(RUMBLE)) return 'rumble';
   if (has(OPEN_HAT) || (w.includes('open') && has(HAT))) return 'openhat';
   if (has(CLOSED_HAT) || has(HAT)) return 'closedhat';

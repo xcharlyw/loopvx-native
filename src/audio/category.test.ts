@@ -68,3 +68,10 @@ describe('typeHint punch vs bass', () => {
     expect(typeHint('Sub Bass Loop 150.wav', '')).toBe('bass');
   });
 });
+
+describe('typeHint schranz drive', () => {
+  it('a kick builder drive layer is no finished kick', () => {
+    expect(typeHint('RY_IMPAKT_KICK_BUILDER_SCHRANZ_DRIVE_155.wav', '')).toBe('punch');
+    expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_ATTACK.wav', '')).toBe('kick');
+  });
+});

@@ -20,6 +20,8 @@ export const KICK_KIND_HINT: Record<KickKind, string> = {
 const text = (s: Pick<Sample, 'name' | 'folder'>) => `${s.folder ?? ''} ${s.name}`.toLowerCase().replace(/\.[a-z0-9]{2,5}$/, '').replace(/[^a-z0-9]+/g, ' ');
 const KICK = /\b(kick|kicks|bd|bassdrum|bass drum)\b/;
 const PUNCH = /\b(punch|punchy|punches)\b/;
+// A layer of a kick builder ("Kick Builder Schranz Drive"), not a finished kick.
+const DRIVE_PART = /\bschranz drive\b/;
 const RUMBLE = /\b(rumble|rumbles|rumbling|rumbler)\b/;
 const BASS = /\b(bass|basses|bassline|basslines|sub|subs|808)\b/;
 
@@ -31,7 +33,7 @@ const BASS = /\b(bass|basses|bassline|basslines|sub|subs|808)\b/;
 export function kickKindOf(s: Pick<Sample, 'name' | 'folder' | 'category' | 'kickKind'>): KickKind | undefined {
   if (s.kickKind) return s.kickKind;
   const t = text(s);
-  if (KICK.test(t)) return PUNCH.test(t) ? 'punch' : 'finished';
+  if (KICK.test(t)) return PUNCH.test(t) || DRIVE_PART.test(t) ? 'punch' : 'finished';
   if (RUMBLE.test(t)) return 'rumble';
   if (BASS.test(t)) return 'bass';
   if (s.category === 'kick') return PUNCH.test(t) ? 'punch' : 'finished';

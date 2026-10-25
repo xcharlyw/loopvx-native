@@ -155,7 +155,7 @@ function DriveSync() {
   return (
     <View style={{ marginTop: 12, gap: 10 }}>
       <View style={s.row}>
-        <Txt numberOfLines={2} style={[s.note, { flex: 1 }, sync.state === 'error' && { color: C.danger }]}>
+        <Txt numberOfLines={sync.state === 'error' ? 6 : 2} style={[s.note, { flex: 1 }, sync.state === 'error' && { color: C.danger }]}>
           {`Google Drive · ${status}`}
         </Txt>
         <Btn small disabled={sync.state === 'syncing'} onPress={() => void syncNow({ manual: true })}>

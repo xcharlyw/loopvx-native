@@ -6,7 +6,7 @@ import { trackKind, trackSynth } from './project';
 
 /** Tracks that can trigger a sidechain: MIDI tracks with a drum instrument (the 909 kit, the synth kick, a sample). */
 export function sidechainSources(project: Project, except?: string): Track[] {
-  return project.tracks.filter((t) => t.id !== except && trackKind(t) === 'midi' && ['kit909', 'kick', 'sample'].includes(trackSynth(t).wave));
+  return project.tracks.filter((t) => t.id !== except && trackKind(t) === 'midi' && ['kit909', 'kick', 'sample', 'kickbuilder'].includes(trackSynth(t).wave));
 }
 
 /** Bars in [fromBar, toBar) where the pump ducks: the source track's kick hits, or every beat without a usable source. */

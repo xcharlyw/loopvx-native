@@ -169,7 +169,7 @@ export function InstrumentCard({ track, folded, onFold }: { track: Track; folded
   const synth = trackSynth(track);
   const preset = presetById(synth.preset);
   const isOsc = ['sawtooth', 'square', 'sine', 'triangle'].includes(synth.wave);
-  const name = preset ? preset.name : synth.wave === 'sample' ? 'Sampler' : synth.wave === 'kick' ? 'Synth-Kick' : synth.wave === 'noise' ? 'Noise / Hat' : synth.wave === 'kit909' ? '909 Kit' : track.synth ? 'Eigener Sound' : 'Standard-Synth';
+  const name = preset ? preset.name : synth.wave === 'sample' ? 'Sampler' : synth.wave === 'kick' ? 'Synth-Kick' : synth.wave === 'noise' ? 'Noise / Hat' : synth.wave === 'kit909' ? '909 Kit' : synth.wave === 'kickbuilder' ? 'Kick Builder' : track.synth ? 'Eigener Sound' : 'Standard-Synth';
   const stepPreset = (d: 1 | -1) => {
     const next = PRESETS[(PRESETS.findIndex((p) => p.id === synth.preset) + d + PRESETS.length) % PRESETS.length];
     updateProject((p) => mapTrack(p, id, (t) => applyPreset(t, next)));

@@ -7,7 +7,7 @@ import type { SampleCategory, SampleType } from '../types';
 // The fine type (`SampleType`) is what the library shows and what decides the track a sample is loaded onto; the coarse category
 // (`SampleCategory`: kick / top / synth / vocal / other) is derived from it and is what the arranger works with.
 
-export const SAMPLE_TYPES: SampleType[] = ['kick', 'bass', 'rumble', 'punch', 'drums', 'schranz', 'closedhat', 'openhat', 'top', 'clap', 'snare', 'ride', 'fx', 'perc', 'groove', 'lead', 'pad', 'vocal'];
+export const SAMPLE_TYPES: SampleType[] = ['kick', 'bass', 'rumble', 'punch', 'drums', 'schranz', 'body', 'attack', 'gate', 'closedhat', 'openhat', 'top', 'clap', 'snare', 'ride', 'fx', 'perc', 'groove', 'lead', 'pad', 'vocal'];
 
 /** Karl's names for the library and for the tracks a sample is loaded onto. */
 export const TYPE_LABEL: Record<SampleType, string> = {
@@ -17,6 +17,9 @@ export const TYPE_LABEL: Record<SampleType, string> = {
   punch: 'Punch',
   drums: 'Drums',
   schranz: 'Schranz',
+  body: 'Body',
+  attack: 'Attack',
+  gate: 'Gate',
   closedhat: 'Closed Hihat',
   openhat: 'Open Hihat',
   top: 'Tops',
@@ -41,6 +44,9 @@ export const TYPE_CATEGORY: Record<SampleType, SampleCategory> = {
   rumble: 'kick',
   bass: 'synth',
   drums: 'other',
+  body: 'other', // the parts of a kick builder are layers to build a kick from: no kick, no top loop
+  attack: 'other',
+  gate: 'other',
   schranz: 'other', // its own track: a schranz loop carries its own kick, so it is no top loop and no finished kick
   closedhat: 'top',
   openhat: 'top',
@@ -68,6 +74,10 @@ const set = (list: string) => new Set(list.split(' '));
 const VOCAL = set('vocal vocals vox acapella acappella accapella voice voices spoken speech rap chant chants shout shouts lyric lyrics phrase phrases');
 const KICK = set('kick kicks kik bd bassdrum kickdrum');
 const SCHRANZ = set('schranz');
+const BUILDER = set('builder');
+const BODY = set('body');
+const ATTACK = set('attack');
+const GATE = set('gate');
 const RUMBLE = set('rumble rumbles rumbling');
 const PUNCH = set('punch punchy punches');
 const HAT = set('hat hats hihat hihats hh');
@@ -102,6 +112,13 @@ function typeOfWords(w: string[]): SampleType | undefined {
   if (has(VOCAL)) return 'vocal';
   if (noKickPhrase(w)) return 'top';
   if (has(SCHRANZ)) return 'schranz'; // also "KICK_BUILDER_SCHRANZ_DRIVE": no finished kick
+  // The layers of a kick builder pack ("KICK_BUILDER_INDUSTRIAL_ATTACK / BODY / GATE / RUMBLE") are no finished kicks.
+  if (has(KICK) || has(BUILDER)) {
+    if (has(ATTACK)) return 'attack';
+    if (has(BODY)) return 'body';
+    if (has(GATE)) return 'gate';
+    if (has(BUILDER) && has(RUMBLE)) return 'rumble';
+  }
   if (has(KICK)) return has(PUNCH) ? 'punch' : 'kick';
   if (has(RUMBLE)) return 'rumble';
   if (has(OPEN_HAT) || (w.includes('open') && has(HAT))) return 'openhat';

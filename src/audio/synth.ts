@@ -237,14 +237,16 @@ export const NOISE_PRESET: Partial<SynthSettings> = { wave: 'noise', cutoff: 750
 
 /** The 909 drum machine: pads on the drum-rack notes from C1, every sound with its own recipe (see drum909.ts). */
 export const KIT909_PRESET: Partial<SynthSettings> = { wave: 'kit909', cutoff: 16000, resonance: 0.7, attack: 0.001, decay: 0.45, sustain: 0, release: 0.04, kitDecay: 1 };
+/** The Kick Builder: library samples of kick parts played together (see kickbuilder.ts). */
+export const KICKBUILDER_PRESET: Partial<SynthSettings> = { wave: 'kickbuilder', cutoff: 16000, resonance: 0.7, attack: 0.001, decay: 0.45, sustain: 0, release: 0.04, kickLayers: {} };
 export const isKitWave = (wave: SynthSettings['wave']) => wave === 'kit909';
 
 /** Instruments for drum programming: every hit sits on C3 and plays out, whatever the note length. */
-export const isDrumWave = (wave: SynthSettings['wave']) => wave === 'sample' || wave === 'kick' || wave === 'noise';
+export const isDrumWave = (wave: SynthSettings['wave']) => wave === 'sample' || wave === 'kick' || wave === 'noise' || wave === 'kickbuilder';
 
 /** Peak level of one voice: synth notes leave headroom for chords, drums and samples come in hot. */
 export function voicePeak(synth: Pick<SynthSettings, 'wave' | 'gainDb'>, velocity: number): number {
-  const peak = synth.wave === 'kit909' ? 0.7 : synth.wave === 'sample' || synth.wave === 'kick' ? 0.9 : synth.wave === 'noise' ? 0.45 : 0.25;
+  const peak = synth.wave === 'kit909' ? 0.7 : synth.wave === 'kickbuilder' ? 0.6 : synth.wave === 'sample' || synth.wave === 'kick' ? 0.9 : synth.wave === 'noise' ? 0.45 : 0.25;
   return peak * velocity * Math.pow(10, (synth.gainDb ?? 0) / 20);
 }
 

@@ -73,6 +73,16 @@ describe('typeHint schranz drive', () => {
   it('a kick builder drive layer is no finished kick', () => {
     expect(typeHint('RY_IMPAKT_KICK_BUILDER_SCHRANZ_DRIVE_155.wav', '')).toBe('schranz');
     expect(typeHint('Schranz Loop 155.wav', '')).toBe('schranz');
-    expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_ATTACK.wav', '')).toBe('kick');
+    expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_ATTACK.wav', '')).toBe('attack');
+  });
+});
+
+describe('kick builder parts', () => {
+  it('attack, body, gate and rumble layers are their own types, no finished kick', () => {
+    expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_ATTACK_01.wav', '')).toBe('attack');
+    expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_BODY_01.wav', '')).toBe('body');
+    expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_GATE_01.wav', '')).toBe('gate');
+    expect(typeHint('RY_IMPAKT_KICK_BUILDER_INDUSTRIAL_RUMBLE_01.wav', '')).toBe('rumble');
+    expect(typeHint('Hard Kick Rumble Loop 150.wav', '')).toBe('kick');
   });
 });

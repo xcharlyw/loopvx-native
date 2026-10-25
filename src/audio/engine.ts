@@ -21,6 +21,7 @@ import { sampleSource } from '../lib/samples';
 import { DECAY_FLOOR, padAt, planHit } from './drum909';
 import { createLimiter, MixGraph } from './mixgraph';
 import { preparePageAudio } from './pageAudio';
+import { kickLayerPlan, kickSampleIds } from './kickbuilder';
 import { adsrPoints, glideSources, glideTime, isBipolar, lowNoiseRms, kickSweep, morphRange, noiseSamples, noteHold, pitchRate, planVoice, slicePlan, voicePeak, type OscPart } from './synth';
 import { tableSpectrum } from './wavetables';
 import { beatsInWindow, clipEnvelope, clipGainAt, dbToGain, loopEndSeconds, nextBoundary, planClip, planPreview, projectEndBars, sampleLengthBars, secondsPerBar, warpRate } from './timing';
@@ -353,6 +354,36 @@ function startOscVoice(ctx: AnyContext, synth: SynthSettings, pitch: number, lev
  * exponential decay, summed into one gain. Stopping the voice (a closed hat cutting an open one, or the transport
  * stopping) fades it out in 10 ms instead of clicking. A note without a pad stays silent (null).
  */
+/** The Kick Builder: every layer (attack, body, rumble, gate, drive) starts together on the note and plays out; the note's pitch does not matter. */
+function startKickBuilderVoice(ctx: AnyContext, synth: SynthSettings, level: number, when: number, dest: AudioNode, buffers: Map<string, AudioBuffer>): Voice | null {
+  const out = ctx.createGain();
+  out.gain.value = level;
+  out.connect(dest);
+  const sources: AudioBufferSourceNode[] = [];
+  for (const layer of kickLayerPlan(synth)) {
+    const buffer = buffers.get(layer.sampleId);
+    if (!buffer) continue;
+    const src = ctx.createBufferSource({ pitchCorrection: false });
+    src.buffer = buffer;
+    src.playbackRate.value = pitchRate(60, 60, synth.tune);
+    const g = ctx.createGain();
+    g.gain.value = layer.gain;
+    src.connect(g);
+    g.connect(out);
+    src.start(when + layer.delay);
+    sources.push(src);
+  }
+  if (!sources.length) return null;
+  const fade = {
+    stop(at?: number) {
+      const t = Math.max(at ?? ctx.currentTime, ctx.currentTime);
+      out.gain.setValueAtTime(level, t);
+      out.gain.linearRampToValueAtTime(0, t + 0.01);
+    },
+  };
+  return new SynthVoice([fade, ...sources.map((s) => ({ stop: (at?: number) => s.stop(at === undefined ? undefined : at + 0.02) }))], sources[0]);
+}
+
 function startKitVoice(ctx: AnyContext, synth: SynthSettings, pitch: number, level: number, when: number, dest: AudioNode): Voice | null {
   const plan = planHit(pitch, { tune: synth.tune, decay: synth.kitDecay });
   if (!plan) return null;
@@ -458,6 +489,7 @@ function startSynthVoice(
 ): Voice | null {
   if (isOscWave(synth.wave)) return startOscVoice(ctx, synth, pitch, level, when, hold, bpm, dest, fromPitch);
   if (synth.wave === 'kit909') return startKitVoice(ctx, synth, pitch, level, when, dest);
+  if (synth.wave === 'kickbuilder') return startKickBuilderVoice(ctx, synth, level, when, dest, buffers);
   let osc: AudioBufferSourceNode | OscillatorNode;
   let sliceStart = 0;
   let sliceLength: number | undefined;
@@ -777,6 +809,12 @@ export class AudioEngine {
     } finally {
       this.loading.delete(sampleId);
     }
+  }
+
+  /** The samples an instrument plays (the sampler's, the Kick Builder's layers), loaded before a note sounds. */
+  private async loadInstrumentSamples(synth: SynthSettings) {
+    const ids = synth.wave === 'sample' ? (synth.sampleId ? [synth.sampleId] : []) : synth.wave === 'kickbuilder' ? kickSampleIds(synth) : [];
+    await Promise.all(ids.map((id) => this.loadBuffer(id).catch(() => undefined)));
   }
 
   getBuffer(sampleId: string): AudioBuffer | undefined {
@@ -1106,7 +1144,7 @@ export class AudioEngine {
       }
     }
     const synth = trackSynth(track);
-    if (synth.wave === 'sample' && synth.sampleId) await this.loadBuffer(synth.sampleId).catch(() => undefined);
+    await this.loadInstrumentSamples(synth);
     if (!this.playing || this.project?.id !== project.id) this.syncMixer(project);
     this.liveNoteOff(pitch);
     const sustains = isOscWave(synth.wave) || (synth.wave === 'sample' && !synth.oneShot);
@@ -1133,7 +1171,7 @@ export class AudioEngine {
   /** Play one synth note now (piano roll taps). */
   async previewNote(synth: SynthSettings, pitch: number) {
     const ctx = await this.unlock();
-    if (synth.wave === 'sample' && synth.sampleId) await this.loadBuffer(synth.sampleId).catch(() => undefined);
+    await this.loadInstrumentSamples(synth);
     startSynthVoice(ctx, synth, pitch, voicePeak(synth, 0.8), ctx.currentTime + 0.01, 0.2, this.noteOut(ctx), this.buffers, this.project?.bpm ?? 150);
   }
 

@@ -3,7 +3,7 @@ import type { ScaleName } from './lib/melody';
 export type SampleCategory = 'kick' | 'top' | 'synth' | 'vocal' | 'other';
 
 /** The fine kind of a sample the library shows (audio/category.ts); the coarse `SampleCategory` is derived from it. */
-export type SampleType = 'kick' | 'bass' | 'rumble' | 'punch' | 'drums' | 'schranz' | 'closedhat' | 'openhat' | 'top' | 'clap' | 'snare' | 'ride' | 'fx' | 'perc' | 'groove' | 'lead' | 'pad' | 'vocal';
+export type SampleType = 'kick' | 'bass' | 'rumble' | 'punch' | 'drums' | 'schranz' | 'body' | 'attack' | 'gate' | 'closedhat' | 'openhat' | 'top' | 'clap' | 'snare' | 'ride' | 'fx' | 'perc' | 'groove' | 'lead' | 'pad' | 'vocal';
 
 export interface Sample {
   id: string;
@@ -57,13 +57,28 @@ export interface Note {
 }
 
 /** The track's built-in instrument for its MIDI clips: one oscillator, a lowpass filter and an ADSR. */
+/** The parts a kick is built from (Kick Builder packs): the click on top, the body, the rumble tail, a gate/cut and a drive layer. */
+export type KickPart = 'attack' | 'body' | 'rumble' | 'gate' | 'drive';
+
+/** One layer of the Kick Builder instrument: a library sample that plays with every note. */
+export interface KickLayer {
+  sampleId?: string;
+  /** Level of the layer in dB (-30..+6). */
+  gainDb: number;
+  muted?: boolean;
+  /** Start the layer this many milliseconds late (0..40), to line up phase of body and rumble. */
+  delayMs?: number;
+}
+
 export interface SynthSettings {
   /**
    * An oscillator; 'sample': the library sample `sampleId` played chromatically; 'kick': a synthesized
    * kick (sine with a pitch drop); 'noise': white noise through a highpass (hats, snares, risers);
    * 'kit909': a 909-style drum machine, one sound per note (kick C1, snare D1, clap D#1, hats F#1/A#1 ...).
    */
-  wave: OscWave | 'sample' | 'kick' | 'noise' | 'kit909';
+  wave: OscWave | 'sample' | 'kick' | 'noise' | 'kit909' | 'kickbuilder';
+  /** wave 'kickbuilder': the layers that sound together on every note (the pitch of the note does not matter, `tune` shifts all of them). */
+  kickLayers?: Partial<Record<KickPart, KickLayer>>;
   /** wave 'kit909': multiplies every drum decay (1 = as the machine, `tune` shifts the pitch in cents). */
   kitDecay?: number;
   /** wave 'sample': which sample; it sounds at its original pitch on C3 (60). */

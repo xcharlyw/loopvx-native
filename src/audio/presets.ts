@@ -1,7 +1,7 @@
 import { DEFAULT_SYNTH, uid } from '../lib/project';
 import type { Device, DeviceType, SynthSettings, Track, TrackFx } from '../types';
 import { MAX_DEVICES } from './devices';
-import { KICK_PRESET, KIT909_PRESET, NOISE_PRESET, SAMPLER_PRESET } from './synth';
+import { KICKBUILDER_PRESET, KICK_PRESET, KIT909_PRESET, NOISE_PRESET, SAMPLER_PRESET } from './synth';
 
 // The sound library of the oscillator synth, drum voices included: what the sound browser lists.
 // A preset sets the whole instrument (so nothing of the previous sound lingers) and the "sound" effects
@@ -893,15 +893,16 @@ export function withSamplerSample(track: Track, sampleId: string): Track {
 }
 
 /** The instruments a MIDI track can load: the synth, the sampler (its own panel), and three drum instruments. */
-export type InstrumentKind = 'synth' | 'sample' | 'kick' | 'noise' | 'kit';
+export type InstrumentKind = 'synth' | 'sample' | 'kick' | 'noise' | 'kit' | 'kickbuilder';
 export const INSTRUMENT_KINDS: { kind: InstrumentKind; title: string; sub: string }[] = [
   { kind: 'synth', title: 'Synth', sub: 'Oszillatoren' },
   { kind: 'sample', title: 'Sampler', sub: 'Dein Sample' },
   { kind: 'kick', title: 'Kick', sub: 'Synthetisch' },
   { kind: 'noise', title: 'Noise', sub: 'Hat · Snare' },
   { kind: 'kit', title: '909', sub: 'Drum-Kit' },
+  { kind: 'kickbuilder', title: 'Kick Builder', sub: 'Attack · Body · Rumble' },
 ];
-export const instrumentKind = (wave: SynthSettings['wave']): InstrumentKind => (wave === 'sample' ? 'sample' : wave === 'kick' ? 'kick' : wave === 'noise' ? 'noise' : wave === 'kit909' ? 'kit' : 'synth');
+export const instrumentKind = (wave: SynthSettings['wave']): InstrumentKind => (wave === 'sample' ? 'sample' : wave === 'kick' ? 'kick' : wave === 'noise' ? 'noise' : wave === 'kit909' ? 'kit' : wave === 'kickbuilder' ? 'kickbuilder' : 'synth');
 
 /**
  * "Load an instrument": replaces the whole instrument and the track's sound effects, like dropping a device on a track
@@ -914,6 +915,7 @@ export function withInstrumentKind(track: Track, kind: InstrumentKind, firstSamp
     kind === 'synth' ? { ...DEFAULT_SYNTH, sampleId }
     : kind === 'sample' ? ({ ...DEFAULT_SYNTH, ...SAMPLER_PRESET, sampleId: sampleId ?? firstSampleId } as SynthSettings)
     : kind === 'kick' ? ({ ...DEFAULT_SYNTH, ...KICK_PRESET, sampleId } as SynthSettings)
+    : kind === 'kickbuilder' ? ({ ...DEFAULT_SYNTH, ...KICKBUILDER_PRESET, sampleId } as SynthSettings)
     : kind === 'kit' ? ({ ...DEFAULT_SYNTH, ...KIT909_PRESET, sampleId } as SynthSettings)
     : ({ ...DEFAULT_SYNTH, ...NOISE_PRESET, sampleId } as SynthSettings);
   return applyInstrument(track, next);

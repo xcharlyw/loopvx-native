@@ -31,6 +31,14 @@ describe('arrange prompt', () => {
     expect(SYSTEM).toContain('ht-rave-lead');
   });
 
+  it('knows the loop melody and the chosen genre', () => {
+    const t = buildUserText({ prompt: 'x', bpm: 140, build: { minutes: 3, synth: 'loop', genre: 'melodic-techno', loudness: 'club', bars: 96 } });
+    expect(t).toContain('synth loop');
+    expect(t).toContain('genre melodic-techno (melodic techno: emotional chord progressions');
+    expect(buildUserText({ build: { genre: 'polka' } })).toContain('chose: nothing');
+    expect(SYSTEM).toContain('"loop"');
+  });
+
   it('puts the measured reference structures into the text (at most three)', () => {
     const refs = [1, 2, 3, 4].map((i) => ({ name: `Ref "${i}"`, bpm: 150, bars: 96, structure: `Intro 16 (kick, hats) · Drop ${i * 8}` }));
     const t = buildUserText({ prompt: 'x', references: refs });

@@ -20,7 +20,7 @@ interface Body {
   /** Names of library samples (effect-like ones first), so effects can be picked by name. */
   samples?: { name?: string; category?: string; bpm?: number }[];
   /** "Track bauen" in the app: the user's choices (they win over the model's) and the length in bars they give. */
-  build?: { minutes?: number; low?: string; synth?: string; vocal?: string; loudness?: string; bars?: number };
+  build?: { minutes?: number; low?: string; synth?: string; vocal?: string; loudness?: string; genre?: string; bars?: number };
   /** Reference tunes the user builds from, measured by the app: their structure bar by bar. */
   references?: { name?: string; bpm?: number; bars?: number; structure?: string }[];
 }
@@ -28,7 +28,16 @@ interface Body {
 /** Synth presets the model may pick for a built tune's melody (mirrors BUILD_SOUNDS in src/lib/trackBuild.ts). */
 export const BUILD_SOUNDS = ['ht-rave-lead', 'ht-screech', 'ht-screech-siren', 'ht-hoover', 'ht-rave-stab', 'ht-lead-square', 'ht-pluck', 'hoover-classic', 'tl-hard', 'supersaw'];
 
-export const SYSTEM = `You arrange hard techno tracks (usually 145-165 BPM) in a small mobile DAW.
+/** The genres the user may choose for a tune to build, with what they sound like (mirrors GENRES in src/lib/genre.ts). */
+export const GENRE_TEXT: Record<string, string> = {
+  'hard-techno': 'hard techno: distorted rolling kick, rave stabs and screeches, dark and aggressive',
+  techno: 'peak-time techno: driving kick, hypnotic repeating synth lines, long builds',
+  'melodic-techno': 'melodic techno: emotional chord progressions and arps, wide pads, a long atmospheric break',
+  trance: 'trance: euphoric lead melodies, rolling offbeat bass, big breakdown and build-up',
+  'tech-house': 'tech house: groovy percussion, chord stabs, bouncy offbeat bass',
+};
+
+export const SYSTEM = `You arrange hard techno tracks (usually 135-165 BPM) in a small mobile DAW.
 Answer ONLY with one JSON object, no prose, of this shape:
 {
   "scope": "full" | "fx_only" | "track",  // "fx_only" = the request only asks for single additions (an effect/sound at a bar): then ONLY "summary", "fx" and "notes" matter, "sections" stays []
@@ -36,7 +45,7 @@ Answer ONLY with one JSON object, no prose, of this shape:
                                 // "track" = the user wants a NEW TUNE BUILT ("bau mir einen Track / Tune", "Grundgerüst", kick, hats, synth, vocal, minutes, mix and master): fill "build"
   "build": {                    // ONLY for scope "track", else null. The app then makes the tracks itself: Kick, Offbeat Hat, Top Loop, Synth, Vocals (NO bass or rumble track: the user's kick samples already carry the low end)
     "minutes": number,          // length of the tune, 2..6; 3.5 when the user does not say
-    "synth": "synth" | "sampler", // the rave melody on a synth preset, or on a sampler with a one-shot from the library ("sampler", "mein sample")
+    "synth": "synth" | "loop" | "sampler", // the melody on a synth preset, as a synth loop sample from the library ("loop", "sample loop"), or on a sampler with a one-shot from the library ("sampler", "mein sample")
     "sound": string | null,     // synth preset for the melody, one of: ${BUILD_SOUNDS.join(', ')} (raveyard lead, screeches, hoovers, neo rave stab ...)
     "vocal": "ai" | "library" | "none", // AI vocal (ElevenLabs), a vocal from the user's library, or none
     "vocalPrompt": string | null, // vocal "ai" only: English style prompt describing ONLY the voice (gender, mood, delivery, effects), no BPM, no instruments, no language
@@ -135,9 +144,10 @@ export function buildText(b: NonNullable<Body['build']>, bpm: number): string {
     Number.isFinite(minutes) && minutes > 0 ? `minutes ${Math.min(6, Math.max(2, minutes))}` : '',
     Number(b.bars) > 0 ? `= ${Math.round(Number(b.bars))} bars at ${bpm} BPM` : '',
     word(b.low, ['rumble', 'bass']) ? `low ${b.low}` : '',
-    word(b.synth, ['synth', 'sampler']) ? `synth ${b.synth}` : '',
+    word(b.synth, ['synth', 'loop', 'sampler']) ? `synth ${b.synth}` : '',
     word(b.vocal, ['ai', 'library', 'none']) ? `vocal ${b.vocal}` : '',
     word(b.loudness, ['club', 'hard']) ? `loudness ${b.loudness}` : '',
+    typeof b.genre === 'string' && GENRE_TEXT[b.genre] ? `genre ${b.genre} (${GENRE_TEXT[b.genre]})` : '',
   ].filter(Boolean);
   return `BUILD A NEW TUNE (scope "track"). The user already chose: ${parts.join(', ') || 'nothing'}. Keep these values in "build".`;
 }

@@ -25,12 +25,12 @@ export async function requestPlan(prompt: string, project: Project, samples: Sam
   const res = await fetch(ARRANGE_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-    body: JSON.stringify({ prompt, bpm: project.bpm, key: project.key, tracks: project.tracks.map((t) => {
+    body: JSON.stringify({ prompt, bpm: build?.bpm ?? project.bpm, key: project.key, tracks: project.tracks.map((t) => {
       // What is on the track: the arranger repeats the user's own loop / notes, so the model plans around them.
       const own = ownMaterial(t);
       const material = !own ? 'empty' : own.notes ? 'own MIDI pattern' : `own loop "${samples.find((x) => x.id === own.sampleId)?.name.replace(/\.[a-z0-9]{2,5}$/i, '') ?? 'sample'}"`;
       return { name: t.name, role: roleOf(t) ?? 'other', material };
-    }), library, samples: sampleList, ...(build ? { build: { ...build, bars: barsForMinutes(build.minutes, project.bpm) } } : {}), ...(references.length ? { references: references.map((r) => ({ name: r.name, bpm: r.bpm, bars: r.bars, structure: refStructureText(r.sections) })) } : {}) }),
+    }), library, samples: sampleList, ...(build ? { build: { ...build, bars: barsForMinutes(build.minutes, build.bpm ?? project.bpm) } } : {}), ...(references.length ? { references: references.map((r) => ({ name: r.name, bpm: r.bpm, bars: r.bars, structure: refStructureText(r.sections) })) } : {}) }),
   });
   if (!res.ok) throw new Error((await res.text().catch(() => '')) || `KI-Planung fehlgeschlagen (${res.status})`);
   const answer = (await res.json()) as { plan?: unknown; model?: string };
@@ -41,7 +41,8 @@ export async function requestPlan(prompt: string, project: Project, samples: Sam
   // Tempo and key change only when the text asks for them: a model likes to "suggest" a key, and that put the generated parts out of the
   // key of the user's own loops (they decide the key, `prepareArrange`).
   const asked = { key: !!keyFromPrompt(prompt) || /\b(tonart|key)\b/i.test(prompt), bpm: /\b(bpm|tempo)\b|\d\s*bpm\b/i.test(prompt) };
-  const kept = { ...parsed, key: asked.key ? parsed.key : undefined, bpm: asked.bpm ? parsed.bpm : undefined };
+  // The tempo the user chose in "Track bauen" (135..160) wins over everything else.
+  const kept = { ...parsed, key: asked.key ? parsed.key : undefined, bpm: build?.bpm ?? (asked.bpm ? parsed.bpm : undefined) };
   const plan = build && kept.build ? { ...kept, build: { ...kept.build, ...build } } : kept;
   return { ...plan, fx: withPromptKey(withUserWords(keepNamedSamples(plan.fx, prompt), prompt, samples), prompt), ...(typeof answer.model === 'string' ? { model: answer.model } : {}) };
 }

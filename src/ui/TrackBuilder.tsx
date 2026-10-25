@@ -8,6 +8,7 @@ import { ownMaterial, roleOf } from '../lib/arranger';
 import { trackKind } from '../lib/project';
 import { fetchMissingFx, type FxSources } from '../lib/fxDrive';
 import { errorText, getState, toast, useStore } from '../lib/store';
+import { BUILD_GENRES, DEFAULT_GENRE, GENRES, TEMPO_CHOICES, tempoHint, type BuildGenre } from '../lib/genre';
 import { DEFAULT_RECIPE, LOUDNESS_LUFS, SLOT_LABEL, barsForMinutes, durationText, type BuildRecipe, type Slot } from '../lib/trackBuild';
 import { addAiVocal, buildTune, mixAndMaster, type BuildOutcome, type MixReport } from '../lib/trackBuildRun';
 import { analyzeReference, type RefAnalysis } from '../lib/refRun';
@@ -21,9 +22,9 @@ import { SamplePicker } from './SamplePicker';
 // loudness), Gemini plans the structure, the styles, the synth sound and the vocal's text around it, and the app builds, mixes and
 // masters the tune (trackBuild.ts / trackBuildRun.ts). "Mix & Master" alone works on any project.
 
-type Picks = Pick<BuildRecipe, 'minutes' | 'low' | 'synth' | 'vocal' | 'loudness'>;
-// Kept while the app runs, like the sound sources.
-let chosen: Picks = { minutes: DEFAULT_RECIPE.minutes, low: DEFAULT_RECIPE.low, synth: DEFAULT_RECIPE.synth, vocal: DEFAULT_RECIPE.vocal, loudness: DEFAULT_RECIPE.loudness };
+type Picks = Pick<BuildRecipe, 'minutes' | 'low' | 'synth' | 'vocal' | 'loudness' | 'bpm'> & { genre: BuildGenre };
+// Kept while the app runs, like the sound sources. No tempo chosen = the project's tempo.
+let chosen: Picks = { minutes: DEFAULT_RECIPE.minutes, low: DEFAULT_RECIPE.low, synth: DEFAULT_RECIPE.synth, vocal: DEFAULT_RECIPE.vocal, loudness: DEFAULT_RECIPE.loudness, genre: DEFAULT_GENRE, bpm: undefined };
 // The reference tunes and which one is followed exactly (null = Gemini blends them); kept while the app runs.
 let chosenRefs: RefAnalysis[] = [];
 let chosenFollow: number | null = null;
@@ -46,7 +47,7 @@ export async function runBuildFlow(plan: ArrangePlan, sources: FxSources, refs: 
   const recipe = plan.build ?? DEFAULT_RECIPE;
   const { project } = getState();
   const bars = barsForMinutes(recipe.minutes, plan.bpm ?? project.bpm);
-  const parts = ['Kick (fertiges Kick-Sample)', 'Offbeat Hat', 'Top Loop', recipe.synth === 'sampler' ? 'Synth (Sampler)' : 'Synth', ...(recipe.vocal !== 'none' ? ['Vocals'] : [])];
+  const parts = ['Kick (fertiges Kick-Sample)', 'Offbeat Hat', 'Top Loop', recipe.synth === 'sampler' ? 'Synth (Sampler)' : recipe.synth === 'loop' ? 'Synth-Loop' : 'Synth', ...(recipe.vocal !== 'none' ? ['Vocals'] : [])];
   if (project.tracks.some((t) => t.clips.length > 0)) {
     const ok = await confirmDestructive(
       'Neuen Track bauen?',
@@ -94,6 +95,8 @@ export function BuildReportView({ report }: { report: BuildReport }) {
         <Txt key={n} style={[s.note, { color: C.muted }]}>{n}</Txt>
       ))}
       {outcome.result.missingSamples.length > 0 && <Txt style={[s.note, { color: C.muted }]}>{`Ohne passende Library-Samples geblieben: ${outcome.result.missingSamples.join(', ')}.`}</Txt>}
+      {outcome.result.pitched.length > 0 && <Txt style={s.note}>{`In die Tonart ${outcome.result.project.key} gepitcht: ${outcome.result.pitched.join(', ')}.`}</Txt>}
+      {outcome.result.rolls.length > 0 && <Txt style={s.note}>{`Snare-Build aus „${outcome.result.rolls[0].sample}“ (1/2 → 1/4 → 1/8 → 1/16) bei Takt ${outcome.result.rolls.map((r) => r.bar).join(', ')}.`}</Txt>}
       {outcome.result.offKey.length > 0 && <Txt style={[s.note, { color: C.danger }]}>{`Passt nicht zur Tonart ${outcome.result.project.key}: ${outcome.result.offKey.join(', ')}. Das sind deine eigenen Loops, sie bleiben drin: tausch sie gegen einen Loop in passender Tonart oder lösch die Clips.`}</Txt>}
       {outcome.result.fx.length > 0 && <Txt style={s.note}>{`Übergänge: ${[...new Set(outcome.result.fx.map((f) => f.track))].map((t) => `${t} bei Takt ${outcome.result.fx.filter((f) => f.track === t).map((f) => f.bar).join(', ')}`).join(' · ')}`}</Txt>}
       {outcome.refs.length > 0 && <Txt style={s.note}>{`Referenzen: ${outcome.refs.map((r) => r.name).join(', ')} (stumm oben, zum Vergleichen einschalten).`}</Txt>}
@@ -118,7 +121,7 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
     chosen = { ...picks, ...p };
     setPicks(chosen);
   };
-  const bars = barsForMinutes(picks.minutes, project.bpm);
+  const bars = barsForMinutes(picks.minutes, picks.bpm ?? project.bpm);
   const samples = useStore((st) => st.samples);
   const [refs, setRefsState] = useState<RefAnalysis[]>(chosenRefs);
   const [follow, setFollowState] = useState<number | null>(chosenFollow);
@@ -226,8 +229,29 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
       <View style={s.row}>
         <Txt style={s.label}>Melodie</Txt>
         {chip('synth', 'synth', 'Synth')}
+        {chip('synth', 'loop', 'Sample-Loop')}
         {chip('synth', 'sampler', 'Sampler')}
       </View>
+      <View style={s.row}>
+        <Txt style={s.label}>Tempo</Txt>
+        <Chip variant={picks.bpm === undefined ? 'on' : 'ghost'} onPress={() => set({ bpm: undefined })} accessibilityLabel="Tempo wie das Projekt">
+          {`Projekt (${project.bpm})`}
+        </Chip>
+        {TEMPO_CHOICES.map((t) => (
+          <Chip key={t} variant={picks.bpm === t ? 'on' : 'ghost'} onPress={() => set({ bpm: t })} accessibilityLabel={`${t} BPM`}>
+            {`${t}`}
+          </Chip>
+        ))}
+      </View>
+      <View style={s.row}>
+        <Txt style={s.label}>Genre</Txt>
+        {BUILD_GENRES.map((g) => (
+          <Chip key={g} variant={picks.genre === g ? 'on' : 'ghost'} onPress={() => set({ genre: g })} accessibilityLabel={GENRES[g].label}>
+            {GENRES[g].label}
+          </Chip>
+        ))}
+      </View>
+      <Txt style={s.note}>{`${tempoHint(picks.genre, picks.bpm ?? project.bpm)} Alle Spuren werden in die Tonart gebracht (ein Sample in anderer Tonart wird gepitcht). Vor jedem Drop kommt ein fertiger Snare-Build aus der Library, sonst baut ihn die App aus einem Snare-Sample (1/2, 1/4, 1/8, 1/16, zum Drop hin schneller).`}</Txt>
       <View style={s.row}>
         <Txt style={s.label}>Vocal</Txt>
         {chip('vocal', 'ai', 'AI-Vocal')}

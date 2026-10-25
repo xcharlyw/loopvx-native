@@ -3,6 +3,7 @@ import { arrange, candidates, findFxSample, materialKey, offKeyLoops, ownMateria
 import { planSections, withUserWords } from './arrangePlan';
 import { applyPreset, presetById } from '../audio/presets';
 import { createProject, createTrack, trackSynth } from './project';
+import { rollHits } from './snareRoll';
 
 const sample = (id: string, category: Sample['category'], extra: Partial<Sample> = {}): Sample => ({ id, name: `${id}.wav`, category, addedAt: 1, ...extra });
 // The arranger adds no bass (Karl's kick samples carry it), so a bass here is a track the user made.
@@ -441,5 +442,107 @@ describe('playRanges (pre-drop gap, vocal chops)', () => {
     expect(covered(31)).toBe(false); // the bar before drop 1 (bar 32)
     expect(covered(30)).toBe(true);
     expect(covered(32)).toBe(true);
+  });
+});
+
+describe('all tracks in key (Karl: "if not, pitch the sample so the tune fits")', () => {
+  const project = (): Project => {
+    const p = base();
+    const [kick, top, synth, vocal] = p.tracks;
+    return {
+      ...p,
+      key: 'E minor',
+      bpm: 150,
+      tracks: [
+        { ...kick, clips: [{ id: 'k', sampleId: 'kloop', start: 0, length: 4, offset: 0 }] },
+        { ...top, clips: [] },
+        { ...synth, clips: [{ id: 's', sampleId: 'synthloop', start: 0, length: 4, offset: 0 }] },
+        { ...vocal, clips: [] },
+        p.tracks[4],
+      ],
+    };
+  };
+  const loopSeconds = (240 / 150) * 4;
+  const library = [
+    sample('kloop', 'kick', { name: 'Kick Loop 150.wav', bpm: 150, duration: loopSeconds }),
+    sample('synthloop', 'synth', { name: 'Synth Loop 150 F#min.wav', bpm: 150, key: 'F# minor', duration: loopSeconds }),
+    sample('voc', 'vocal', { name: 'Vocal 150 Emin.wav', bpm: 150, key: 'E minor', duration: loopSeconds }),
+    sample('voc2', 'vocal', { name: 'Vocal Hook 140 Emin.wav', bpm: 140, key: 'E minor', duration: loopSeconds }),
+  ];
+
+  it('pitches a synth loop in another key by the fewest semitones and says so', () => {
+    const r = arrange(project(), library, { ...opts, addMissingTracks: false });
+    const synth = r.project.tracks[2];
+    expect(synth.clips.length).toBeGreaterThan(0);
+    expect(synth.clips.every((c) => c.pitch === -2)).toBe(true); // F# minor -> E minor
+    expect(r.pitched).toEqual([`${synth.name} (F# minor −2)`]);
+    expect(r.offKey).toEqual([]);
+  });
+
+  it('leaves a loop without a key alone', () => {
+    const r = arrange(project(), library, { ...opts, addMissingTracks: false });
+    expect(r.project.tracks[0].clips.every((c) => c.pitch === undefined)).toBe(true);
+  });
+
+  it('merges the loop repeats of a pitched part into long clips (one voice per run, not one per loop)', () => {
+    const pitched = arrange(project(), library, { ...opts, addMissingTracks: false }).project.tracks[2];
+    const plain = arrange({ ...project(), key: 'F# minor' }, library, { ...opts, addMissingTracks: false }).project.tracks[2];
+    expect(pitched.clips.length).toBeLessThan(plain.clips.length / 2);
+    // the same bars sound either way
+    const bars = (cs: Track['clips']) => cs.reduce((n, c) => n + c.length, 0);
+    expect(bars(pitched.clips)).toBeCloseTo(bars(plain.clips), 6);
+    expect(pitched.clips.every((c) => c.length % 4 === 0)).toBe(true); // always whole loops
+  });
+
+  it('keeps a loop that is in key at its own tempo, and stretches one a re-pitch warp would move out of key', () => {
+    const inKey = { ...project(), key: 'F# minor' as const };
+    expect(arrange(inKey, library, { ...opts, addMissingTracks: false }).project.tracks[2].clips.every((c) => c.pitch === undefined)).toBe(true);
+    const slower = { ...inKey, bpm: 138 };
+    const r = arrange(slower, library, { ...opts, addMissingTracks: false });
+    expect(r.project.tracks[2].clips.every((c) => c.pitch === 0)).toBe(true); // pitch 0 = time-stretched, key kept
+    expect(r.pitched).toEqual([]);
+  });
+
+  it('pitches the vocal the kit picked', () => {
+    const vocal = sample('kv', 'vocal', { name: 'Vocal 150 Fm.wav', bpm: 150, key: 'F minor', duration: loopSeconds });
+    const r = arrange(project(), [...library, vocal], { ...opts, addMissingTracks: false, kit: { vocal } });
+    const track = r.project.tracks[3];
+    expect(track.clips.length).toBeGreaterThan(0);
+    expect(track.clips.every((c) => c.pitch === -1)).toBe(true); // F minor -> E minor
+    expect(r.pitched.some((x) => x.includes('F minor −1'))).toBe(true);
+  });
+
+  it('pitches an effect with a key in its name, a one-shot impact too', () => {
+    const fxLib = [sample('riser', 'synth', { name: 'Riser Fmin.wav', key: 'F minor', bpm: 150, duration: 6.4 }), sample('hit', 'kick', { name: 'Impact Hit Fmin One Shot.wav', key: 'F minor', duration: 0.5 })];
+    const r = arrange(project(), fxLib, { ...opts, fxOnly: true, fx: [{ kind: 'riser', bar: 8, search: ['riser'] }, { kind: 'impact', bar: 16, search: ['impact'] }] });
+    const risers = r.project.tracks.find((t) => t.name === 'Riser FX')!;
+    expect(risers.clips[0].pitch).toBe(-1);
+    expect(r.project.tracks.find((t) => t.name === 'Impact FX')!.clips[0].pitch).toBe(-1); // one clip, so one cheap voice
+  });
+});
+
+describe('snare build from a snare sample', () => {
+  const p = (): Project => {
+    const x = base();
+    return { ...x, tracks: x.tracks.map((t) => ({ ...t, clips: [] })) };
+  };
+  const snare = sample('snare', 'top', { name: 'Hard Snare 01.wav', duration: 0.3 });
+
+  it('puts the roll on the Snare Build track, replacing an earlier one at the same place', () => {
+    const rolls = [{ sampleId: 'snare', bar: 28, bars: 4, hitBars: 0.1 }];
+    const once = arrange(p(), [snare], { ...opts, addMissingTracks: false, rolls });
+    const track = once.project.tracks.find((t) => t.name === 'Snare Build')!;
+    expect(once.added).toContain('Snare Build');
+    expect(track.clips).toHaveLength(rollHits(4).length);
+    expect(once.rolls).toEqual([{ track: 'Snare Build', bar: 29, bars: 4, sample: 'Hard Snare 01' }]);
+    const twice = arrange(once.project, [snare], { ...opts, addMissingTracks: false, rolls });
+    expect(twice.project.tracks.find((t) => t.name === 'Snare Build')!.clips).toHaveLength(rollHits(4).length);
+  });
+
+  it('is not an arranger role: a later arrangement does not repeat the roll as a loop', () => {
+    const once = arrange(p(), [snare], { ...opts, addMissingTracks: false, rolls: [{ sampleId: 'snare', bar: 28, bars: 4, hitBars: 0.1 }] });
+    const track = once.project.tracks.find((t) => t.name === 'Snare Build')!;
+    expect(roleOf(track)).toBeUndefined();
+    expect(roleOf({ ...track, name: 'Anything', built: 'fx' })).toBeUndefined();
   });
 });

@@ -65,7 +65,7 @@ async function voiceReady(src: Voice): Promise<void> {
 }
 
 const usesStretch = (project: Project, samples: Map<string, Sample>) =>
-  project.tracks.some((t) => t.clips.some((c) => samples.get(c.sampleId)?.warp === 'stretch'));
+  project.tracks.some((t) => t.clips.some((c) => c.pitch !== undefined || samples.get(c.sampleId)?.warp === 'stretch'));
 
 const LOOKAHEAD = 1.5; // seconds of audio scheduled ahead
 /** The arrangement is scheduled in pieces of this many bars, each queued shortly before it plays: a whole 128-bar track at once is thousands of voices and freezes a phone. */
@@ -82,12 +82,17 @@ function startVoice(
   when: number,
   offsetBars: number,
   durationBars: number | null,
+  /** A clip with a pitch (also 0) is time-stretched and shifted by that many semitones: it sits in the project's key whatever the tempo. */
+  semitones?: number,
 ): AudioBufferSourceNode {
   const rate = warpRate(projectBpm, sample.bpm);
+  const shift = semitones === undefined || !Number.isFinite(semitones) ? undefined : Math.max(-12, Math.min(12, semitones));
   // 'stretch' keeps the pitch: the library's time-stretcher (Signalsmith Stretch on web).
-  const src = ctx.createBufferSource({ pitchCorrection: sample.warp === 'stretch' && Math.abs(rate - 1) > 1e-4 });
+  const src = ctx.createBufferSource({ pitchCorrection: shift !== undefined || (sample.warp === 'stretch' && Math.abs(rate - 1) > 1e-4) });
   src.buffer = buffer;
   src.playbackRate.value = rate;
+  // With the stretcher on, `detune` (cents) is the pitch shift: the tempo stays.
+  if (shift) src.detune.value = shift * 100;
   src.loop = true;
   src.loopStart = 0;
   src.loopEnd = loopEndSeconds(buffer.duration, sample.bpm);
@@ -599,7 +604,7 @@ function scheduleWindow(
         g.connect(dest);
         dest = g;
       }
-      sources.push(startVoice(ctx, buffer, sample, project.bpm, dest, when, plan.offsetBars, plan.durationBars));
+      sources.push(startVoice(ctx, buffer, sample, project.bpm, dest, when, plan.offsetBars, plan.durationBars, clip.pitch));
     }
   }
   return sources;

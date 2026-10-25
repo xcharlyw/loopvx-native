@@ -2,11 +2,13 @@ import { SUGGESTED_PRESET, applyPreset, presetById } from '../audio/presets';
 import { sampleLengthBars } from '../audio/timing';
 import type { Clip, Note, Project, Sample, Track } from '../types';
 import { isMaterial, type Kit } from './kit';
+import { clipPitchFor, pitchText, pitchToKey } from './keyFit';
 import { isRecording, keyPitch, keysFit } from './libraryFilter';
 import { withMarkers } from './markers';
 import { drumHitOf, hitClips, isOneShot, sampleBars } from './oneShots';
 import { generatePattern, seededRandom, type PatternStyle } from './patterns';
 import { createMidiClip, createTrack, projectHarmony, trackKind, trackSynth, uid } from './project';
+import { SNARE_TRACK, rollClips, type SnareRoll } from './snareRoll';
 
 // The arranger: from the tracks and the library it lays out a whole hard techno track (intro, build, drop, break,
 // second build and drop, outro) with clips, MIDI grooves and automation. Rule based and seeded: the same seed gives
@@ -53,7 +55,7 @@ export type Role = 'drums' | 'bass' | 'lead' | 'pad' | 'kickLoop' | 'topLoop' | 
 
 /** What a track does in the arrangement, judged from its kind, instrument and category; undefined for a track the arranger leaves alone. */
 export function roleOf(track: Track): Role | undefined {
-  if (track.reference) return undefined;
+  if (track.reference || track.built === 'fx') return undefined;
   if (trackKind(track) === 'audio') {
     if (track.category === 'kick') return 'kickLoop';
     if (track.category === 'top') return 'topLoop';
@@ -63,7 +65,7 @@ export function roleOf(track: Track): Role | undefined {
     if (/vocal|vox|voice|stimme|acapella/i.test(track.name)) return 'vocal';
     if (/kick|bass|rumble/i.test(track.name)) return 'kickLoop';
     if (/top|hat|perc|groove|drum|shaker|clap/i.test(track.name)) return 'topLoop';
-    if (/fx|impact|riser|crash|sweep/i.test(track.name)) return undefined; // effect tracks keep their single hits
+    if (/fx|impact|riser|crash|sweep|snare build/i.test(track.name)) return undefined; // effect tracks keep their single hits
     return ownMaterial(track) ? 'synthLoop' : undefined;
   }
   const synth = trackSynth(track);
@@ -235,6 +237,8 @@ export interface ArrangeOptions {
   fxOnly?: boolean;
   /** The sound kit (kit.ts): empty audio tracks of a category get exactly its sample instead of the best library candidate. */
   kit?: Kit;
+  /** Snare builds into the drops, made from a snare sample (the library had no ready-made snare build): on the "Snare Build" track. */
+  rolls?: SnareRoll[];
 }
 
 export interface ArrangeResult {
@@ -248,6 +252,10 @@ export interface ArrangeResult {
   fxMissing: string[];
   /** The user's own melodic loops whose key (from the name) does not mix with the project key: "Vocals (D# minor)". */
   offKey: string[];
+  /** Tracks whose samples were pitched into the project key: "Vocals (D minor +3)". */
+  pitched: string[];
+  /** The snare builds that were made from a snare sample (bar is 1-based, as shown). */
+  rolls: { track: string; bar: number; bars: number; sample: string }[];
 }
 
 /** The tracks the arranger adds where a role is missing, with fader levels that sit together (no bass: Karl's kick samples carry the low end). */
@@ -402,7 +410,9 @@ function placeFx(tracksIn: Track[], project: Project, samples: Sample[], hits: F
     }
     const bars = hit.length ?? (found.duration ? sampleLengthBars(found.duration, project.bpm, found.bpm) : 2);
     const length = Math.max(0.25, Math.min(128, Math.round(bars * 16) / 16));
-    const clip: Clip = { id: uid(), sampleId: found.id, start: hit.bar, length, offset: 0 };
+    // A pitched effect (a riser or impact with a key in its name) sits in the project key like everything else.
+    const fitted = clipPitchFor(found, project.bpm, project.key);
+    const clip: Clip = { id: uid(), sampleId: found.id, start: hit.bar, length, offset: 0, ...(fitted !== undefined ? { pitch: fitted } : {}) };
     let at = tracks.findIndex((t) => trackKind(t) === 'audio' && t.name.toLowerCase() === name.toLowerCase());
     if (at < 0) {
       tracks.push(createTrack('other', project.sceneCount, name, 'audio'));
@@ -416,6 +426,75 @@ function placeFx(tracksIn: Track[], project: Project, samples: Sample[], hits: F
   return { tracks, added, fx, fxMissing };
 }
 
+/** Runs of identical consecutive loop clips (same sample, pitch and gain, each a whole number of loops long) as one long clip: it loops itself. */
+function mergeRuns(clips: Clip[], loopBars: (c: Clip) => number | undefined): Clip[] {
+  const sorted = [...clips].sort((a, b) => a.start - b.start);
+  const out: Clip[] = [];
+  for (const c of sorted) {
+    const prev = out[out.length - 1];
+    const loop = loopBars(c);
+    const loops = prev && loop ? prev.length / loop : 0;
+    const same = prev && !prev.notes && !c.notes && prev.sampleId === c.sampleId && prev.pitch === c.pitch && prev.pitch !== undefined && prev.offset === 0 && c.offset === 0 && prev.gainDb === c.gainDb;
+    const plain = prev && !prev.fadeIn && !prev.fadeOut && !c.fadeIn && !c.fadeOut && !prev.muted && !c.muted;
+    if (prev && same && plain && Math.abs(prev.start + prev.length - c.start) < 1e-6 && loops >= 0.99 && Math.abs(loops - Math.round(loops)) < 0.01 && c.length <= loop! + 1e-6) {
+      out[out.length - 1] = { ...prev, length: prev.length + c.length };
+    } else out.push(c);
+  }
+  return out;
+}
+
+/**
+ * Puts the audio clips of the tracks the arranger lays out in the project's key (keyFit.ts): a sample with a known key gets the `pitch` that
+ * brings it there (which also time-stretches it, so a tempo change keeps the key); drum one-shots are left alone. Returns the tracks and
+ * the names of the ones that were transposed.
+ */
+export function fitToKey(tracks: Track[], samples: Sample[], project: Pick<Project, 'bpm' | 'key'>): { tracks: Track[]; pitched: string[] } {
+  const byId = new Map(samples.map((x) => [x.id, x]));
+  const pitched: string[] = [];
+  const out = tracks.map((t) => {
+    if (trackKind(t) !== 'audio' || !roleOf(t) || t.frozen) return t;
+    let shift: string | undefined;
+    const clips = t.clips.map((c) => {
+      const sample = c.notes ? undefined : byId.get(c.sampleId);
+      if (!sample || !keyPitch(sample.key) || isOneShot(sample, project.bpm)) return c;
+      const p = clipPitchFor(sample, project.bpm, project.key);
+      if (p === undefined) {
+        if (c.pitch === undefined) return c;
+        const { pitch: _old, ...rest } = c; // a pitch from an earlier run that is not needed any more
+        return rest;
+      }
+      if (p !== 0) shift ??= `${t.name} (${sample.key} ${pitchText(p)})`;
+      return { ...c, pitch: p };
+    });
+    if (shift) pitched.push(shift);
+    const loop = (c: Clip) => {
+      const s = byId.get(c.sampleId);
+      return s?.duration ? sampleLengthBars(s.duration, project.bpm, s.bpm) : undefined;
+    };
+    return { ...t, clips: mergeRuns(clips, loop) };
+  });
+  return { tracks: out, pitched };
+}
+
+/** Puts the snare builds (made from a snare sample) on the "Snare Build" track: one short clip per hit, replacing a build already there. */
+function placeRolls(tracksIn: Track[], project: Project, samples: Sample[], rolls: SnareRoll[]): { tracks: Track[]; added: string[]; placed: ArrangeResult['rolls'] } {
+  const tracks = [...tracksIn];
+  const added: string[] = [];
+  const placed: ArrangeResult['rolls'] = [];
+  for (const roll of rolls) {
+    let at = tracks.findIndex((t) => trackKind(t) === 'audio' && t.name.toLowerCase() === SNARE_TRACK.toLowerCase());
+    if (at < 0) {
+      tracks.push(createTrack('other', project.sceneCount, SNARE_TRACK, 'audio'));
+      added.push(SNARE_TRACK);
+      at = tracks.length - 1;
+    }
+    const end = roll.bar + roll.bars;
+    tracks[at] = { ...tracks[at], clips: [...tracks[at].clips.filter((c) => c.start < roll.bar - 1e-6 || c.start >= end - 1e-6), ...rollClips(roll)] };
+    placed.push({ track: SNARE_TRACK, bar: roll.bar + 1, bars: roll.bars, sample: samples.find((x) => x.id === roll.sampleId)?.name.replace(/\.[a-z0-9]{2,5}$/i, '') ?? 'Snare' });
+  }
+  return { tracks, added, placed };
+}
+
 /**
  * Lays out the arrangement on `project`. A track's own material (its first playing clip) is repeated over the sections its role plays in;
  * empty tracks get a library sample (audio) or a generated pattern (MIDI). The old clips are replaced; tracks keep their instruments and effects (a
@@ -426,7 +505,7 @@ export function arrange(project: Project, samples: Sample[], opts: ArrangeOption
   // Only effects: the arrangement stays exactly as it is (no clips replaced, no tracks added, no markers or loop changed).
   if (opts.fxOnly) {
     const only = placeFx(project.tracks, project, samples, opts.fx ?? [], rand);
-    return { project: { ...project, tracks: only.tracks }, sections: [], added: only.added, missingSamples: [], fx: only.fx, fxMissing: only.fxMissing, offKey: [] };
+    return { project: { ...project, tracks: only.tracks }, sections: [], added: only.added, missingSamples: [], fx: only.fx, fxMissing: only.fxMissing, offKey: [], pitched: [], rolls: [] };
   }
   const sections = opts.sections?.length ? opts.sections : sectionsFor(opts.length ?? 128);
   const end = sections.reduce((e, sec) => Math.max(e, sec.start + sec.bars), 0);
@@ -460,17 +539,25 @@ export function arrange(project: Project, samples: Sample[], opts: ArrangeOption
     return next;
   });
 
+  // Everything in the project key: a sample with a known key that does not play in it is pitched (and merged into long clips, one voice
+  // per run instead of one per loop).
+  const fitted = fitToKey(tracks, samples, project);
+  tracks = fitted.tracks;
+
   const placed = placeFx(tracks, project, samples, opts.fx ?? [], rand);
   tracks = placed.tracks;
   added.push(...placed.added);
   const { fx, fxMissing } = placed;
+  const rolled = placeRolls(tracks, project, samples, opts.rolls ?? []);
+  tracks = rolled.tracks;
+  added.push(...rolled.added);
 
   // With the 909 playing the kick, bass, lead and pad pump on its real kick hits (a sidechain) instead of on every beat.
   const drums = !kickLoop ? tracks.find((t) => roleOf(t) === 'drums') : undefined;
   if (drums) tracks = tracks.map((t) => (['bass', 'lead', 'pad'].includes(roleOf(t) ?? '') && t.fx?.pump && !t.fx.pumpFrom ? { ...t, fx: { ...t.fx, pumpFrom: drums.id } } : t));
   // The sections become markers in the ruler, so the structure stays visible.
   const marked = withMarkers({ ...project, tracks, loop: { enabled: false, start: 0, end } }, sections.map((s) => ({ bar: s.start, name: s.label })));
-  return { project: marked, sections, added, missingSamples, fx, fxMissing, offKey: offKeyLoops(marked, samples) };
+  return { project: marked, sections, added, missingSamples, fx, fxMissing, offKey: offKeyLoops(marked, samples), pitched: fitted.pitched, rolls: rolled.placed };
 }
 
 /** Own melodic loops (synth, vocal) whose known key does not mix with the project key: they stay (the user's choice), but are named. */
@@ -480,7 +567,8 @@ export function offKeyLoops(project: Project, samples: Sample[]): string[] {
     if (trackKind(t) !== 'audio' || !['synthLoop', 'vocal'].includes(roleOf(t) ?? '')) continue;
     const own = ownMaterial(t);
     const key = own?.sampleId ? samples.find((x) => x.id === own.sampleId)?.key : undefined;
-    if (key && !keysFit(key, project.key)) out.push(`${t.name} (${key})`);
+    // A loop the arranger pitched into the key is in key; one that still needs a shift (pitched by hand, or not touched) is named.
+    if (key && pitchToKey(key, project.key) !== (own?.pitch ?? 0) && !keysFit(key, project.key)) out.push(`${t.name} (${key})`);
   }
   return out;
 }

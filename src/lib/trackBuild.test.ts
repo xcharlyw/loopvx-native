@@ -4,6 +4,7 @@ import { lufsOf } from '../audio/lufs';
 import { presetById } from '../audio/presets';
 import type { Project, Sample, Track } from '../types';
 import { arrange, roleOf } from './arranger';
+import { snareRolls } from './snareRoll';
 import { parsePlan, planSections } from './arrangePlan';
 import { createProject, createTrack, trackKind, trackSynth } from './project';
 import {
@@ -29,6 +30,7 @@ import {
   scaleSections,
   transitionHits,
   pickDrumShot,
+  pickSnareShot,
   pickSynthShot,
   trackWindow,
   withMasterChain,
@@ -57,6 +59,12 @@ describe('recipe', () => {
     const r = parseBuild({ minutes: 9, low: 'bass', synth: 'sampler', vocal: 'ai', loudness: 'club', sound: 'ht-hoover', vocalPrompt: ' dark female ', lyrics: ['Feel the night', 'Move'] });
     expect(r).toEqual({ minutes: 6, low: 'bass', synth: 'sampler', vocal: 'ai', loudness: 'club', sound: 'ht-hoover', vocalPrompt: 'dark female', lyrics: 'Feel the night\nMove' });
     expect(parseBuild({ minutes: 3.6, low: 'sub', sound: 'made-up' })).toEqual({ ...DEFAULT_RECIPE, minutes: 3.5 });
+  });
+
+  it('parseBuild knows the loop melody and the genres', () => {
+    expect(parseBuild({ synth: 'loop' }).synth).toBe('loop');
+    expect(parseBuild({ genre: 'trance' }).genre).toBe('trance');
+    expect(parseBuild({ genre: 'polka' }).genre).toBeUndefined();
   });
 
   it('every sound the AI may pick exists, and the server offers the same list', () => {
@@ -191,6 +199,85 @@ describe('buildSkeleton', () => {
     expect(trackSynth(synth).wave).toBe('sample');
     expect(trackSynth(synth).sampleId).toBe('s1');
     expect(roleOf(synth)).toBe('lead');
+  });
+});
+
+describe('a synth loop as the melody', () => {
+  const LOOPS: Sample[] = [...LIB, sample('sl', 'Synth Loop Fm 150.wav', 'synth', { bpm: 150, duration: 6.4, key: 'F minor' })];
+
+  it('makes an audio Synth Loop track the arranger fills with the kit loop', () => {
+    const { project, slots, notes } = buildSkeleton(base(), LOOPS, recipe({ synth: 'loop' }), { seed: 1 });
+    const synth = project.tracks.find((t) => t.id === slots.synth)!;
+    expect(trackKind(synth)).toBe('audio');
+    // the empty default synth track carries the loop: one synth loop track, no MIDI lead next to it
+    expect(project.tracks.filter((t) => roleOf(t) === 'synthLoop')).toHaveLength(1);
+    expect(project.tracks.some((t) => roleOf(t) === 'lead')).toBe(false);
+    expect(roleOf(synth)).toBe('synthLoop');
+    expect(synth.clips).toHaveLength(0);
+    expect(notes).toEqual([]);
+  });
+
+  it('keeps an own synth loop of the user', () => {
+    const p = base();
+    const own = p.tracks.find((t) => roleOf(t) === 'synthLoop')!;
+    p.tracks = p.tracks.map((t) => (t.id === own.id ? { ...t, clips: [{ id: 'c', sampleId: 'sl', start: 0, length: 4, offset: 0 }] } : t));
+    const { slots } = buildSkeleton(p, LOOPS, recipe({ synth: 'loop' }), { seed: 1 });
+    expect(slots.synth).toBe(own.id);
+  });
+
+  it('plays a synth instead and says so when the library has no synth loop', () => {
+    const { project, slots, notes } = buildSkeleton(base(), LIB, recipe({ synth: 'loop' }), { seed: 1 });
+    expect(trackKind(project.tracks.find((t) => t.id === slots.synth)!)).toBe('midi');
+    expect(notes.some((n) => /Kein Synth-Loop/.test(n))).toBe(true);
+  });
+
+  it('the arranged melody loop is pitched into the project key and the snare build lands before the drop', () => {
+    const sk = buildSkeleton({ ...base(), key: 'E minor' }, LOOPS, recipe({ synth: 'loop' }), { seed: 1 });
+    const sections = planSections({ sections: fitSections(DEFAULT_BUILD_SECTIONS, 128) });
+    const loop = LOOPS.find((x) => x.id === 'sl')!;
+    const snare = sample('sn', 'Hard Snare 01.wav', 'top', { duration: 0.3 });
+    const rolls = snareRolls(sections, { id: 'sn', bars: 0.1 });
+    const r = arrange(sk.project, [...LOOPS, snare], { seed: 1, addMissingTracks: false, sections, kit: { synth: loop }, rolls });
+    const synth = r.project.tracks.find((t) => t.id === sk.slots.synth)!;
+    expect(synth.clips.length).toBeGreaterThan(0);
+    expect(synth.clips.every((c) => c.pitch === -1)).toBe(true); // F minor -> E minor
+    const track = r.project.tracks.find((t) => t.name === 'Snare Build')!;
+    const drop = sections.find((x) => x.id === 'drop')!;
+    // the last roll hit is a 1/16 right before the drop, and nothing of the roll plays after it starts
+    const last = track.clips.filter((c) => c.start < drop.start).sort((a, b) => b.start - a.start)[0];
+    expect(last.start + 1 / 16).toBeCloseTo(drop.start, 6);
+    expect(track.clips.some((c) => c.start >= drop.start && c.start < drop.start + 1)).toBe(false);
+    expect(r.rolls).toHaveLength(2);
+  });
+
+  it('the genre picks the synth sound when the plan names none', () => {
+    const { project, slots } = buildSkeleton(base(), LIB, recipe({ genre: 'trance' }), { seed: 1 });
+    expect(trackSynth(project.tracks.find((t) => t.id === slots.synth)!).preset).toBe('tl-hard');
+    const named = buildSkeleton(base(), LIB, recipe({ genre: 'trance', sound: 'ht-hoover' }), { seed: 1 });
+    expect(trackSynth(named.project.tracks.find((t) => t.id === named.slots.synth)!).preset).toBe('ht-hoover');
+  });
+});
+
+describe('snare shot for the snare build', () => {
+  const lib = [
+    sample('a', 'Hard Snare 01.wav', 'top', { duration: 0.3 }),
+    sample('b', 'Snare Loop 150.wav', 'top', { bpm: 150, duration: 3.2 }),
+    sample('c', 'Clap 02.wav', 'top', { duration: 0.2 }),
+    sample('d', 'Snare Build 8 Bars.wav', 'top', { bpm: 150, duration: 12.8 }),
+    sample('e', 'Snare One Shot.wav', 'kick', { duration: 0.25 }),
+    sample('f', 'Snare Vox.wav', 'vocal', { duration: 0.3 }),
+  ];
+
+  it('takes a single snare hit: no loop, no ready-made build, no clap, no vocal', () => {
+    // without the named one-shot 'e', the only snare hit left is 'a' (the loop, the ready-made build, the clap and the vocal are out)
+    const rest = lib.filter((x) => x.id !== 'e');
+    const picked = new Set(Array.from({ length: 12 }, (_, i) => pickSnareShot(rest, 150, () => i / 12)?.id));
+    expect([...picked]).toEqual(['a']);
+  });
+
+  it('prefers a named one-shot and finds nothing without a snare', () => {
+    expect(pickSnareShot(lib, 150)?.id).toBe('e');
+    expect(pickSnareShot([lib[2], lib[1]], 150)).toBeUndefined();
   });
 });
 

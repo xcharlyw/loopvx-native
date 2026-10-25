@@ -1,5 +1,6 @@
-import { categoryHint } from '../audio/category';
-import type { Sample, SampleCategory } from '../types';
+import { categoryHint, typeHint } from '../audio/category';
+import type { Sample, SampleCategory, SampleType } from '../types';
+import { sampleTypeOf } from './sampleType';
 import { isMaterial } from './kit';
 
 // "Library neu einsortieren" (Karl: the old library should be labelled by the new rules too). Pure, tested. Only samples whose category
@@ -10,6 +11,9 @@ export interface ResortChange {
   sample: Sample;
   from: SampleCategory;
   to: SampleCategory;
+  /** The fine library type before and after (Kick, Bass, Snares, Schranz …), what the browser's chips show; undefined = "Sonstiges". */
+  fromType?: SampleType;
+  toType?: SampleType;
 }
 
 /** The rules before whole-word matching, kept to tell a label that came from a text fragment ("Stops" = top) from one that came from elsewhere. */
@@ -33,7 +37,7 @@ export function resortPlan(samples: Sample[]): ResortChange[] {
     if (sample.categorySet || !isMaterial(sample)) continue;
     const hint = categoryHint(sample.name, sample.folder);
     const to = hint ?? (sample.category !== 'other' && sample.category === legacyCategory(sample.name, sample.folder) ? 'other' : undefined);
-    if (to && to !== sample.category) out.push({ sample, from: sample.category, to });
+    if (to && to !== sample.category) out.push({ sample, from: sample.category, to, fromType: sampleTypeOf(sample), toType: typeHint(sample.name, sample.folder) ?? sampleTypeOf({ ...sample, category: to }) });
   }
   return out.sort((a, b) => a.sample.name.localeCompare(b.sample.name));
 }

@@ -1,10 +1,15 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { C, font } from '../../constants/theme';
+import { TYPE_LABEL } from '../../audio/category';
 import { CATEGORY_COLORS, CATEGORY_LABELS } from '../../lib/project';
+import type { SampleCategory, SampleType } from '../../types';
 import { applyResort, resortPlan, undoResort, type ResortChange } from '../../lib/resort';
 import { toast, upsertSamples, useStore } from '../../lib/store';
 import { Btn, Txt } from '../kit';
+
+/** The name the browser's chips use (Snares, Bass, Schranz …); "Sonstiges" when no fine type is known. */
+const label = (type: SampleType | undefined, category: SampleCategory) => (type ? TYPE_LABEL[type] : CATEGORY_LABELS[category]);
 
 /** "Library neu einsortieren": the samples the current rules would file differently, to check and untick before anything changes; undo afterwards. */
 export function ResortCard({ onClose }: { onClose: () => void }) {
@@ -48,14 +53,18 @@ export function ResortCard({ onClose }: { onClose: () => void }) {
       <ScrollView style={s.list} nestedScrollEnabled>
         {plan.map((c) => {
           const off = skip.has(c.sample.id);
+          // The fine type usually reads the same before and after (it comes from the name); then the group it was filed under is what changes.
+          const sameType = c.fromType === c.toType;
+          const from = sameType ? `${label(c.fromType, c.from)} · ${CATEGORY_LABELS[c.from]}` : label(c.fromType, c.from);
+          const to = sameType ? `${label(c.toType, c.to)} · ${CATEGORY_LABELS[c.to]}` : label(c.toType, c.to);
           return (
-            <Pressable key={c.sample.id} disabled={done} accessibilityLabel={`${c.sample.name}: ${CATEGORY_LABELS[c.from]} zu ${CATEGORY_LABELS[c.to]}`} onPress={() => toggle(c.sample.id)} style={[s.row, off && s.rowOff]}>
+            <Pressable key={c.sample.id} disabled={done} accessibilityLabel={`${c.sample.name}: ${from} zu ${to}`} onPress={() => toggle(c.sample.id)} style={[s.row, off && s.rowOff]}>
               <Txt numberOfLines={1} style={s.name}>
                 {c.sample.name}
               </Txt>
-              <Txt style={[s.tag, { color: CATEGORY_COLORS[c.from] }]}>{CATEGORY_LABELS[c.from]}</Txt>
+              <Txt style={[s.tag, { color: CATEGORY_COLORS[c.from] }]}>{from}</Txt>
               <Txt style={s.arrow}>→</Txt>
-              <Txt style={[s.tag, { color: CATEGORY_COLORS[c.to] }]}>{CATEGORY_LABELS[c.to]}</Txt>
+              <Txt style={[s.tag, { color: CATEGORY_COLORS[c.to] }]}>{to}</Txt>
             </Pressable>
           );
         })}

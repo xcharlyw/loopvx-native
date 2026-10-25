@@ -1,3 +1,4 @@
+import { driveErrorText } from './driveError';
 import { DRIVE_TOKEN_ENDPOINT } from '../config';
 import { COMPUTERS_ID, SHARED_ID, computerFolders } from './driveImport';
 import { getGoogleRefreshToken, getSession } from './supabase';
@@ -79,7 +80,7 @@ async function call(url: string, init: RequestInit = {}, retried = false): Promi
   if (/accessNotConfigured|has not been used|is disabled/i.test(body)) {
     throw new Error('Die Google-Drive-API ist im Google-Cloud-Projekt noch nicht aktiviert.');
   }
-  throw new Error(`Google Drive ${res.status}: ${body.slice(0, 200)}`);
+  throw new Error(driveErrorText(res.status, body));
 }
 
 const escapeQ = (v: string) => v.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -185,7 +186,7 @@ export async function uploadLarge(meta: DriveMeta, data: Uint8Array, mimeType: s
   const session = start.headers.get('location');
   if (!session) throw new Error('Google Drive hat keine Upload-Adresse geliefert');
   const put = await fetch(session, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: data as unknown as BodyInit });
-  if (!put.ok) throw new Error(`Google Drive ${put.status}: ${(await put.text()).slice(0, 200)}`);
+  if (!put.ok) throw new Error(driveErrorText(put.status, await put.text().catch(() => '')));
   return (await put.json()) as DriveFile;
 }
 

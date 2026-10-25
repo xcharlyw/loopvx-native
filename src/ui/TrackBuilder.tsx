@@ -8,13 +8,14 @@ import { ownMaterial, roleOf } from '../lib/arranger';
 import { trackKind } from '../lib/project';
 import { fetchMissingFx, type FxSources } from '../lib/fxDrive';
 import { errorText, getState, toast, useStore } from '../lib/store';
-import { BUILD_GENRES, DEFAULT_GENRE, GENRES, TEMPO_CHOICES, tempoHint, type BuildGenre } from '../lib/genre';
+import { BUILD_GENRES, DEFAULT_GENRE, GENRES, TEMPO, buildTempo, type BuildGenre } from '../lib/genre';
 import { DEFAULT_RECIPE, LOUDNESS_LUFS, SLOT_LABEL, barsForMinutes, durationText, type BuildRecipe, type Slot } from '../lib/trackBuild';
 import { addAiVocal, buildTune, mixAndMaster, type BuildOutcome, type MixReport } from '../lib/trackBuildRun';
 import { analyzeReference, type RefAnalysis } from '../lib/refRun';
 import { refStructureText } from '../lib/refTunes';
 import type { PlanSectionType } from '../lib/arrangePlan';
 import { confirmDestructive } from './confirm';
+import { Fader } from './Fader';
 import { Btn, Chip, Section, Txt } from './kit';
 import { SamplePicker } from './SamplePicker';
 
@@ -22,9 +23,9 @@ import { SamplePicker } from './SamplePicker';
 // loudness), Gemini plans the structure, the styles, the synth sound and the vocal's text around it, and the app builds, mixes and
 // masters the tune (trackBuild.ts / trackBuildRun.ts). "Mix & Master" alone works on any project.
 
-type Picks = Pick<BuildRecipe, 'minutes' | 'low' | 'synth' | 'vocal' | 'loudness' | 'bpm'> & { genre: BuildGenre };
-// Kept while the app runs, like the sound sources. No tempo chosen = the project's tempo.
-let chosen: Picks = { minutes: DEFAULT_RECIPE.minutes, low: DEFAULT_RECIPE.low, synth: DEFAULT_RECIPE.synth, vocal: DEFAULT_RECIPE.vocal, loudness: DEFAULT_RECIPE.loudness, genre: DEFAULT_GENRE, bpm: undefined };
+type Picks = Pick<BuildRecipe, 'minutes' | 'low' | 'synth' | 'vocal' | 'loudness'> & { genre: BuildGenre; bpm: number };
+// Kept while the app runs, like the sound sources. No tempo chosen yet = the project's tempo brought into 150..160.
+let chosen: Omit<Picks, 'bpm'> & { bpm?: number } = { minutes: DEFAULT_RECIPE.minutes, low: DEFAULT_RECIPE.low, synth: DEFAULT_RECIPE.synth, vocal: DEFAULT_RECIPE.vocal, loudness: DEFAULT_RECIPE.loudness, genre: DEFAULT_GENRE };
 // The reference tunes and which one is followed exactly (null = Gemini blends them); kept while the app runs.
 let chosenRefs: RefAnalysis[] = [];
 let chosenFollow: number | null = null;
@@ -46,12 +47,13 @@ export interface BuildReport {
 export async function runBuildFlow(plan: ArrangePlan, sources: FxSources, refs: RefAnalysis[] = [], follow: number | null = null): Promise<BuildReport | null> {
   const recipe = plan.build ?? DEFAULT_RECIPE;
   const { project } = getState();
-  const bars = barsForMinutes(recipe.minutes, plan.bpm ?? project.bpm);
+  const tempo = buildTempo(plan.bpm, recipe.bpm, project.bpm);
+  const bars = barsForMinutes(recipe.minutes, tempo);
   const parts = ['Kick (fertiges Kick-Sample)', 'Offbeat Hat', 'Top Loop', recipe.synth === 'sampler' ? 'Synth (Sampler)' : recipe.synth === 'loop' ? 'Synth-Loop' : 'Synth', ...(recipe.vocal !== 'none' ? ['Vocals'] : [])];
   if (project.tracks.some((t) => t.clips.length > 0)) {
     const ok = await confirmDestructive(
       'Neuen Track bauen?',
-      `${plan.summary ? `${plan.summary}\n\n` : ''}Die App legt ${parts.join(', ')} an, verteilt alles über ${bars} Takte (${durationText(bars, plan.bpm ?? project.bpm)}), mischt und mastert. ${refs.length ? `Der Aufbau folgt ${follow !== null && refs[follow] ? `„${refs[follow].name}“` : `deinen ${refs.length} Referenzen`}, sie liegen stumm oben zum Vergleichen. ` : ''}Spuren aus einem früheren „Track bauen“ werden neu gebaut, deine eigenen Loops und Vocals bleiben und werden mitverteilt, die Master-Kette wird ersetzt. Mit „Rückgängig“ (↩) kommst du zurück.`,
+      `${plan.summary ? `${plan.summary}\n\n` : ''}Die App legt ${parts.join(', ')} an, verteilt alles über ${bars} Takte bei ${tempo} BPM (${durationText(bars, tempo)}), mischt und mastert. ${refs.length ? `Der Aufbau folgt ${follow !== null && refs[follow] ? `„${refs[follow].name}“` : `deinen ${refs.length} Referenzen`}, sie liegen stumm oben zum Vergleichen. ` : ''}Spuren aus einem früheren „Track bauen“ werden neu gebaut, deine eigenen Loops und Vocals bleiben und werden mitverteilt, die Master-Kette wird ersetzt. Mit „Rückgängig“ (↩) kommst du zurück.`,
       'Bauen',
     );
     if (!ok) return null;
@@ -116,12 +118,13 @@ export function BuildReportView({ report }: { report: BuildReport }) {
 /** The "Track bauen" form: skeleton choices, then Gemini plans and the app builds. */
 export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { prompt: string; sources: FxSources; busy: boolean; setBusy: (b: boolean) => void; onReport: (r: BuildReport) => void }) {
   const project = useStore((st) => st.project);
-  const [picks, setPicks] = useState<Picks>(chosen);
+  const [picks, setPicks] = useState<Picks>(() => ({ ...chosen, bpm: buildTempo(chosen.bpm, getState().project.bpm) }));
   const set = (p: Partial<Picks>) => {
-    chosen = { ...picks, ...p };
-    setPicks(chosen);
+    const next: Picks = { ...picks, ...p, bpm: p.bpm ?? picks.bpm };
+    chosen = next;
+    setPicks(next);
   };
-  const bars = barsForMinutes(picks.minutes, picks.bpm ?? project.bpm);
+  const bars = barsForMinutes(picks.minutes, picks.bpm);
   const samples = useStore((st) => st.samples);
   const [refs, setRefsState] = useState<RefAnalysis[]>(chosenRefs);
   const [follow, setFollowState] = useState<number | null>(chosenFollow);
@@ -232,16 +235,10 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
         {chip('synth', 'loop', 'Sample-Loop')}
         {chip('synth', 'sampler', 'Sampler')}
       </View>
-      <View style={s.row}>
+      <View style={s.slider}>
         <Txt style={s.label}>Tempo</Txt>
-        <Chip variant={picks.bpm === undefined ? 'on' : 'ghost'} onPress={() => set({ bpm: undefined })} accessibilityLabel="Tempo wie das Projekt">
-          {`Projekt (${project.bpm})`}
-        </Chip>
-        {TEMPO_CHOICES.map((t) => (
-          <Chip key={t} variant={picks.bpm === t ? 'on' : 'ghost'} onPress={() => set({ bpm: t })} accessibilityLabel={`${t} BPM`}>
-            {`${t}`}
-          </Chip>
-        ))}
+        <Fader value={picks.bpm} min={TEMPO.min} max={TEMPO.max} onChange={(v) => set({ bpm: buildTempo(Math.round(v)) })} />
+        <Txt style={s.bpm}>{`${picks.bpm} BPM`}</Txt>
       </View>
       <View style={s.row}>
         <Txt style={s.label}>Genre</Txt>
@@ -251,7 +248,7 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
           </Chip>
         ))}
       </View>
-      <Txt style={s.note}>{`${tempoHint(picks.genre, picks.bpm ?? project.bpm)} Alle Spuren werden in die Tonart gebracht (ein Sample in anderer Tonart wird gepitcht). Vor jedem Drop kommt ein fertiger Snare-Build aus der Library, sonst baut ihn die App aus einem Snare-Sample (1/2, 1/4, 1/8, 1/16, zum Drop hin schneller).`}</Txt>
+      <Txt style={s.note}>{`Der Track wird bei ${TEMPO.min}–${TEMPO.max} BPM gebaut, nie bei einem anderen Tempo (das Projekt-Tempo wird ersetzt). Alle Spuren werden in die Tonart gebracht (ein Sample in anderer Tonart wird gepitcht). Vor jedem Drop kommt ein fertiger Snare-Build aus der Library, sonst baut ihn die App aus einem Snare-Sample (1/2, 1/4, 1/8, 1/16, zum Drop hin schneller).`}</Txt>
       <View style={s.row}>
         <Txt style={s.label}>Vocal</Txt>
         {chip('vocal', 'ai', 'AI-Vocal')}
@@ -263,7 +260,7 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
         {chip('minutes', 3, '3 min')}
         {chip('minutes', 3.5, '3,5 min')}
         {chip('minutes', 4, '4 min')}
-        <Txt style={[s.note, { marginBottom: 0 }]}>{`${bars} Takte · ${durationText(bars, project.bpm)}`}</Txt>
+        <Txt style={[s.note, { marginBottom: 0 }]}>{`${bars} Takte · ${durationText(bars, picks.bpm)}`}</Txt>
       </View>
       <View style={s.row}>
         <Txt style={s.label}>Master</Txt>
@@ -306,4 +303,6 @@ const s = StyleSheet.create({
   note: { color: C.muted, fontSize: 12, lineHeight: 17, marginBottom: 8 },
   label: { color: C.dim, fontSize: 12, width: 64 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8, alignItems: 'center' },
+  slider: { flexDirection: 'row', gap: 8, marginBottom: 8, alignItems: 'center' },
+  bpm: { color: C.text, fontSize: 13, width: 72, textAlign: 'right' },
 });

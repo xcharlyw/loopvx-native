@@ -5,7 +5,7 @@ import { lufsOf, peakDbOf } from '../audio/lufs';
 import type { Device, Project, Sample } from '../types';
 import { setCursor } from './actions';
 import { arrange, type ArrangeResult, type ArrangeStyles, type FxHit, type Section } from './arranger';
-import { genreOf } from './genre';
+import { buildTempo, genreOf } from './genre';
 import { planSections, type ArrangePlan } from './arrangePlan';
 import { prepareArrange } from './arrangePrep';
 import { startProgress } from './exportProgressRun';
@@ -109,7 +109,8 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   const recipe = plan.build ?? DEFAULT_RECIPE;
   const profile = genreOf(recipe.genre);
   const current = getState().project;
-  const bpm = plan.bpm ?? recipe.bpm ?? current.bpm;
+  // A tune is built at 150..160 BPM, never at another tempo: the chosen one, else the plan's, else the project's, brought into the range.
+  const bpm = buildTempo(recipe.bpm, plan.bpm, current.bpm);
   const seed = Math.floor(Math.random() * 2 ** 31);
   // Library vocals only when they were asked for: an AI vocal is made afterwards, "none" means none.
   // Only real pack material (no stems, renders, takes or generated voices: kit.ts).

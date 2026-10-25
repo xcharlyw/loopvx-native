@@ -970,3 +970,11 @@ Karl: "tell Kick Loop/Shot (finished, with bass or rumble) from Kick Punch, Rumb
 Kick that says nothing is finished. `isFinishedKick` (category kick + finished) is the only kick the arranger (`candidates`), the kit (`kitCandidates`, role kick) and the track builder
 (`pickDrumShot`, the skeleton's `hasKick`) take; `isLowEnd` (rumble, bass) is never the synth loop either. With no finished kick the Kick track stays empty and the result says so. The default
 audio track and category label is now **"Kick"** (`CATEGORY_LABELS.kick`, was "Kick + Bass"; stored projects keep their names). Library: kind tag on the row, kind filter chips, kind in the search text.
+
+## Category on load (`audio/category.ts`)
+
+`parseCategory(name, folder)` (used by `parseSampleName` for uploads, the Drive import, Splice and stems' tempo) files a new sample under Kick / Top / Synth / Vocal / Other by **whole words**, not text fragments
+(the old regexes made "Stops" a top loop, "That" a hat, "Override" a ride, "Sharp" an arp). camelCase and `_ - + .` split words. Order: "no kick / without kick / top loop / hat loop" phrases = top, vocal words, kick
+words (kick, bd, bassdrum, rumble), top words (hat, snare, clap, perc, ride, tom …), effect words (impact, riser, uplifter, sweep, crash, fx …) = Other, synth words (synth, lead, pluck, arp, screech, stab, pad, chord, hoover,
+reese, bass, sub, music, melody …), a lone "hook" = vocal. **The file name decides first**; the two nearest folders are read only when the name says nothing, so a pack folder ("Hard Vocal Pack") no longer labels its kicks.
+Only new loads are sorted this way; samples already in the library keep the category they have (the user may have set it by hand in the sample editor).

@@ -1,0 +1,63 @@
+import { parseCategory } from './category';
+
+describe('parseCategory', () => {
+  it('reads typical pack names', () => {
+    const cases: [string, string, ReturnType<typeof parseCategory>][] = [
+      ['003_PSP_PYREZ_HARD_TECHNO_PUNCH_KICK.wav', '', 'kick'],
+      ['RY_HADES_KICK_RUMBLE_LOOP_150.wav', '', 'kick'],
+      ['Kick Bass Loop 150.wav', '', 'kick'],
+      ['Rumble Loop 150.wav', '', 'kick'],
+      ['BD Loop 01.wav', '', 'kick'],
+      ['KickLoop_150.wav', '', 'kick'],
+      ['Sub Bass Loop 150 Fmin.wav', '', 'synth'],
+      ['ZEN_NST_160_drums_loop_no_kick_fiesta_E.wav', '', 'top'],
+      ['Top Loop 01 150.wav', '', 'top'],
+      ['Hat Loop 150.wav', '', 'top'],
+      ['Open Hat 03.wav', '', 'top'],
+      ['Snare Hit 02.wav', '', 'top'],
+      ['Clap_Shot.wav', '', 'top'],
+      ['002_PSP_PYREZ_MELODIC_SYNTH_LOOP_155_BPM_AMin.wav', '', 'synth'],
+      ['Screech Loop 160 Fmin.wav', '', 'synth'],
+      ['001_PSP_PYREZ_FULL_VOCAL_155_BPM_D#Min.wav', '', 'vocal'],
+      ['Acapella 150.wav', '', 'vocal'],
+      ['Impact 03.wav', '', 'other'],
+      ['SMPL_HBVC_160_FX_Uplifter.wav', '', 'other'],
+      ['Riser 8 Bars.wav', '', 'other'],
+    ];
+    for (const [name, folder, want] of cases) expect([name, parseCategory(name, folder)]).toEqual([name, want]);
+  });
+
+  it('does not take fragments inside other words', () => {
+    expect(parseCategory('Stops 01.wav')).toBe('other'); // "tops"
+    expect(parseCategory('What Is That.wav')).toBe('other'); // "hat"
+    expect(parseCategory('Override 03.wav')).toBe('other'); // "ride"
+    expect(parseCategory('Sharp Edge.wav')).toBe('other'); // "arp"
+    expect(parseCategory('Leader 01.wav')).toBe('other'); // "lead"
+    expect(parseCategory('Kickstart Pump.wav')).toBe('other'); // not a kick
+    expect(parseCategory('Embassy Pad.wav')).toBe('synth'); // pad, not "bass"
+  });
+
+  it('lets the file name win over a pack folder', () => {
+    expect(parseCategory('Kick 03.wav', 'Hard Vocal Pack')).toBe('kick');
+    expect(parseCategory('Rave Lead 150 Fmin.wav', 'PSP Kicks & Rumbles')).toBe('synth');
+  });
+
+  it('reads the nearest folders only when the name says nothing', () => {
+    expect(parseCategory('loop_01.wav', 'Synths')).toBe('synth');
+    expect(parseCategory('thing.wav', 'Kicks')).toBe('kick');
+    expect(parseCategory('03.wav', 'PSP Pack/Hats')).toBe('top');
+    expect(parseCategory('03.wav', 'PSP Pack/06 Impact Shots')).toBe('other');
+    // only the two nearest folders: a far-away pack name does not label a sample
+    expect(parseCategory('03.wav', 'Vocal Pack/Mixed/Sets')).toBe('other');
+  });
+
+  it('a lone hook is a vocal, a hook next to a synth word is a synth riff', () => {
+    expect(parseCategory('Hook 03.wav')).toBe('vocal');
+    expect(parseCategory('Rave Hook Lead 150.wav')).toBe('synth');
+  });
+
+  it('files nothing under a category when there is no hint', () => {
+    expect(parseCategory('0412.wav')).toBe('other');
+    expect(parseCategory('')).toBe('other');
+  });
+});

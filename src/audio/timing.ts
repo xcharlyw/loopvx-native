@@ -1,3 +1,4 @@
+import { parseCategory } from './category';
 import { BEATS_PER_BAR } from '../config';
 import type { Clip, Project, SampleCategory } from '../types';
 
@@ -214,14 +215,7 @@ export function parseBpm(name: string): number | undefined {
   return undefined;
 }
 
-export function parseCategory(name: string, folder = ''): SampleCategory {
-  const s = `${folder}/${name}`.toLowerCase();
-  if (/vocal|vox|acapella|a_cappella|hook|phrase|lyric/.test(s)) return 'vocal';
-  if (/no[_\s-]?kick|top[_\s-]?loop|tops?\b|_top_|hat|hihat|perc|ride|shaker|cymbal|clap/.test(s)) return 'top';
-  if (/kick|rumble/.test(s)) return 'kick';
-  if (/synth|lead|pluck|arp|screech|acid|stab|pad|chord|hoover|reese|bass|melod|music/.test(s)) return 'synth';
-  return 'other';
-}
+export { parseCategory };
 
 export function parseSampleName(name: string, folder = ''): ParsedName {
   const base = name.replace(/\.[a-z0-9]+$/i, '');

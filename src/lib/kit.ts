@@ -20,13 +20,15 @@ export type Kit = Partial<Record<KitRole, Sample>> & { key?: string };
 // Things in the library that are not material to build with: stems and splits of whole tunes, the app's own renders, takes,
 // generated vocals and spoken voices, shared copies.
 const NOT_FOLDER = /^(stems export|ai vocals|aufnahmen|eingefroren|konsolidiert|geteilt)(\/|$)/i;
+// Finished tunes (a Soundeo or Tunes folder): to listen to and to use as references, not material.
+const TUNE_FOLDER = /(^|\/)([^/]*soundeo[^/]*|tunes?)(\/|$)/i;
 const NOT_ID = /^(rec|vocal|freeze|cons|split\d?|kickedit|community):/;
 const NOT_NAME = /\b(tutorial|full ?mix|original mix|extended mix|radio edit|mixdown|stimme|ai vocal|preview)\b/i;
 const STEM_NAME = / - (drums|bass|synth \+ fx|keys|gitarre|vocal|kick|top loop|clap \+ snare|hihats|other)\.[a-z0-9]{2,5}$/i;
 
 /** A sample made to build tracks with (a pack loop or one-shot, an upload), not a stem, a render, a take or a generated voice. */
 export function isMaterial(s: Pick<Sample, 'id' | 'name' | 'folder'>): boolean {
-  return !NOT_ID.test(s.id) && !NOT_FOLDER.test(s.folder ?? '') && !NOT_NAME.test(s.name) && !STEM_NAME.test(s.name);
+  return !NOT_ID.test(s.id) && !NOT_FOLDER.test(s.folder ?? '') && !TUNE_FOLDER.test(s.folder ?? '') && !NOT_NAME.test(s.name) && !STEM_NAME.test(s.name);
 }
 
 /** Longest loop the arranger repeats; anything longer is a song part with its own arrangement (and its own empty bars). */

@@ -73,6 +73,7 @@ export const SHOT_PATTERN: Record<SampleType, number[]> = {
   ride: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875],
   perc: [3 / 16, 7 / 16, 10 / 16, 14 / 16],
   vocal: [0],
+  tune: [0],
   lead: [0],
   pad: [0],
   fx: [0],

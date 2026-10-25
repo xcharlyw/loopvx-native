@@ -290,7 +290,7 @@ export function PromptBar() {
     // On a phone the buttons stay round and small: wide pills covered the tracks and the session rows.
     return small ? (
       <View style={[s.fab, s.fabSm]}>
-        <Pressable accessibilityLabel="Arrangement-Generator" onPress={() => setState({ panel: 'arranger' })} style={s.fabRound}>
+        <Pressable accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })} style={s.fabRound}>
           <Sparkle size={18} />
         </Pressable>
         <Pressable accessibilityLabel="AI Vocals" onPress={() => setOpen(true)} style={[s.fabRound, s.fabMain]}>
@@ -300,9 +300,9 @@ export function PromptBar() {
       </View>
     ) : (
       <View style={[s.fab, { flexDirection: 'row', gap: 8 }]}>
-        <Btn accessibilityLabel="Arrangement-Generator" onPress={() => setState({ panel: 'arranger' })}>
+        <Btn accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })}>
           <Sparkle size={16} />
-          Arrangement
+          AI Arranger
         </Btn>
         <Btn kind="primary" onPress={() => setOpen(true)}>
           <Sparkle size={16} color={C.accentInk} />

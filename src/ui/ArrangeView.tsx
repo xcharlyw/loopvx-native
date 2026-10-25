@@ -18,7 +18,7 @@ import { Fader } from './Fader';
 import { usePlayhead, useSmall } from './hooks';
 import { Plus } from './icons';
 import { Mono, MsButton, ROW_SLOP, Txt } from './kit';
-import { tapX } from './events';
+import { layoutPx, tapX } from './events';
 import { ctxProps } from './ctxProps';
 import { useDrag, web, type DragPhase, type DragPoint } from './drag';
 import { cancelSampleDrag, endSampleDrag, overDropTarget, startSampleDrag, useDropTarget } from './dnd';
@@ -205,12 +205,15 @@ export function ArrangeView() {
           bandOrigin.current = null;
           contentRef.current?.measure((_x, _y, _w, _h, px, py) => {
             bandOrigin.current = { px, py };
-            setBand({ x0: g.x0 - px, y0: g.y0 - py, x1: g.x0 - px, y1: g.y0 - py });
+            // Pointer and box are in screen pixels; the band is drawn in the interface's own pixels (they differ with Anzeige < 100 %).
+            const x = layoutPx(g.x0 - px);
+            const y = layoutPx(g.y0 - py);
+            setBand({ x0: x, y0: y, x1: x, y1: y });
           });
         },
         onPanResponderMove: (_, g) => {
           const o = bandOrigin.current;
-          if (o) setBand((b) => (b ? { ...b, x1: g.moveX - o.px, y1: g.moveY - o.py } : b));
+          if (o) setBand((b) => (b ? { ...b, x1: layoutPx(g.moveX - o.px), y1: layoutPx(g.moveY - o.py) } : b));
         },
         onPanResponderRelease: () => {
           setBand((b) => {

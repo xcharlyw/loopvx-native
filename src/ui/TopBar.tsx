@@ -129,10 +129,11 @@ export function TopBar() {
           <Pill style={sm.pill} accessibilityLabel="Exportieren" onPress={() => setState({ panel: 'export' })}>
             <Export size={16} />
           </Pill>
+          <View style={s.break} />
+          {/* The library button sits on the left, right under the logo. */}
           <Pill style={sm.pill} accessibilityLabel="Sample-Library" onPress={() => setState({ panel: 'library' })}>
             <LibraryIcon size={16} />
           </Pill>
-          <View style={s.break} />
         </>
       )}
 

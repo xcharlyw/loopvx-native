@@ -3,7 +3,7 @@ import type { ScaleName } from './lib/melody';
 export type SampleCategory = 'kick' | 'top' | 'synth' | 'vocal' | 'other';
 
 /** The fine kind of a sample the library shows (audio/category.ts); the coarse `SampleCategory` is derived from it. */
-export type SampleType = 'kick' | 'bass' | 'rumble' | 'punch' | 'drums' | 'schranz' | 'body' | 'attack' | 'gate' | 'closedhat' | 'openhat' | 'top' | 'clap' | 'snare' | 'ride' | 'fx' | 'perc' | 'groove' | 'lead' | 'pad' | 'vocal';
+export type SampleType = 'kick' | 'bass' | 'rumble' | 'punch' | 'drums' | 'schranz' | 'body' | 'attack' | 'gate' | 'closedhat' | 'openhat' | 'top' | 'clap' | 'snare' | 'ride' | 'fx' | 'perc' | 'groove' | 'lead' | 'pad' | 'vocal' | 'tune';
 
 export interface Sample {
   id: string;

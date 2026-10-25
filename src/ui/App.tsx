@@ -157,10 +157,16 @@ function Shell() {
 
       {open && (
         <View style={[s.overlay, docked ? { left: layout.detail ? browserW : 0, right: 0, bottom: bottomH, height: layout.height } : { top: menuBar ? MENU_BAR_H : 0, left: 0, right: 0, bottom: 0 }]} pointerEvents="box-none">
-          <View style={docked ? s.dockRow : s.modalRow} pointerEvents="box-none">
-            {!docked && <Pressable style={s.backdrop} onPress={close} />}
-            {docked && !layout.detail && <View style={{ flex: 1 }} pointerEvents="none" />}
-            <View style={[s.sheet, docked ? s.sheetDocked : { paddingTop: insets.top, paddingBottom: insets.bottom }, layout.detail ? { flex: 1, borderTopLeftRadius: 0 } : { width: layout.width }]}>
+          <View style={docked ? s.dockRow : layout.center ? s.centerRow : s.modalRow} pointerEvents="box-none">
+            {!docked && !layout.modeless && <Pressable style={layout.center ? s.backdropFill : s.backdrop} onPress={close} />}
+            {(docked && !layout.detail) || layout.modeless ? <View style={{ flex: 1 }} pointerEvents="none" /> : null}
+            <View
+              style={[
+                s.sheet,
+                docked ? s.sheetDocked : layout.center ? [s.dialog, { maxHeight: Math.round(height * 0.86) }] : { paddingTop: insets.top, paddingBottom: insets.bottom },
+                layout.detail ? { flex: 1, borderTopLeftRadius: 0 } : { width: layout.width },
+              ]}
+            >
               {docked && sheetSize !== 'bar' && (
                 <View {...handle} accessibilityLabel="Fenstergröße ziehen" style={[s.grip, web({ touchAction: 'none', cursor: 'ns-resize' })]}>
                   <View style={s.gripPill} />
@@ -330,6 +336,9 @@ const s = StyleSheet.create({
   modalRow: { flex: 1, flexDirection: 'row' },
   dockRow: { flex: 1, flexDirection: 'row' },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
+  backdropFill: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.45)' },
+  centerRow: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  dialog: { borderWidth: 1, borderColor: C.line, borderRadius: 16, overflow: 'hidden' },
   sheet: { backgroundColor: C.bg2, borderLeftWidth: 1, borderLeftColor: C.line },
   grip: { position: 'absolute', top: 0, left: 0, right: 0, height: 18, zIndex: 20, alignItems: 'center', justifyContent: 'center' },
   gripPill: { width: 44, height: 4, borderRadius: 2, backgroundColor: C.dim },

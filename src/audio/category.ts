@@ -7,7 +7,7 @@ import type { SampleCategory, SampleType } from '../types';
 // The fine type (`SampleType`) is what the library shows and what decides the track a sample is loaded onto; the coarse category
 // (`SampleCategory`: kick / top / synth / vocal / other) is derived from it and is what the arranger works with.
 
-export const SAMPLE_TYPES: SampleType[] = ['kick', 'bass', 'rumble', 'punch', 'drums', 'schranz', 'body', 'attack', 'gate', 'closedhat', 'openhat', 'top', 'clap', 'snare', 'ride', 'fx', 'perc', 'groove', 'lead', 'pad', 'vocal'];
+export const SAMPLE_TYPES: SampleType[] = ['kick', 'bass', 'rumble', 'punch', 'drums', 'schranz', 'body', 'attack', 'gate', 'closedhat', 'openhat', 'top', 'clap', 'snare', 'ride', 'fx', 'perc', 'groove', 'lead', 'pad', 'vocal', 'tune'];
 
 /** Karl's names for the library and for the tracks a sample is loaded onto. */
 export const TYPE_LABEL: Record<SampleType, string> = {
@@ -32,6 +32,7 @@ export const TYPE_LABEL: Record<SampleType, string> = {
   lead: 'Leads',
   pad: 'Pads',
   vocal: 'Vocal',
+  tune: 'Tunes',
 };
 
 /**
@@ -60,6 +61,7 @@ export const TYPE_CATEGORY: Record<SampleType, SampleCategory> = {
   lead: 'synth',
   pad: 'synth',
   vocal: 'vocal',
+  tune: 'other', // a finished tune is neither a loop to build with nor a part of one
 };
 
 const words = (text: string): string[] =>
@@ -144,8 +146,14 @@ function typeOfWords(w: string[]): SampleType | undefined {
 /** How many folders above the file are read when the name says nothing (the pack folder up top is usually a brand, not a sound). */
 const FOLDER_DEPTH = 2;
 
+/** Finished tunes: a "Soundeo" / "Tunes" folder anywhere above the file, or a mix name ("… (Original Mix)", "Extended Mix", "Radio Edit", "Remix"). */
+const TUNE_FOLDER = /(^|\/)([^/]*soundeo[^/]*|tunes?)(\/|$)/i;
+const TUNE_NAME = /\b(original mix|extended mix|radio edit|club mix|remix|vip mix|dub mix)\b/i;
+export const isTune = (name: string, folder = ''): boolean => TUNE_FOLDER.test(folder) || TUNE_NAME.test(name.replace(/[_.]+/g, ' '));
+
 /** The type the name (else the nearest folders) names, or undefined when they say nothing at all. */
 export function typeHint(name: string, folder = ''): SampleType | undefined {
+  if (isTune(name, folder)) return 'tune';
   const byName = typeOfWords(words(name));
   if (byName) return byName;
   const parts = folder.split('/').filter(Boolean).reverse().slice(0, FOLDER_DEPTH);

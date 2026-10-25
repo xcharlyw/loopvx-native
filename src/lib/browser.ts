@@ -1,3 +1,5 @@
+import { TYPE_LABEL } from '../audio/category';
+import { sampleFormOf, sampleTypeOf } from './sampleType';
 import { DEVICE_DEFS, GROUP_LABELS, GROUP_ORDER } from '../audio/devices';
 import { DEVICE_PRESETS, type DevicePreset } from '../audio/devicepresets';
 import { ARP_PRESETS, SEQ_PRESETS, type ArpPreset, type SeqPreset } from '../audio/notefxPresets';
@@ -45,10 +47,22 @@ export function matchesAll(texts: (string | undefined)[], words: string[]): bool
   return words.every((w) => hay.includes(w));
 }
 
-/** What a sample can be found by: name, folder, category, key, tempo ("150", "150 bpm"), loop or one-shot. */
+/** What a sample can be found by: name, folder, category and type ("closed hihat"), key, tempo ("150", "150 bpm"), loop or shot, "favorit". */
 export function sampleTexts(s: Sample): string[] {
   const kind = kickKindOf(s);
-  return [s.name, s.folder, CATEGORY_LABELS[s.category], kind ? KICK_KIND_LABEL[kind] : undefined, s.key, s.bpm ? `${s.bpm} bpm loop` : 'one-shot oneshot'].filter((x): x is string => !!x);
+  const type = sampleTypeOf(s);
+  const form = sampleFormOf(s, s.bpm ?? 150);
+  return [
+    s.name,
+    s.folder,
+    CATEGORY_LABELS[s.category],
+    type ? TYPE_LABEL[type] : undefined,
+    kind ? KICK_KIND_LABEL[kind] : undefined,
+    s.key,
+    s.bpm ? `${s.bpm} bpm` : undefined,
+    form === 'loop' ? 'loop' : 'shot one-shot oneshot',
+    s.favorite ? 'favorit favorite ★' : undefined,
+  ].filter((x): x is string => !!x);
 }
 export const sampleMatches = (s: Sample, words: string[]) => matchesAll(sampleTexts(s), words);
 

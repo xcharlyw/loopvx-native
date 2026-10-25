@@ -1,10 +1,58 @@
-import type { SampleCategory } from '../types';
+import type { SampleCategory, SampleType } from '../types';
 
-// Which library category a sample belongs to, read from its file name and folder (Karl: "adjust the library sorting so a sample is
-// labelled correctly when I load it"). Pure, tested. The old check looked for fragments anywhere in the text, so "stops" was a top
-// loop ("tops"), "that" a hat, "override" a ride, "sharp" an arp, and a pack called "Vocal Pack" made every file a vocal. Now whole
-// words count (camelCase and "_" - + . split them), the file name decides first, and the folder only answers for a name that says
-// nothing (nearest folder first).
+// What a sample is, read from its file name and folder (Karl: "the library should be sorted like Kick, Bass, Rumble, Punch, Drums, Closed Hihat,
+// Open Hihat, Tops, Claps, Snares, Rides, Fx, Percussions, Grooves, Leads, Pads, Vocal"). Pure, tested. Whole words count (camelCase and
+// "_" - + . split them), not fragments: "Stops" is no top loop, "That" no hat, "Override" no ride. The file name decides first; the two nearest
+// folders answer only for a name that says nothing (a pack folder "Hard Vocal Pack" does not make its kicks vocals).
+// The fine type (`SampleType`) is what the library shows and what decides the track a sample is loaded onto; the coarse category
+// (`SampleCategory`: kick / top / synth / vocal / other) is derived from it and is what the arranger works with.
+
+export const SAMPLE_TYPES: SampleType[] = ['kick', 'bass', 'rumble', 'punch', 'drums', 'closedhat', 'openhat', 'top', 'clap', 'snare', 'ride', 'fx', 'perc', 'groove', 'lead', 'pad', 'vocal'];
+
+/** Karl's names for the library and for the tracks a sample is loaded onto. */
+export const TYPE_LABEL: Record<SampleType, string> = {
+  kick: 'Kick',
+  bass: 'Bass',
+  rumble: 'Rumble',
+  punch: 'Punch',
+  drums: 'Drums',
+  closedhat: 'Closed Hihat',
+  openhat: 'Open Hihat',
+  top: 'Tops',
+  clap: 'Claps',
+  snare: 'Snares',
+  ride: 'Rides',
+  fx: 'Fx',
+  perc: 'Percussions',
+  groove: 'Grooves',
+  lead: 'Leads',
+  pad: 'Pads',
+  vocal: 'Vocal',
+};
+
+/**
+ * The coarse category of each type. A full drum loop is "other", not a top loop: it carries its own kick, and on the Top Loop track it would
+ * play a second kick. A bass is "synth" like before (the arranger keeps low end out of the synth loops through `isLowEnd`).
+ */
+export const TYPE_CATEGORY: Record<SampleType, SampleCategory> = {
+  kick: 'kick',
+  punch: 'kick',
+  rumble: 'kick',
+  bass: 'synth',
+  drums: 'other',
+  closedhat: 'top',
+  openhat: 'top',
+  top: 'top',
+  clap: 'top',
+  snare: 'top',
+  ride: 'top',
+  perc: 'top',
+  groove: 'top',
+  fx: 'other',
+  lead: 'synth',
+  pad: 'synth',
+  vocal: 'vocal',
+};
 
 const words = (text: string): string[] =>
   text
@@ -16,45 +64,80 @@ const words = (text: string): string[] =>
 
 const set = (list: string) => new Set(list.split(' '));
 const VOCAL = set('vocal vocals vox acapella acappella accapella voice voices spoken speech rap chant chants shout shouts lyric lyrics phrase phrases');
-const KICK = set('kick kicks kik bd bassdrum kickdrum rumble rumbles rumbling');
-const TOP = set('hat hats hihat hihats hh openhat closedhat snare snares clap claps rim rimshot rimshots perc percs percussion shaker shakers tambourine ride cymbal cymbals tom toms conga congas bongo bongos tops toploop');
-const FX = set('impact impacts riser risers uplifter uplifters downlifter downlifters sweep sweeps whoosh fx sfx transition transitions crash atmos atmosphere texture textures ambience foley noise');
-const SYNTH = set('synth synths lead leads pluck plucks arp arps arpeggio arpeggios screech screeches acid stab stabs pad pads chord chords hoover hoovers reese bass basses bassline basslines sub subs melody melodies melodic music riff riffs saw keys piano organ string strings mentasm siren sirens');
+const KICK = set('kick kicks kik bd bassdrum kickdrum');
+const RUMBLE = set('rumble rumbles rumbling');
+const PUNCH = set('punch punchy punches');
+const HAT = set('hat hats hihat hihats hh');
+const OPEN_HAT = set('openhat openhats oh');
+const CLOSED_HAT = set('closedhat closedhats ch');
+const CLAP = set('clap claps');
+const SNARE = set('snare snares snr rim rimshot rimshots');
+const RIDE = set('ride rides cymbal cymbals');
+const TOP = set('top tops toploop toploops');
+const GROOVE = set('groove grooves');
+const PERC = set('perc percs percussion percussions shaker shakers tambourine tamb tom toms conga congas bongo bongos cowbell clave');
+const DRUMS = set('drum drums drumloop drumloops beat beats');
+const FX = set('impact impacts riser risers uplifter uplifters downlifter downlifters sweep sweeps whoosh fx sfx transition transitions crash crashes atmos atmosphere texture textures ambience foley noise');
+const BASS = set('bass basses bassline basslines sub subs 808 reese');
+const PAD = set('pad pads chord chords');
+const LEAD = set('synth synths lead leads pluck plucks arp arps arpeggio arpeggios screech screeches acid stab stabs hoover hoovers melody melodies melodic music riff riffs saw keys piano organ string strings mentasm siren sirens');
 
-/** Phrases across word borders: "no kick", "without kick", "top loop" and "drums loop no kick" are tops, not kicks. */
+/** Phrases across word borders: "no kick", "without kick" and "top loop" are tops, not kicks. */
 function noKickPhrase(w: string[]): boolean {
   const joined = ` ${w.join(' ')} `;
-  return / (no|without|minus|sans) kick /.test(joined) || / nokick /.test(joined) || / top (loop|loops) /.test(joined) || / (hat|hats|perc|percussion) (loop|loops) /.test(joined);
+  return / (no|without|minus|sans) kick /.test(joined) || / nokick /.test(joined) || / top (loop|loops) /.test(joined);
 }
 
-/** The category the words name, or undefined when they name none. Order: top phrases, vocal, kick, top, effect, synth, a lone "hook". */
-function categoryOfWords(w: string[]): SampleCategory | undefined {
+/**
+ * The type the words name, or undefined when they name none. Order: vocal, "no kick / top loop", kick (a kick with rumble or bass in its name is
+ * a finished kick, with "punch" a punch), rumble, the hats (open before closed, a plain hat is closed), claps, snares, rides, tops, grooves,
+ * percussion, a drum loop, effects, bass, pads, leads, a lone "hook" (vocal), a lone "punch".
+ */
+function typeOfWords(w: string[]): SampleType | undefined {
   if (!w.length) return undefined;
-  if (noKickPhrase(w)) return 'top';
   const has = (list: Set<string>) => w.some((x) => list.has(x));
   if (has(VOCAL)) return 'vocal';
-  if (has(KICK)) return 'kick';
+  if (noKickPhrase(w)) return 'top';
+  if (has(KICK)) return has(PUNCH) ? 'punch' : 'kick';
+  if (has(RUMBLE)) return 'rumble';
+  if (has(OPEN_HAT) || (w.includes('open') && has(HAT))) return 'openhat';
+  if (has(CLOSED_HAT) || has(HAT)) return 'closedhat';
+  if (has(CLAP)) return 'clap';
+  if (has(SNARE)) return 'snare';
+  if (has(RIDE)) return 'ride';
   if (has(TOP)) return 'top';
-  if (has(FX)) return 'other';
-  if (has(SYNTH)) return 'synth';
+  if (has(GROOVE)) return 'groove';
+  if (has(PERC)) return 'perc';
+  if (has(DRUMS)) return 'drums';
+  if (has(FX)) return 'fx';
+  if (has(BASS)) return 'bass';
+  if (has(PAD)) return 'pad';
+  if (has(LEAD)) return 'lead';
   // "Hook" alone is a vocal hook in most packs; next to a synth word it was a synth riff and has been caught above.
   if (w.includes('hook') || w.includes('hooks')) return 'vocal';
+  if (has(PUNCH)) return 'punch';
   return undefined;
 }
 
 /** How many folders above the file are read when the name says nothing (the pack folder up top is usually a brand, not a sound). */
 const FOLDER_DEPTH = 2;
 
-/** The category the name (else the nearest folders) names, or undefined when they say nothing at all (an effect word is a real answer: 'other'). */
-export function categoryHint(name: string, folder = ''): SampleCategory | undefined {
-  const byName = categoryOfWords(words(name));
+/** The type the name (else the nearest folders) names, or undefined when they say nothing at all. */
+export function typeHint(name: string, folder = ''): SampleType | undefined {
+  const byName = typeOfWords(words(name));
   if (byName) return byName;
   const parts = folder.split('/').filter(Boolean).reverse().slice(0, FOLDER_DEPTH);
   for (const part of parts) {
-    const byFolder = categoryOfWords(words(part));
+    const byFolder = typeOfWords(words(part));
     if (byFolder) return byFolder;
   }
   return undefined;
+}
+
+/** The coarse category the name (else the nearest folders) names, or undefined when they say nothing (an effect is a real answer: 'other'). */
+export function categoryHint(name: string, folder = ''): SampleCategory | undefined {
+  const type = typeHint(name, folder);
+  return type ? TYPE_CATEGORY[type] : undefined;
 }
 
 export const parseCategory = (name: string, folder = ''): SampleCategory => categoryHint(name, folder) ?? 'other';

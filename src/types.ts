@@ -2,12 +2,21 @@ import type { ScaleName } from './lib/melody';
 
 export type SampleCategory = 'kick' | 'top' | 'synth' | 'vocal' | 'other';
 
+/** The fine kind of a sample the library shows (audio/category.ts); the coarse `SampleCategory` is derived from it. */
+export type SampleType = 'kick' | 'bass' | 'rumble' | 'punch' | 'drums' | 'closedhat' | 'openhat' | 'top' | 'clap' | 'snare' | 'ride' | 'fx' | 'perc' | 'groove' | 'lead' | 'pad' | 'vocal';
+
 export interface Sample {
   id: string;
   name: string;
   category: SampleCategory;
   /** The user chose the category by hand (sample editor): "Library neu einsortieren" leaves it alone. */
   categorySet?: boolean;
+  /** The fine type the user set in the sample editor; unset = read from the name (`sampleTypeOf`). */
+  type?: SampleType;
+  /** Loop or one-shot as the user set it; unset = read from the name, tempo and length (`sampleFormOf`). */
+  form?: 'loop' | 'shot';
+  /** Starred in the library ("Favoriten"). */
+  favorite?: boolean;
   /** Native tempo of the loop, parsed from the file name or set by the user. Undefined for one-shots. */
   bpm?: number;
   /**
@@ -274,6 +283,8 @@ export interface Track {
   clips: Clip[];
   /** Missing in older projects: see `trackKind` (inferred from what the track holds). */
   kind?: TrackKind;
+  /** The sample type this track was made for when a sample was loaded (loadPlan.ts): the next sample of that type goes here too. */
+  sampleType?: SampleType;
   /**
    * Frozen (bounced): the track's sound rendered to the library sample `sampleId`, which plays instead of its clips, instrument and effects
    * (CPU relief). The track's own data stays untouched; any change to what the render was made from drops the freeze (`invalidateFrozen`).

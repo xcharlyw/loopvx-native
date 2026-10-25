@@ -7,7 +7,7 @@ import { arpPresetById, seqPresetById } from '../../audio/notefxPresets';
 import { C, font, mono } from '../../constants/theme';
 import { fxTarget, midiTarget } from '../../lib/browser';
 import { prettyPath, normPath } from '../../lib/folders';
-import { trackForSample } from '../../lib/project';
+import { loadPlan, loadPlanLabel } from '../../lib/loadPlan';
 import { getState, setPreviewDb, useStore } from '../../lib/store';
 import type { DeviceType, Sample } from '../../types';
 import { useEngine } from '../hooks';
@@ -50,7 +50,8 @@ export function PreviewStrip({ sel, autoPreview, setAutoPreview, previewId, hear
   const matchTrack = () => {
     if (!sample) return;
     const st = getState();
-    const t = trackForSample(st.project, sample, st.selectedTrackId);
+    const plan = loadPlan(st.project, sample);
+    const t = st.project.tracks.find((x) => x.id === plan.trackId);
     if (t) setPreviewDb(t.volume > 0 ? 20 * Math.log10(t.volume) : -24);
   };
 
@@ -153,8 +154,9 @@ function targetName(sel: string | null, samples: Sample[], project: Parameters<t
   const name = (id: string | null) => project.tracks.find((t) => t.id === id)?.name;
   if (sel.startsWith('s:')) {
     const x = samples.find((y) => y.id === sel.slice(2));
-    const t = x ? trackForSample(project, x, selectedTrackId) : undefined;
-    return t ? `Auf Spur ${t.name}` : 'Auf eine neue Spur';
+    if (!x) return '';
+    const plan = loadPlan(project, x);
+    return plan.trackId ? `Auf Spur ${loadPlanLabel(project, plan)}${plan.kind === 'midi' ? ' (Sampler)' : ''}` : `Auf ${loadPlanLabel(project, plan)}`;
   }
   if (sel.startsWith('d:')) {
     const t = name(fxTarget(project, selectedTrackId));

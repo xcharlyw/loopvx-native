@@ -971,13 +971,31 @@ Kick that says nothing is finished. `isFinishedKick` (category kick + finished) 
 (`pickDrumShot`, the skeleton's `hasKick`) take; `isLowEnd` (rumble, bass) is never the synth loop either. With no finished kick the Kick track stays empty and the result says so. The default
 audio track and category label is now **"Kick"** (`CATEGORY_LABELS.kick`, was "Kick + Bass"; stored projects keep their names). Library: kind tag on the row, kind filter chips, kind in the search text.
 
-## Category on load (`audio/category.ts`)
+## Library types, loop / shot, favourites, loading onto tracks
 
-`parseCategory(name, folder)` (used by `parseSampleName` for uploads, the Drive import, Splice and stems' tempo) files a new sample under Kick / Top / Synth / Vocal / Other by **whole words**, not text fragments
-(the old regexes made "Stops" a top loop, "That" a hat, "Override" a ride, "Sharp" an arp). camelCase and `_ - + .` split words. Order: "no kick / without kick / top loop / hat loop" phrases = top, vocal words, kick
-words (kick, bd, bassdrum, rumble), top words (hat, snare, clap, perc, ride, tom …), effect words (impact, riser, uplifter, sweep, crash, fx …) = Other, synth words (synth, lead, pluck, arp, screech, stab, pad, chord, hoover,
-reese, bass, sub, music, melody …), a lone "hook" = vocal. **The file name decides first**; the two nearest folders are read only when the name says nothing, so a pack folder ("Hard Vocal Pack") no longer labels its kicks.
-Only new loads are sorted this way; samples already in the library keep the category they have (the user may have set it by hand in the sample editor).
+Karl: "sort the library like Kick, Bass, Rumble, Punch, Drums, Closed Hihat, Open Hihat, Tops, Claps, Snares, Rides, Fx, Percussions, Grooves, Leads, Pads, Vocal, then shot or loop; a loop is loaded
+straight as an audio file, a shot as a sample with a 4/4 kick MIDI; favourites to find my samples faster; name the track after the sample's category, a new audio or MIDI track when it does not fit the template".
+- **Type** (`SampleType`, 17 kinds; `audio/category.ts`, tested): `typeHint(name, folder)` reads **whole words** (camelCase and `_ - + .` split them; "Stops" is no top loop, "That" no hat), the file name
+  first, the two nearest folders only when the name says nothing. Order: vocal, "no kick / top loop" = Tops, kick (with rumble/bass in the name still a finished Kick, with "punch" a Punch), rumble, open hat
+  (open + hat, oh) before closed hat (any other hat, ch), claps, snares/rims, rides/cymbals, tops, grooves, percussion (shaker, tom, conga …), a drum loop, effects (impact, riser, uplifter, sweep, crash …), bass
+  (sub, 808, reese), pads/chords, leads (synth, pluck, arp, screech, stab, hoover …), a lone "hook" = vocal, a lone "punch". `TYPE_CATEGORY` derives the **coarse category** the arranger works with
+  (kick/punch/rumble = kick, bass/lead/pad = synth, hats/tops/claps/snares/rides/perc/grooves = top, drums/fx = other: a full drum loop has its own kick, so it is never a top loop); `parseCategory` /
+  `categoryHint` are that mapping, so uploads, the Drive import and Splice file new samples by it. `sampleTypeOf` (`lib/sampleType.ts`, tested) = `Sample.type` set by the user, else the name, else the coarse
+  category (a category set by hand wins over a name of another group).
+- **Loop / shot** (`sampleFormOf`): `Sample.form` set by the user, else "loop" / "shot, one shot, hit, single" in the name, else the length (under 3/4 bar = shot), else a tempo = loop, else a drum type = shot
+  and anything else (vocal, fx, synth) = loop.
+- **Favourites**: `Sample.favorite`, ☆/★ on the selected row and in the editor, chip "★ Favoriten", "favorit" in the search; synced like any metadata.
+- **Library UI** (`browser/SampleList.tsx`): chips Alle / ★ Favoriten / the 17 types (colour = coarse category), second row Loops / Shots / project tempo / key; each row says "<Type> · Loop|Shot"; the editor
+  (⋯) has Art (Auto: … or a type: sets the coarse category, `categorySet` and the low-end `kickKind` too), Loop/Shot (Auto or set) and Favorit instead of the old Kategorie and Kick-Art fields.
+- **Loading** (`lib/loadPlan.ts`, tested; `placeSample` without a target in the arrangement → `loadSample` in actions.ts, one undo step): a **loop** is an audio clip (filling the loop region or 4 bars) on the
+  track made for its type (`Track.sampleType`) or named like it, else on the template track that takes it (Kick ← Kick, Top Loop ← Tops/Grooves, Synth / Lead ← Leads, Vocals ← Vocal), else on a **new audio
+  track named after the type** ("Bass", "Closed Hihat", "Fx" …). A **shot** is a **sampler** (`withSamplerSample`) on a MIDI track with a MIDI clip (`shotNotes`, `SHOT_PATTERN` on C3: kick/punch/rumble/drums
+  4/4, bass/hats/tops/grooves on the off-beats, claps/snares on 2 and 4, rides on 8ths, percussion syncopated 16ths, vocal/lead/pad once a bar held, fx once): a MIDI track only takes it again when its sampler
+  plays that very sample (loading never swaps a sound out), else a new MIDI track named after the type, "<Type> Shot" when the name is taken ("Kick Shot" next to the template's audio "Kick"). New tracks go after
+  the last track of their coarse category. The browser's preview strip says where it goes (`loadPlanLabel`: "Auf Spur Kick", "Auf neue MIDI-Spur „Closed Hihat“"). A sample **dropped on a track header** still goes
+  exactly there as before; the Session view keeps the old slot behaviour (`trackForSample`).
+Checked in Chromium (1440 × 900) with uploaded synthetic WAVs: Kick Loop 150 → the Kick track (audio), Hard Kick Shot → new MIDI track with a sampler and 32 notes on 0, ¼, ½, ¾ of every bar, Closed Hat Shot
+→ new MIDI track "Closed Hihat" with off-beats after Top Loop, Sub Bass Loop → new audio track "Bass" after Synth / Lead. **Not heard; not run on Karl's real library.**
 
 **Library neu einsortieren** (Library → folder bar ⋯ → "Neu einsortieren", `ui/browser/Resort.tsx`, pure `lib/resort.ts`, tested): files the **existing** library by the whole-word rules above. `resortPlan` lists the samples whose
 category the rules now read differently (`categoryHint`: a name or nearest folder that names something); the card shows each as "Kick → Top Loop", a tap takes one out, "n einsortieren" applies (`upsertSamples`, so Drive sync

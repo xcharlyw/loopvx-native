@@ -17,7 +17,7 @@ export function sampleTypeOf(s: Pick<Sample, 'name' | 'folder' | 'category' | 't
 const CATEGORY_TYPE: Record<SampleCategory, SampleType | undefined> = { kick: 'kick', top: 'top', synth: 'lead', vocal: 'vocal', other: undefined };
 
 /** Drum types: without a tempo or "loop" in the name such a sample is a one-shot. */
-const DRUM_TYPES = new Set<SampleType>(['kick', 'punch', 'rumble', 'bass', 'closedhat', 'openhat', 'clap', 'snare', 'ride', 'perc']);
+const DRUM_TYPES = new Set<SampleType>(['kick', 'punch', 'rumble', 'bass', 'body', 'attack', 'gate', 'closedhat', 'openhat', 'clap', 'snare', 'ride', 'perc']);
 
 /** Bytes per second of common audio files, to guess the length of a sample that was never decoded (Drive imports store only the file size). */
 const BYTES_PER_SECOND: Record<string, number> = { wav: 230_000, wave: 230_000, aif: 230_000, aiff: 230_000, flac: 110_000, mp3: 32_000, m4a: 32_000, ogg: 32_000 };
@@ -60,6 +60,9 @@ export const SHOT_PATTERN: Record<SampleType, number[]> = {
   rumble: [0, 0.25, 0.5, 0.75],
   drums: [0, 0.25, 0.5, 0.75],
   schranz: [0, 0.25, 0.5, 0.75],
+  body: [0, 0.25, 0.5, 0.75],
+  attack: [0, 0.25, 0.5, 0.75],
+  gate: [0, 0.25, 0.5, 0.75],
   bass: [0.125, 0.375, 0.625, 0.875],
   closedhat: SIXTEENTHS,
   openhat: [0.125, 0.375, 0.625, 0.875],

@@ -33,7 +33,7 @@ export async function requestPlan(prompt: string, project: Project, samples: Sam
       const own = ownMaterial(t);
       const material = !own ? 'empty' : own.notes ? 'own MIDI pattern' : `own loop "${samples.find((x) => x.id === own.sampleId)?.name.replace(/\.[a-z0-9]{2,5}$/i, '') ?? 'sample'}"`;
       return { name: t.name, role: roleOf(t) ?? 'other', material };
-    }), library, samples: sampleList, ...(build ? { build: { ...build, bars: barsForMinutes(build.minutes, tempo ?? project.bpm) } } : {}), ...(references.length ? { references: references.map((r) => ({ name: r.name, bpm: r.bpm, bars: r.bars, structure: refStructureText(r.sections) })) } : {}) }),
+    }), library, samples: sampleList, ...(build ? { build: { ...build, bars: barsForMinutes(build.minutes, tempo ?? project.bpm) } } : {}), ...(references.length ? { references: references.map((r) => ({ name: r.name, bpm: r.bpm, bars: r.bars, structure: refStructureText(r.sections, 'en', r.source === 'stems') })) } : {}) }),
   });
   if (!res.ok) throw new Error((await res.text().catch(() => '')) || `KI-Planung fehlgeschlagen (${res.status})`);
   const answer = (await res.json()) as { plan?: unknown; model?: string };

@@ -11,7 +11,8 @@ import { errorText, getState, toast, useStore } from '../lib/store';
 import { BUILD_GENRES, DEFAULT_GENRE, GENRES, TEMPO, buildTempo, type BuildGenre } from '../lib/genre';
 import { DEFAULT_RECIPE, LOUDNESS_LUFS, SLOT_LABEL, barsForMinutes, durationText, type BuildRecipe, type Slot } from '../lib/trackBuild';
 import { addAiVocal, buildTune, mixAndMaster, type BuildOutcome, type MixReport } from '../lib/trackBuildRun';
-import { analyzeReference, type RefAnalysis } from '../lib/refRun';
+import { readReference, type RefAnalysis } from '../lib/refRun';
+import { withReferenceStyle } from '../lib/refStems';
 import { refStructureText } from '../lib/refTunes';
 import type { PlanSectionType } from '../lib/arrangePlan';
 import { confirmDestructive } from './confirm';
@@ -29,6 +30,8 @@ let chosen: Omit<Picks, 'bpm'> & { bpm?: number } = { minutes: DEFAULT_RECIPE.mi
 // The reference tunes and which one is followed exactly (null = Gemini blends them); kept while the app runs.
 let chosenRefs: RefAnalysis[] = [];
 let chosenFollow: number | null = null;
+// Build with the synth sound and melody style the references' synth stems suggest (default on).
+let chosenUseStyle = true;
 const MAX_REFS = 3;
 /** The chosen references, for a free-text request in the panel ("bau mir einen Track …"). */
 export const currentRefs = () => ({ refs: chosenRefs, follow: chosenFollow });
@@ -44,7 +47,9 @@ export interface BuildReport {
 }
 
 /** Builds the tune of a 'track' plan: asks before replacing clips and before spending ElevenLabs credits, then builds, adds the vocal, mixes and masters. */
-export async function runBuildFlow(plan: ArrangePlan, sources: FxSources, refs: RefAnalysis[] = [], follow: number | null = null): Promise<BuildReport | null> {
+export async function runBuildFlow(planIn: ArrangePlan, sources: FxSources, refs: RefAnalysis[] = [], follow: number | null = null): Promise<BuildReport | null> {
+  // The synth sound and the melody style of the reference (measured on its synth stem) take the place of the plan's own pick.
+  const { plan, from } = withReferenceStyle(planIn, refs, follow, chosenUseStyle);
   const recipe = plan.build ?? DEFAULT_RECIPE;
   const { project } = getState();
   const tempo = buildTempo(plan.bpm, recipe.bpm, project.bpm);
@@ -64,7 +69,7 @@ export async function runBuildFlow(plan: ArrangePlan, sources: FxSources, refs: 
   if (engine.playing) engine.stop();
   const got = await fetchMissingFx(plan.fx, getState().project, sources, (name) => confirmDestructive(`„${name}“ von Splice laden?`, 'Der erste Download eines Sounds kostet einen Splice-Credit, danach ist er kostenlos.', 'Laden'));
   const pool = sources.library ? getState().samples : got.pool;
-  const report: BuildReport = { plan, notes: [...got.notes, ...(recipe.vocal === 'ai' && hasVocal ? ['Die Vocal-Spur hat schon ein Vocal: es wird wieder verwendet (für ein neues AI-Vocal die Clips der Vocal-Spur vorher löschen).'] : [])] };
+  const report: BuildReport = { plan, notes: [...(from ? [`Synth und Melodie nach „${from.name}“: ${from.hint.label} (${from.hint.why}).`] : []), ...got.notes, ...(recipe.vocal === 'ai' && hasVocal ? ['Die Vocal-Spur hat schon ein Vocal: es wird wieder verwendet (für ein neues AI-Vocal die Clips der Vocal-Spur vorher löschen).'] : [])] };
   report.outcome = await buildTune(plan, pool, refs, follow);
   if (aiVocal) {
     toast('AI-Vocal wird generiert, das kann bis zu einer Minute dauern …');
@@ -129,7 +134,9 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
   const [refs, setRefsState] = useState<RefAnalysis[]>(chosenRefs);
   const [follow, setFollowState] = useState<number | null>(chosenFollow);
   const [picking, setPicking] = useState(false);
-  const [reading, setReading] = useState(false);
+  const [readingText, setReadingText] = useState<string | null>(null);
+  const reading = readingText !== null;
+  const [useStyle, setUseStyleState] = useState(chosenUseStyle);
   const setRefs = (next: RefAnalysis[], f: number | null) => {
     chosenRefs = next;
     chosenFollow = f !== null && f < next.length ? f : null;
@@ -140,14 +147,23 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
     const sample = getState().samples.find((x) => x.id === id);
     if (!sample || refs.some((r) => r.sampleId === id)) return;
     setPicking(false);
-    setReading(true);
+    setReadingText('Liest den Aufbau …');
     try {
-      const r = await analyzeReference(sample);
-      setRefs([...chosenRefs, r].slice(0, MAX_REFS), chosenFollow);
+      const { analysis, note } = await readReference(sample, {
+        askSeparate: (tune) =>
+          confirmDestructive(
+            `„${tune}“ in Stems trennen?`,
+            'Mit den Stems (ElevenLabs: Drums, Bass, Synth + FX, Keys, Gitarre, Vocal) misst die App den Aufbau genau, auch wo Synth und Vocal spielen, und findet Synth und Melodie, die zum Stil passen. Das kostet ElevenLabs-Credits (wie die AI Vocals), Tune und Stems liegen danach in Google Drive unter LOOPVX/Stems Export. „Abbrechen“ liest den Tune ohne Stems per Signalverarbeitung (gratis, weniger genau: Synth und Vocal sind dann angenommen).',
+            'Trennen',
+          ),
+        onStep: setReadingText,
+      });
+      setRefs([...chosenRefs, analysis].slice(0, MAX_REFS), chosenFollow);
+      if (note) toast(note);
     } catch (e) {
       toast(errorText(e), 'error');
     } finally {
-      setReading(false);
+      setReadingText(null);
     }
   };
 
@@ -205,7 +221,14 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
           </View>
           <Txt style={[s.note, { marginBottom: 4 }]}>{`${r.bpm} BPM · ${r.bars} Takte · ${durationText(r.bars, r.bpm)}`}</Txt>
           <StructureStrip sections={r.sections} />
-          <Txt style={[s.note, { marginTop: 4 }]}>{refStructureText(r.sections, 'de')}</Txt>
+          <Txt style={[s.note, { marginTop: 4 }]}>{refStructureText(r.sections, 'de', r.source === 'stems')}</Txt>
+          <Txt style={[s.note, { marginBottom: 4, color: C.dim }]}>{r.source === 'stems' ? 'Gelesen aus den Stems: Kick, Bass, Hats, Synth und Vocal sind gemessen.' : 'Gelesen aus dem fertigen Mix: Kick, Bass und Hats sind gemessen, Synth und Vocal sind angenommen (mit Stems wird es genau).'}</Txt>
+          {r.style && (
+            <>
+              <Txt style={[s.note, { color: C.text, marginBottom: 4 }]}>{`Passender Stil: ${r.style.hint.label}${r.style.hint.rough ? ' (grobe Schätzung)' : ''}`}</Txt>
+              <Txt style={[s.note, { marginBottom: 4 }]}>{`Gemessen am Synth-Stem: ${r.style.hint.why}.`}</Txt>
+            </>
+          )}
           <View style={[s.row, { marginBottom: 0 }]}>
             <Chip variant={follow === i ? 'on' : 'ghost'} onPress={() => setRefs(refs, follow === i ? null : i)} accessibilityLabel={`Aufbau genau wie ${r.name}`}>
               Aufbau genau so
@@ -220,11 +243,25 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
           </Chip>
         </View>
       )}
+      {refs.some((r) => r.style) && (
+        <View style={s.row}>
+          <Chip
+            variant={useStyle ? 'on' : 'ghost'}
+            onPress={() => {
+              chosenUseStyle = !useStyle;
+              setUseStyleState(chosenUseStyle);
+            }}
+            accessibilityLabel="Synth und Melodie der Referenz verwenden"
+          >
+            Synth und Melodie der Referenz verwenden
+          </Chip>
+        </View>
+      )}
       <View style={s.row}>
         {refs.length < MAX_REFS && (
           <Btn disabled={busy || reading} accessibilityLabel="Referenz-Tune wählen" onPress={() => setPicking(!picking)}>
             {reading ? <ActivityIndicator size="small" color={C.text} /> : null}
-            {reading ? 'Liest den Aufbau …' : picking ? 'Auswahl schließen' : '＋ Referenz-Tune'}
+            {readingText ?? (picking ? 'Auswahl schließen' : '＋ Referenz-Tune')}
           </Btn>
         )}
       </View>

@@ -30,3 +30,13 @@ describe('project backup files', () => {
     expect(() => unpackProject(new Uint8Array([1, 2, 3]))).toThrow('keine LOOPVX-Projektdatei');
   });
 });
+
+describe('Drive samples without audio', () => {
+  it('travel as metadata only and come back without bytes', () => {
+    const project = { id: 'p', name: 'x', bpm: 155, key: 'F minor', sceneCount: 1, tracks: [], loop: { enabled: false, start: 0, end: 8 }, updatedAt: 1 } as never;
+    const sample = { id: 'drive:abc', name: 'Kick Loop.wav', category: 'kick', driveId: 'abc', addedAt: 1 } as never;
+    const local = { id: 'local:1', name: 'Gone.wav', category: 'kick', addedAt: 1 } as never;
+    const out = unpackProject(packProject(project, [{ sample, data: new Uint8Array(0) }, { sample: local, data: new Uint8Array(0) }]));
+    expect(out.samples.map((s) => [s.sample.id, s.data.length])).toEqual([['drive:abc', 0]]); // a local sample without bytes is still dropped
+  });
+});

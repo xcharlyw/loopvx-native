@@ -3,6 +3,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { parseSampleName } from '../audio/timing';
 import { db } from '../storage/db';
 import type { Sample } from '../types';
+import { deviceFileKind, type DeviceImport } from './deviceFiles';
 import { uid } from './project';
 
 // Native implementation; the web build uses samples.web.ts (expo-file-system has no web support).
@@ -13,13 +14,22 @@ function ensureSamplesDir(): Directory {
   return dir;
 }
 
-/** Let the user pick audio files and copy them into app storage. */
-export async function importSamplesFromDevice(): Promise<Sample[]> {
-  const result = await DocumentPicker.getDocumentAsync({ type: 'audio/*', multiple: true, copyToCacheDirectory: true });
-  if (result.canceled) return [];
+/** Let the user pick audio and MIDI files; audio is copied into app storage, MIDI is returned as bytes. */
+export async function importSamplesFromDevice(): Promise<DeviceImport> {
+  const result = await DocumentPicker.getDocumentAsync({ type: '*/*', multiple: true, copyToCacheDirectory: true });
+  const out: DeviceImport = { samples: [], midi: [], skipped: [] };
+  if (result.canceled) return out;
   const samplesDir = ensureSamplesDir();
-  const samples: Sample[] = [];
   for (const picked of result.assets) {
+    const kind = deviceFileKind(picked.name, picked.mimeType);
+    if (kind === 'other') {
+      out.skipped.push(picked.name);
+      continue;
+    }
+    if (kind === 'midi') {
+      out.midi.push({ name: picked.name, data: await new File(picked.uri).arrayBuffer() });
+      continue;
+    }
     const id = uid();
     const ext = picked.name.includes('.') ? picked.name.split('.').pop() : 'm4a';
     const dest = new File(samplesDir, `${id}.${ext}`);
@@ -27,9 +37,9 @@ export async function importSamplesFromDevice(): Promise<Sample[]> {
     const parsed = parseSampleName(picked.name);
     const sample: Sample = { ...parsed, id, name: picked.name, folder: 'Uploads', uri: dest.uri, size: picked.size, addedAt: Date.now() };
     await db.putSample(sample);
-    samples.push(sample);
+    out.samples.push(sample);
   }
-  return samples;
+  return out;
 }
 
 /** Persist generated audio (e.g. an AI vocal) and register the sample. */

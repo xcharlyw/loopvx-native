@@ -2,12 +2,13 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { C, font } from '../constants/theme';
 import { engine } from '../audio/engine';
-import { auditionSample, autoDetectTempos, placeSample, type AuditionInfo } from '../lib/actions';
+import { auditionSample, placeSample, type AuditionInfo } from '../lib/actions';
 import { BROWSER_CATS, SEARCHABLE, searchWords, stepSelection, type BrowserCat } from '../lib/browser';
 import { allFolders, childFolders, countIn, nameOf } from '../lib/folders';
-import { importSamplesFromDevice } from '../lib/samples';
+import { listMidiFiles, loadDriveMidi, uploadFromDevice } from '../lib/deviceUpload';
+import type { DriveFile } from '../lib/drive';
 import { startStemSeparation } from '../lib/stems';
-import { errorText, getState, setSamples, setState, toast, useStore } from '../lib/store';
+import { errorText, getState, setState, toast, useStore } from '../lib/store';
 import type { Sample } from '../types';
 import { DriveImport } from './DriveImport';
 import { SpliceSearch } from './SpliceSearch';
@@ -240,28 +241,43 @@ export function LibraryPanel() {
 /** Orte › Aufnahmen: record the microphone or upload files from this device; both land in the library (folders Aufnahmen / Uploads). */
 function RecordPlace({ open }: { open: (path: string) => void }) {
   const samples = useStore((st) => st.samples);
+  const [midiFiles, setMidiFiles] = useState<DriveFile[] | null>(null);
   const upload = async () => {
     try {
-      const added = await importSamplesFromDevice();
-      if (!added.length) return;
-      setSamples([...getState().samples, ...added]);
-      toast(`${added.length} Datei(en) hinzugefügt`);
-      const tempos = await autoDetectTempos(added);
-      if (tempos) toast(`Tempo bei ${tempos} Loop(s) automatisch erkannt`);
+      await uploadFromDevice();
+      if (midiFiles) setMidiFiles(await listMidiFiles());
+    } catch (e) {
+      toast(errorText(e), 'error');
+    }
+  };
+  const showMidi = async () => {
+    try {
+      setMidiFiles(await listMidiFiles());
     } catch (e) {
       toast(errorText(e), 'error');
     }
   };
   return (
     <View style={s.place}>
-      <Txt style={s.note}>Mit dem Mikrofon aufnehmen (Ordner „Aufnahmen“) oder Dateien von diesem Gerät in die Library laden (Ordner „Uploads“).</Txt>
+      <Txt style={s.note}>Mit dem Mikrofon aufnehmen (Ordner „Aufnahmen“) oder Audio-Dateien von diesem Gerät in die Library laden (Ordner „Uploads“). MIDI-Dateien (.mid) werden als MIDI-Spur ins Projekt geladen und in Google Drive unter LOOPVX / MIDI gespeichert.</Txt>
       <View style={s.wrap}>
         <RecordButton />
         <Btn small onPress={() => void upload()}>
           <Upload size={14} />
           Vom Gerät hochladen
         </Btn>
+        <Btn small onPress={() => void showMidi()}>
+          MIDI aus Drive
+        </Btn>
       </View>
+      {midiFiles && (
+        <View>
+          <Txt style={s.note}>{midiFiles.length ? 'Google Drive › LOOPVX › MIDI (Tippen lädt die Datei als MIDI-Spur):' : 'In LOOPVX / MIDI liegt noch keine Datei. Lade eine .mid vom Gerät hoch.'}</Txt>
+          {midiFiles.map((f) => (
+            <BrowserRow key={f.id} id={`m:${f.id}`} title={f.name} sub="MIDI" glyph="♪" color="#8fd0ff" selected={false} onSelect={() => void loadDriveMidi(f)} />
+          ))}
+        </View>
+      )}
       {OWN_FOLDERS.map((f) => {
         const n = countIn(samples, f).total;
         return n > 0 ? <BrowserRow key={f} id={`f:${f}`} title={f} sub={`${n} Datei(en)`} glyph="▤" color="#d8b45a" selected={false} onSelect={() => open(f)} /> : null;

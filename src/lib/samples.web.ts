@@ -2,6 +2,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { parseSampleName } from '../audio/timing';
 import { db } from '../storage/db';
 import type { Sample } from '../types';
+import { deviceFileKind, type DeviceImport } from './deviceFiles';
 import { uid } from './project';
 
 // Web implementation: audio blobs live in IndexedDB (like the original web app),
@@ -28,20 +29,29 @@ async function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => I
   });
 }
 
-export async function importSamplesFromDevice(): Promise<Sample[]> {
-  const result = await DocumentPicker.getDocumentAsync({ type: 'audio/*', multiple: true, base64: false });
-  if (result.canceled) return [];
-  if (result.assets.some((a) => /\.midi?$/i.test(a.name))) throw new Error('MIDI-Dateien sind keine Samples: auf eine MIDI-Spur ziehen oder in der Spur „.mid laden“ wählen.');
-  const samples: Sample[] = [];
+export async function importSamplesFromDevice(): Promise<DeviceImport> {
+  // "*/*": an "audio/*" filter greys out .aif, .flac and .mid on iOS (see deviceFiles.ts).
+  const result = await DocumentPicker.getDocumentAsync({ type: '*/*', multiple: true, base64: false });
+  const out: DeviceImport = { samples: [], midi: [], skipped: [] };
+  if (result.canceled) return out;
   for (const picked of result.assets) {
+    const kind = deviceFileKind(picked.name, picked.mimeType);
+    if (kind === 'other') {
+      out.skipped.push(picked.name);
+      continue;
+    }
     const blob: Blob = picked.file ?? (await (await fetch(picked.uri)).blob());
+    if (kind === 'midi') {
+      out.midi.push({ name: picked.name, data: await blob.arrayBuffer() });
+      continue;
+    }
     const id = `local:${uid()}`;
     await tx('readwrite', (st) => st.put(blob, id));
     const sample: Sample = { ...parseSampleName(picked.name), id, name: picked.name, folder: 'Uploads', size: picked.size, addedAt: Date.now() };
     await db.putSample(sample);
-    samples.push(sample);
+    out.samples.push(sample);
   }
-  return samples;
+  return out;
 }
 
 /** Files dropped onto the page (web): the audio ones join the library like an upload. */

@@ -7,7 +7,7 @@ import type { SampleCategory, SampleType } from '../types';
 // The fine type (`SampleType`) is what the library shows and what decides the track a sample is loaded onto; the coarse category
 // (`SampleCategory`: kick / top / synth / vocal / other) is derived from it and is what the arranger works with.
 
-export const SAMPLE_TYPES: SampleType[] = ['kick', 'bass', 'rumble', 'punch', 'drums', 'schranz', 'body', 'attack', 'gate', 'closedhat', 'openhat', 'top', 'clap', 'snare', 'ride', 'fx', 'perc', 'groove', 'lead', 'pad', 'vocal', 'tune'];
+export const SAMPLE_TYPES: SampleType[] = ['kick', 'bass', 'rumble', 'punch', 'drums', 'schranz', 'body', 'attack', 'gate', 'closedhat', 'openhat', 'top', 'clap', 'snare', 'ride', 'fx', 'perc', 'groove', 'lead', 'acid', 'melodic', 'seq', 'screech', 'pad', 'vocal', 'tune'];
 
 /** Karl's names for the library and for the tracks a sample is loaded onto. */
 export const TYPE_LABEL: Record<SampleType, string> = {
@@ -30,6 +30,10 @@ export const TYPE_LABEL: Record<SampleType, string> = {
   perc: 'Percussions',
   groove: 'Grooves',
   lead: 'Leads',
+  acid: 'Acid',
+  melodic: 'Melodic',
+  seq: 'Seq',
+  screech: 'Screech',
   pad: 'Pads',
   vocal: 'Vocal',
   tune: 'Tunes',
@@ -59,6 +63,10 @@ export const TYPE_CATEGORY: Record<SampleType, SampleCategory> = {
   groove: 'top',
   fx: 'other',
   lead: 'synth',
+  acid: 'synth',
+  melodic: 'synth',
+  seq: 'synth',
+  screech: 'synth',
   pad: 'synth',
   vocal: 'vocal',
   tune: 'other', // a finished tune is neither a loop to build with nor a part of one
@@ -95,7 +103,11 @@ const DRUMS = set('drum drums drumloop drumloops beat beats');
 const FX = set('impact impacts riser risers uplifter uplifters downlifter downlifters sweep sweeps whoosh fx sfx transition transitions crash crashes atmos atmosphere texture textures ambience foley noise');
 const BASS = set('bass basses bassline basslines sub subs 808 reese');
 const PAD = set('pad pads chord chords');
-const LEAD = set('synth synths lead leads pluck plucks arp arps arpeggio arpeggios screech screeches acid stab stabs hoover hoovers melody melodies melodic music riff riffs saw keys piano organ string strings mentasm siren sirens');
+const SCREECH = set('screech screeches screeching');
+const ACID = set('acid 303');
+const SEQ = set('seq seqs sequence sequences sequenced');
+const MELODIC = set('melodic melody melodies riff riffs');
+const LEAD = set('synth synths lead leads pluck plucks arp arps arpeggio arpeggios stab stabs hoover hoovers music saw keys piano organ string strings mentasm siren sirens');
 
 /** Phrases across word borders: "no kick", "without kick" and "top loop" are tops, not kicks. */
 function noKickPhrase(w: string[]): boolean {
@@ -136,6 +148,11 @@ function typeOfWords(w: string[]): SampleType | undefined {
   if (has(FX)) return 'fx';
   if (has(BASS)) return has(PUNCH) ? 'punch' : 'bass'; // "REVERSE_BASS_PUNCH" is a punch
   if (has(PAD)) return 'pad';
+  // The synth sub-kinds (Karl: "category synths also into acid, melodic, seq, screech"): a plain synth loop stays a Lead.
+  if (has(SCREECH)) return 'screech';
+  if (has(ACID)) return 'acid';
+  if (has(SEQ)) return 'seq';
+  if (has(MELODIC) && !has(LEAD)) return 'melodic'; // "MELODIC_SYNTH_LOOP" (PYREZ) is just a synth loop
   if (has(LEAD)) return 'lead';
   // "Hook" alone is a vocal hook in most packs; next to a synth word it was a synth riff and has been caught above.
   if (w.includes('hook') || w.includes('hooks')) return 'vocal';

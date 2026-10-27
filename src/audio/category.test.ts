@@ -1,4 +1,4 @@
-import { parseCategory, typeHint } from './category';
+import { TYPE_CATEGORY, parseCategory, typeHint } from './category';
 
 describe('parseCategory', () => {
   it('reads typical pack names', () => {
@@ -106,5 +106,17 @@ describe('tunes', () => {
     expect(typeHint('Artist - Bass Line (Original Mix).mp3', '')).toBe('tune');
     expect(typeHint('Kick Loop 150.wav', 'PSP/Drums')).toBe('kick');
     expect(typeHint('Hard Kick.wav', 'Tunes/Packs')).toBe('tune');
+  });
+});
+
+describe('synth sub-kinds', () => {
+  it('acid, melodic, seq and screech are their own types, all synth category; a plain synth stays a lead', () => {
+    expect(typeHint('FSS_Acid_Line_150_Fmin.wav', '')).toBe('acid');
+    expect(typeHint('Melodic Loop 150 Cmin.wav', '')).toBe('melodic');
+    expect(typeHint('Synth Seq 03 150.wav', '')).toBe('seq');
+    expect(typeHint('PSP_Screech_Loop_160_Fmin.wav', '')).toBe('screech');
+    expect(typeHint('Rave Lead 150 Fmin.wav', '')).toBe('lead');
+    for (const t of ['acid', 'melodic', 'seq', 'screech'] as const) expect(TYPE_CATEGORY[t]).toBe('synth');
+    expect(parseCategory('Screech Loop 160 Fmin.wav')).toBe('synth');
   });
 });

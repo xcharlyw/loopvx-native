@@ -79,12 +79,16 @@ export const SHOT_PATTERN: Record<SampleType, number[]> = {
   vocal: [0],
   tune: [0],
   lead: [0],
+  acid: [0],
+  melodic: [0],
+  seq: [0],
+  screech: [0],
   pad: [0],
   fx: [0],
 };
 
 /** Sustained sounds hold their note for the bar; drum hits get a 16th (the sampler plays a one-shot to its end anyway). */
-const HELD = new Set<SampleType | undefined>(['lead', 'pad', 'vocal']);
+const HELD = new Set<SampleType | undefined>(['lead', 'acid', 'melodic', 'seq', 'screech', 'pad', 'vocal']);
 
 /** A 16th hat layer breathes: the off-beat 8th is accented, the 16ths in between are softer (like a shaker), the beat softest. */
 function velocityAt(type: SampleType | undefined, pos: number): number {

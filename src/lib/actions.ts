@@ -759,6 +759,10 @@ export async function importProjectFile() {
     const have = new Set(getState().samples.map((x) => x.id));
     for (const { sample, data } of samples) {
       if (have.has(sample.id)) continue;
+      if (!data.length) {
+        await db.putSample({ ...sample, uri: undefined }); // Drive sample without audio: fetched when it is first played
+        continue;
+      }
       const ext = (/\.([a-z0-9]{2,5})$/i.exec(sample.name)?.[1] ?? 'wav').toLowerCase();
       await storeSampleAudio(sample, data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer, ext);
     }
@@ -821,14 +825,14 @@ export async function importMidiToTrack(trackId: string) {
 
 /**
  * A .mid dropped from the desktop: a MIDI clip on the track it was dropped on (a MIDI track), else the selected MIDI track,
- * else a new MIDI track; at `bar` (the drop point) or the playhead.
+ * else a new MIDI track (always, with `newTrack`); at `bar` (the drop point) or the playhead.
  */
-export function dropMidiData(name: string, data: ArrayBuffer, trackId?: string, bar?: number) {
+export function dropMidiData(name: string, data: ArrayBuffer, trackId?: string, bar?: number, newTrack = false) {
   const { notes, lengthBars } = readMidiFile(new Uint8Array(data));
   if (!notes.length) return toast('In der MIDI-Datei sind keine Noten.', 'error');
   const { project, selectedTrackId } = getState();
   const midi = (id?: string | null) => project.tracks.find((t) => t.id === id && trackKind(t) === 'midi');
-  const target = midi(trackId) ?? midi(selectedTrackId);
+  const target = newTrack ? undefined : (midi(trackId) ?? midi(selectedTrackId));
   const clip = { ...createMidiClip(Math.floor(bar ?? getState().cursor), lengthBars), notes };
   const label = name.replace(/\.[a-z0-9]+$/i, '');
   if (target) {

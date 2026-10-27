@@ -4,7 +4,7 @@ import { engine } from '../audio/engine';
 import { sampleLengthBars } from '../audio/timing';
 import { BEATS_PER_BAR } from '../config';
 import { C, font, mono } from '../constants/theme';
-import { openSlicePanel, toggleMuteSelectedClips, consolidateSelectedClip, copySelectedClips, loopSelection, pasteClipsAtCursor, detectSampleTempo, exportMidiClip, scaleSelectedClip, setSampleBpm, setSampleWarp, stretchClipToBars } from '../lib/actions';
+import { audioClipToMidi, openSlicePanel, toggleMuteSelectedClips, consolidateSelectedClip, copySelectedClips, loopSelection, pasteClipsAtCursor, detectSampleTempo, exportMidiClip, scaleSelectedClip, setSampleBpm, setSampleWarp, stretchClipToBars } from '../lib/actions';
 import { pitchText } from '../lib/keyFit';
 import { findClip, updateClip } from '../lib/project';
 import { errorText, setState, toast, updateProject, useStore } from '../lib/store';
@@ -112,6 +112,9 @@ export function ClipPanel() {
           </Btn>
           <Btn small accessibilityLabel="Sample in Slices zerlegen" onPress={() => openSlicePanel(sample.id)}>
             ✂ Slicen …
+          </Btn>
+          <Btn small accessibilityLabel="Melodie des Clips als MIDI-Spur" onPress={() => void audioClipToMidi()}>
+            ♪ Audio → MIDI
           </Btn>
         </View>
         <Txt style={s.note}>

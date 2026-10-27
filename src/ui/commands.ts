@@ -21,7 +21,7 @@ import {
   setCursor,
   splitSelectedClip,
   toggleMuteSelectedClips,
-  togglePlay, exportForAbleton, matchKeyToKick } from '../lib/actions';
+  togglePlay, exportForAbleton, matchKeyToKick, audioClipToMidi } from '../lib/actions';
 import type { KeySpec } from '../lib/keymap';
 import { addMarker } from '../lib/markers';
 import { startStemSeparation } from '../lib/stems';
@@ -154,6 +154,7 @@ export const COMMANDS: Command[] = [
   { id: 'delete', label: 'Löschen', group: 'Bearbeiten', keys: [{ keys: ['Delete', 'Backspace'] }], run: deleteSelectedClip, enabled: hasClip },
   { id: 'muteClip', label: 'Clip stummschalten', group: 'Bearbeiten', keys: [{ letter: '0' }], run: toggleMuteSelectedClips, enabled: hasClip },
   { id: 'split', label: 'Clip teilen', group: 'Bearbeiten', separator: true, keys: [{ letter: 'e', mod: true }], run: splitSelectedClip, enabled: hasClip },
+  { id: 'audioToMidi', label: 'Audio → MIDI (Melodie)', group: 'Bearbeiten', keys: [], run: () => void audioClipToMidi(), enabled: hasClip },
   { id: 'slice', label: 'Clip slicen …', group: 'Bearbeiten', keys: [], run: () => openSlicePanel(), enabled: hasClip },
   { id: 'consolidate', label: 'Konsolidieren', group: 'Bearbeiten', keys: [{ letter: 'j', mod: true }], run: () => void consolidateSelectedClip(), enabled: hasClip },
   { id: 'matchKickKey', label: 'Tonart nach Kick (MIDI anpassen)', group: 'Bearbeiten', keys: [], run: () => void matchKeyToKick(), enabled: arrange },

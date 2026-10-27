@@ -4,7 +4,10 @@ import * as Sharing from 'expo-sharing';
 import { strToU8, zipSync } from 'fflate';
 import { Platform } from 'react-native';
 import { engine } from '../audio/engine';
-import { projectEndBars, sampleLengthBars } from '../audio/timing';
+import { projectEndBars, sampleLengthBars, secondsPerBar } from '../audio/timing';
+import { melodyNotes } from '../audio/pitchTrack';
+import { clipMelody, clipSemitones } from './audioToMidi';
+import { applyPreset, presetById } from '../audio/presets';
 import { encodeWav } from '../audio/wav';
 import { db } from '../storage/db';
 import { usedSampleIds as usedByProjects } from './duplicates';
@@ -959,6 +962,60 @@ export async function matchKeyToKick() {
     updateProject(() => out.project);
     const move = out.shift ? `, ${out.moved} MIDI-Spur(en) um ${out.shift > 0 ? '+' : ''}${out.shift} Halbtöne verschoben` : '';
     toast(`Kick-Grundton ${root.name} (${root.cents > 0 ? '+' : ''}${root.cents} ct): Tonart ${out.key}${move}.`);
+  } catch (e) {
+    toast(errorText(e), 'error');
+  }
+}
+
+/** Bars of audio the melody detection reads at most (about a minute and a half at 155 BPM): longer parts take too long on a phone. */
+const MELODY_MAX_BARS = 64;
+
+/**
+ * Audio → MIDI (issue #63): the melody of the selected audio clip becomes a MIDI clip at the same place on a new MIDI track right below
+ * (a lead sound, notes snapped to 16ths, the pitch moved like the clip plays it). Meant for a lead loop or a synth stem: a single line.
+ * The audio clip stays as it is. One undo step.
+ */
+export async function audioClipToMidi() {
+  try {
+    const { project, selectedClipId, samples } = getState();
+    const found = selectedClipId ? findClip(project, selectedClipId) : null;
+    if (!found || found.clip.notes) return toast('Wähle einen Audio-Clip mit einer Melodie (Lead-Loop oder Synth-Stem).');
+    const { clip, track } = found;
+    const sample = samples.find((x) => x.id === clip.sampleId);
+    if (!sample) return toast('Das Sample des Clips ist nicht in der Library.', 'error');
+    toast('Erkenne die Melodie …');
+    const buffer = await engine.loadBuffer(sample.id);
+    const nativeSpb = secondsPerBar(sample.bpm ?? project.bpm);
+    const sampleBars = buffer.duration / nativeSpb;
+    const loopBars = sample.bpm ? sampleLengthBars(buffer.duration, project.bpm, sample.bpm) : sampleBars;
+    // A loop is read whole and repeated over the clip; a longer file only from the clip's offset on.
+    const whole = loopBars <= MELODY_MAX_BARS;
+    const from = whole ? 0 : clip.offset % loopBars;
+    const bars = whole ? loopBars : Math.min(MELODY_MAX_BARS, clip.length, sampleBars - from);
+    const a = Math.floor(from * nativeSpb * buffer.sampleRate);
+    const b = Math.min(buffer.length, Math.ceil((from + bars) * nativeSpb * buffer.sampleRate));
+    const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i).subarray(a, b));
+    const mono = channels.length === 1 ? channels[0] : channels[0].map((v, i) => (v + channels[1][i]) / 2);
+    const events = melodyNotes(mono, buffer.sampleRate);
+    const notes = clipMelody(events, {
+      nativeSpb,
+      analysedFrom: from,
+      loopBars: whole ? loopBars : 0,
+      offsetBars: clip.offset,
+      lengthBars: clip.length,
+      semitones: clipSemitones(clip.pitch, sample.warp, project.bpm, sample.bpm),
+    });
+    if (!notes.length) return toast('Keine Melodie erkannt. Das klappt mit einer einzelnen Melodielinie (Lead, Synth-Stem), nicht mit Akkorden oder Drums.', 'error');
+    const label = sample.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 24);
+    const midiTrack = applyPreset(createMidiTrack(project.sceneCount, `${label} MIDI`), presetById('tl-classic')!);
+    const midiClip = { ...createMidiClip(clip.start, clip.length), notes };
+    const made = { ...midiTrack, clips: [midiClip] };
+    updateProject((p) => {
+      const at = p.tracks.findIndex((t) => t.id === track.id);
+      return { ...p, tracks: [...p.tracks.slice(0, at + 1), made, ...p.tracks.slice(at + 1)] };
+    });
+    setState({ selectedTrackId: made.id, selectedClipId: midiClip.id, panel: 'piano' });
+    toast(`${notes.length} Noten erkannt auf „${made.name}“. Prüfe sie in der Piano Roll: bei Akkorden oder Hall können einzelne Töne falsch sein.`);
   } catch (e) {
     toast(errorText(e), 'error');
   }

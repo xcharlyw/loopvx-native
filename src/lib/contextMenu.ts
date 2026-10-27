@@ -19,7 +19,7 @@ export function contextItems(kind: CtxKind, f: CtxFacts = {}): string[] {
     kind === 'clip'
       ? [
           'cut', 'copy', 'paste', 'duplicate', 'delete', SEP,
-          'split', 'consolidate', f.midi ? 'quantize' : 'slice', SEP,
+          'split', 'consolidate', f.midi ? 'quantize' : 'slice', f.midi ? null : 'audioToMidi', SEP,
           'muteClip', 'loopSel', SEP,
           f.midi ? 'pianoRoll' : null, 'clipProps',
         ]

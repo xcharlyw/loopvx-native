@@ -340,3 +340,29 @@ describe('screech line (PSP Signature screech loops)', () => {
     }
   });
 });
+
+describe('pad and bass agree on the chord of every bar', () => {
+  it('the reese bass only plays tones of the chord the pad holds in that bar, for any seed and scale', () => {
+    for (const scale of ['minor', 'phrygian', 'dorian'] as const) {
+      for (let seed = 1; seed <= 12; seed++) {
+        const opts = { root: 5, bars: 16, seed, scale, progression: 0 };
+        const pad = generatePattern('pad', opts);
+        const bass = generatePattern('reese', opts);
+        for (let bar = 0; bar < 16; bar++) {
+          const chord = new Set(pad.filter((n) => Math.floor(n.start + 1e-6) === bar).map((n) => n.pitch % 12));
+          for (const n of bass.filter((x) => Math.floor(x.start + 1e-6) === bar)) expect([scale, seed, bar, chord.has(n.pitch % 12)]).toEqual([scale, seed, bar, true]);
+        }
+      }
+    }
+  });
+  it('no major seventh in the pad: it stays dark', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const pad = generatePattern('pad', { root: 5, bars: 8, seed, scale: 'phrygian', progression: 0 });
+      for (let bar = 0; bar < 8; bar++) {
+        const pcs = [...new Set(pad.filter((n) => Math.floor(n.start + 1e-6) === bar).map((n) => n.pitch % 12))];
+        const root = Math.min(...pad.filter((n) => Math.floor(n.start + 1e-6) === bar).map((n) => n.pitch)) % 12;
+        expect(pcs.some((pc) => (pc - root + 12) % 12 === 11)).toBe(false);
+      }
+    }
+  });
+});

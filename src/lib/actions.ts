@@ -8,7 +8,7 @@ import { projectEndBars, sampleLengthBars } from '../audio/timing';
 import { encodeWav } from '../audio/wav';
 import { db } from '../storage/db';
 import { usedSampleIds as usedByProjects } from './duplicates';
-import type { Clip, Project, Sample } from '../types';
+import type { Clip, Project, Sample, Track } from '../types';
 import { packProject, unpackProject, usedSampleIds, type PackedSample } from './backup';
 import { detectTempo, snapTempo, toMono, type TempoGuess } from '../audio/tempo';
 import { withSamplerSample } from '../audio/presets';
@@ -20,6 +20,8 @@ import { buildLiveSet, type AlsTrack } from './als/liveSet';
 import { applyGroupEdit, clipsSpan, copyClips, duplicateClips, groupEdit, pasteClips, splitClips, type ClipboardItem } from './clipgroup';
 import { consolidateGroups, mergeMidiClips, runSpan } from './consolidate';
 import { slicerTrack } from './sliceTrack';
+import { lowRoot } from '../audio/rootNote';
+import { matchKey } from './keyMatch';
 import { loadPlan } from './loadPlan';
 import { SHOT_PATTERN, shotNotes } from './sampleType';
 import { stopTrackRecording } from './trackRecording';
@@ -934,4 +936,30 @@ export async function auditionSample(sample: Sample): Promise<AuditionInfo> {
   }
   await engine.preview(current, getState().project.bpm);
   return { bpm: current.bpm, detected };
+}
+
+/**
+ * "Tonart nach Kick": measures the tuned fundamental of the project's kick loop (the first audio clip on a kick track, else on the selected
+ * track), sets the project key to it and moves the pitched MIDI tracks along (`matchKey`). One undo step.
+ */
+export async function matchKeyToKick() {
+  try {
+    const { project, samples, selectedTrackId } = getState();
+    const byId = new Map(samples.map((x) => [x.id, x]));
+    const kickClip = (t: Track) => t.clips.find((c) => c.sampleId && !c.notes);
+    const track = project.tracks.find((t) => t.id === selectedTrackId && kickClip(t)) ?? project.tracks.find((t) => kickClip(t) && (t.category === 'kick' || byId.get(kickClip(t)!.sampleId)?.category === 'kick'));
+    const clip = track && kickClip(track);
+    if (!clip) return toast('Keine Kick-Spur mit Audio gefunden: wähle eine Spur mit dem Kick-Loop.', 'error');
+    toast('Messe den Grundton der Kick …');
+    const buffer = await engine.loadBuffer(clip.sampleId);
+    const root = lowRoot(buffer.getChannelData(0), buffer.sampleRate);
+    if (!root || root.strength < 3) return toast('In der Kick ist kein klarer Grundton zu hören (kein Rumble). Stell die Tonart von Hand ein.', 'error');
+    const out = matchKey(project, root.pitchClass);
+    recordHistory();
+    updateProject(() => out.project);
+    const move = out.shift ? `, ${out.moved} MIDI-Spur(en) um ${out.shift > 0 ? '+' : ''}${out.shift} Halbtöne verschoben` : '';
+    toast(`Kick-Grundton ${root.name} (${root.cents > 0 ? '+' : ''}${root.cents} ct): Tonart ${out.key}${move}.`);
+  } catch (e) {
+    toast(errorText(e), 'error');
+  }
 }

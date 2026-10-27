@@ -21,7 +21,7 @@ import {
   setCursor,
   splitSelectedClip,
   toggleMuteSelectedClips,
-  togglePlay, exportForAbleton } from '../lib/actions';
+  togglePlay, exportForAbleton, matchKeyToKick } from '../lib/actions';
 import type { KeySpec } from '../lib/keymap';
 import { addMarker } from '../lib/markers';
 import { startStemSeparation } from '../lib/stems';
@@ -156,6 +156,7 @@ export const COMMANDS: Command[] = [
   { id: 'split', label: 'Clip teilen', group: 'Bearbeiten', separator: true, keys: [{ letter: 'e', mod: true }], run: splitSelectedClip, enabled: hasClip },
   { id: 'slice', label: 'Clip slicen …', group: 'Bearbeiten', keys: [], run: () => openSlicePanel(), enabled: hasClip },
   { id: 'consolidate', label: 'Konsolidieren', group: 'Bearbeiten', keys: [{ letter: 'j', mod: true }], run: () => void consolidateSelectedClip(), enabled: hasClip },
+  { id: 'matchKickKey', label: 'Tonart nach Kick (MIDI anpassen)', group: 'Bearbeiten', keys: [], run: () => void matchKeyToKick(), enabled: arrange },
   { id: 'quantize', label: 'Quantisieren (1/16)', group: 'Bearbeiten', keys: [{ letter: 'u', mod: true }], run: quantize, enabled: hasClip },
   { id: 'loopSel', label: 'Loop auf Auswahl', group: 'Bearbeiten', keys: [{ letter: 'l', mod: true }], run: loopSelection, enabled: hasClip },
   { id: 'selectAll', label: 'Alle Clips der Spur auswählen', group: 'Bearbeiten', keys: [{ letter: 'a', mod: true }], run: selectAllClipsOfTrack, enabled: arrange },

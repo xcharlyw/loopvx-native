@@ -481,20 +481,23 @@ export function rollArp(o: MelodyOpts): Note[] {
 
 // ---------------------------------------------------------------- Pad chords
 
-/** Seventh/ninth chords, one per bar (or per two bars), voiced wide: root low, the rest above. */
+/**
+ * Seventh/ninth chords, one per bar, voiced wide: root low, the rest above. The chord of bar n is `prog[n % 4]`, the same as the bass, the arp and
+ * the lead use, so they always agree (a pad that changed every second bar played the wrong chord under the bass half of the time). A major
+ * seventh (a bright, "happy" colour) is left out: dark techno chords are triads with a minor seventh at most.
+ */
 export function padChords(o: MelodyOpts): Note[] {
   const prog = progressionFor(o);
   const base = rootPitch(o.root, 60);
-  const every = o.rand() < 0.5 ? 1 : 2;
   const out: Note[] = [];
-  for (let bar = 0, i = 0; bar < o.bars; bar += every, i++) {
-    const d = prog[i % 4];
+  for (let bar = 0; bar < o.bars; bar++) {
+    const d = prog[bar % 4];
     // A ninth only when it is a whole step above the root: a minor ninth rubs against the root.
     const wholeStepNinth = degreePitch(o.scale, d + 8, base) - degreePitch(o.scale, d, base) === 14;
-    const tones = [d, d + 2, d + 4, d + 6, ...(i % 2 === 1 && wholeStepNinth ? [d + 8] : [])];
-    const len = Math.min(every, o.bars - bar) * 16;
-    out.push(note(degreePitch(o.scale, d - 7, base), bar * 16, len, 0.55));
-    for (const t of tones) out.push(note(degreePitch(o.scale, t, base), bar * 16, len, 0.68));
+    const majorSeventh = degreePitch(o.scale, d + 6, base) - degreePitch(o.scale, d, base) === 11;
+    const tones = [d, d + 2, d + 4, ...(majorSeventh ? [] : [d + 6]), ...(bar % 2 === 1 && wholeStepNinth ? [d + 8] : [])];
+    out.push(note(degreePitch(o.scale, d - 7, base), bar * 16, 16, 0.55));
+    for (const t of tones) out.push(note(degreePitch(o.scale, t, base), bar * 16, 16, 0.68));
   }
   return fit(out, o.bars);
 }

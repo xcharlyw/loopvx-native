@@ -9,7 +9,7 @@ const N = 4096;
 const TARGET_RATE = 11025;
 
 /** In-place radix-2 FFT (re, im of length N, a power of two). */
-function fft(re: Float64Array, im: Float64Array) {
+export function fft(re: Float64Array, im: Float64Array) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;

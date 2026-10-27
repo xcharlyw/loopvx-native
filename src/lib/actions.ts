@@ -759,6 +759,10 @@ export async function importProjectFile() {
     const have = new Set(getState().samples.map((x) => x.id));
     for (const { sample, data } of samples) {
       if (have.has(sample.id)) continue;
+      if (!data.length) {
+        await db.putSample({ ...sample, uri: undefined }); // Drive sample without audio: fetched when it is first played
+        continue;
+      }
       const ext = (/\.([a-z0-9]{2,5})$/i.exec(sample.name)?.[1] ?? 'wav').toLowerCase();
       await storeSampleAudio(sample, data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer, ext);
     }

@@ -36,7 +36,7 @@ export function packProject(project: Project, samples: PackedSample[]): Uint8Arr
     'loopvx.json': strToU8(JSON.stringify({ format: FORMAT, version: VERSION, project, samples: meta })),
   };
   samples.forEach(({ sample, data }, i) => {
-    files[`samples/${i}.${extOf(sample.name)}`] = data;
+    if (data.length) files[`samples/${i}.${extOf(sample.name)}`] = data; // no bytes: a Drive sample the other device fetches itself
   });
   return zipSync(files, { level: 0 });
 }
@@ -55,7 +55,9 @@ export function unpackProject(bytes: Uint8Array): { project: Project; samples: P
   if ((parsed.version ?? 0) > VERSION) throw new Error('Die Datei stammt aus einer neueren LOOPVX-Version.');
   const samples = (parsed.samples ?? []).flatMap((sample, i) => {
     const data = files[`samples/${i}.${extOf(sample.name)}`];
-    return data ? [{ sample, data }] : [];
+    if (data) return [{ sample, data }];
+    // A sample that lives in Drive can travel without its audio: the device loads it on demand (`fetchSampleAudio`, by `driveId`).
+    return sample.driveId ? [{ sample, data: new Uint8Array(0) }] : [];
   });
   return { project: parsed.project, samples };
 }

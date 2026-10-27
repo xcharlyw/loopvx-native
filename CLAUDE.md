@@ -1030,6 +1030,11 @@ Projects and samples live in LOOPVX/Projekte and LOOPVX/Samples; the device keep
 - Unavoidable local data: the Supabase session and Google refresh token, settings (kv), and the project/sample metadata list (a cache of what Drive holds). Offline there is no new audio: only what is cached plays.
 Checked: tsc, jest, web export. **Not tried against the real Drive or on a phone.**
 
+## Device upload, MIDI files, synth sub-types (issues #65, #62)
+
+"Vom Gerät hochladen" (`uploadFromDevice`, `lib/deviceUpload.ts`) picks **every file** (`type: '*/*'`: on an iPhone an `audio/*` filter greyed out .aif, .flac and .mid) and sorts by extension (`deviceFileKind`, `deviceFiles.ts`, tested; the MIME type only when the name says nothing, since browsers call a .mid "audio/midi"). Audio joins the library as before; a **.mid** becomes a MIDI clip on its own new MIDI track (`dropMidiData(..., newTrack)`) and is written to Drive **LOOPVX/MIDI** (`lib/midiFiles.ts`, role `midi`, same name = overwritten); Library → Orte › Aufnahmen has "MIDI aus Drive", a tap loads the file as a MIDI track again. MIDI files are no samples and have no row in the sample list. Other file types are named in a toast. Not tried on a real iPhone or against the real Drive.
+Library types **Acid, Melodic, Seq, Screech** (`SampleType`, category synth like Lead; `typeOfWords` before Lead; a plain "MELODIC_SYNTH_LOOP" stays a Lead; the Synth / Lead template track takes all of them, `TEMPLATE_FIT`). "Library neu einsortieren" picks them up.
+
 ## Kick Builder (instrument for kick-builder packs)
 
 Karl: "Attack, Body, Rumble, GateFx are all parts of a kick builder, make a plugin for that". Library types `attack`, `body`, `gate` (label "GateFx", names like GATEFX) (new), `rumble`, and `schranz` (Schranz Drive) come from names with "kick"/"builder" + the word (`typeOfWords` in category.ts; coarse category `other` for attack/body/gate, so they are never the arranger's kick or top loop; `kickKindOf` returns undefined for a builder part, `rumble` for a builder rumble; the name decides, not the folder).

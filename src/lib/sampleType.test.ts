@@ -29,7 +29,7 @@ describe('typeHint', () => {
       ['Perc Loop 150.wav', 'perc'],
       ['Shaker 01.wav', 'perc'],
       ['Groove 05 150.wav', 'groove'],
-      ['Screech Loop 160 Fmin.wav', 'lead'],
+      ['Screech Loop 160 Fmin.wav', 'screech'],
       ['002_PSP_PYREZ_MELODIC_SYNTH_LOOP_155_BPM_AMin.wav', 'lead'],
       ['Dark Pad 150 Cmin.wav', 'pad'],
       ['001_PSP_PYREZ_FULL_VOCAL_155_BPM_D#Min.wav', 'vocal'],

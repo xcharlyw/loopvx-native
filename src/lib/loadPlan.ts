@@ -19,7 +19,7 @@ export interface LoadPlan {
 }
 
 /** Which sample types a track of the basic template takes (Kick, Top Loop, Synth / Lead, Vocals): everything else gets its own track. */
-const TEMPLATE_FIT: Record<SampleCategory, SampleType[]> = { kick: ['kick'], top: ['top', 'groove'], synth: ['lead'], vocal: ['vocal'], other: [] };
+const TEMPLATE_FIT: Record<SampleCategory, SampleType[]> = { kick: ['kick'], top: ['top', 'groove'], synth: ['lead', 'acid', 'melodic', 'seq', 'screech'], vocal: ['vocal'], other: [] };
 
 /** The name a track for this sample gets: the type's name, else the coarse category's. */
 export const trackNameFor = (type: SampleType | undefined, category: SampleCategory) => (type ? TYPE_LABEL[type] : CATEGORY_LABELS[category]);

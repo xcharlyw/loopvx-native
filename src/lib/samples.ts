@@ -76,8 +76,8 @@ export async function importDroppedFiles(_files: unknown[]): Promise<Sample[]> {
 }
 
 /** Let the user pick any one file (e.g. a .loopvx project backup) and read it. */
-export async function pickFile(): Promise<{ name: string; data: ArrayBuffer } | null> {
-  const result = await DocumentPicker.getDocumentAsync({ type: '*/*', multiple: false, copyToCacheDirectory: true });
+export async function pickFile(type: string | string[] = '*/*'): Promise<{ name: string; data: ArrayBuffer } | null> {
+  const result = await DocumentPicker.getDocumentAsync({ type, multiple: false, copyToCacheDirectory: true });
   if (result.canceled || !result.assets[0]) return null;
   const picked = result.assets[0];
   return { name: picked.name, data: await new File(picked.uri).arrayBuffer() };

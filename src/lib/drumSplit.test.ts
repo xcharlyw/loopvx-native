@@ -1,4 +1,4 @@
-import { DEFAULT_KICK, biquad, clickWindow, onBeat, kickOnsetsMs, makeDrumSplitter, splitBands, transcribeDrums } from './drumSplit';
+import { DEFAULT_KICK, FINE_PARTS, type FinePart, biquad, clickWindow, hitWindow, onBeat, kickOnsetsMs, makeDrumSplitter, makeFineSplitter, splitBands, transcribeDrums } from './drumSplit';
 
 const SR = 22050;
 const BPM = 150;
@@ -183,6 +183,79 @@ describe('onBeat', () => {
     const found = [100, 100 + beat, 100 + beat * 1.5, 100 + beat * 2 + 10, 100 + beat * 2.25];
     expect(onBeat(found, { bpm: BPM, downbeatMs: 100 })).toEqual([100, 100 + beat, 100 + beat * 2 + 10]);
     expect(onBeat(found)).toEqual(found);
+  });
+});
+
+describe('fine split (kick, clap, hats, perc)', () => {
+  const beat = (60 / BPM) * SR;
+  /** The test drums plus a 400 Hz perc hit (conga, rim) on the last 16th of beat 3 of every bar (no grid hit of kick, clap or hat). */
+  function withPerc(bars: number) {
+    const x = drums(bars);
+    for (let b = 0; b < bars; b++) {
+      const at = Math.round((b * 4 + 2.75) * beat);
+      for (let i = 0; i < Math.round(0.12 * SR); i++) x[at + i] += 0.3 * Math.sin((2 * Math.PI * 400 * i) / SR) * Math.exp(-i / (0.04 * SR));
+    }
+    return x;
+  }
+  const energy = (v: Float32Array, from: number, to: number) => {
+    let s = 0;
+    for (let i = Math.max(0, from); i < Math.min(v.length, to); i++) s += v[i] * v[i];
+    return s;
+  };
+  const x = withPerc(4);
+  const split = makeFineSplitter([x], SR, transcribeDrums(x, SR, BPM));
+  const parts = Object.fromEntries(FINE_PARTS.map((p) => [p, split.part(p)[0]])) as Record<FinePart, Float32Array>;
+  const ms = (m: number) => Math.round((m / 1000) * SR);
+
+  it('adds up to the original: kick + clap + hats + perc = drums', () => {
+    for (let i = 0; i < x.length; i += 89) expect(parts.kick[i] + parts.clap[i] + parts.hat[i] + parts.perc[i]).toBeCloseTo(x[i], 5);
+  });
+
+  it('finds the claps on 2 and 4 and the hats on the offbeats', () => {
+    expect(split.clapHits).toHaveLength(8);
+    expect(split.hatHits).toHaveLength(16);
+    const beatMs = 60000 / BPM;
+    split.clapHits.forEach((h, i) => expect(Math.abs(h.ms - (1 + 2 * i) * beatMs)).toBeLessThan(4));
+    split.clapHits.forEach((h) => expect(h.lenMs).toBeLessThanOrEqual(250));
+  });
+
+  it('puts the clap into Clap + Snare', () => {
+    const at = Math.round(beat * 5); // beat 2 of bar 2: kick + clap
+    const [a, b] = [at + ms(5), at + ms(60)];
+    const others = energy(parts.hat, a, b) + energy(parts.perc, a, b);
+    expect(energy(parts.clap, a, b)).toBeGreaterThan(others * 4);
+  });
+
+  it('puts the offbeat hats into HiHats', () => {
+    const at = Math.round(beat * 4.5);
+    const [a, b] = [at, at + ms(25)];
+    expect(energy(parts.hat, a, b)).toBeGreaterThan((energy(parts.clap, a, b) + energy(parts.perc, a, b)) * 3);
+    expect(energy(parts.clap, a, b)).toBe(0);
+  });
+
+  it('leaves the perc hit in Perc', () => {
+    const at = Math.round((4 + 2.75) * beat);
+    const [a, b] = [at + ms(5), at + ms(100)];
+    expect(energy(parts.perc, a, b)).toBeGreaterThan((energy(parts.clap, a, b) + energy(parts.hat, a, b) + energy(parts.kick, a, b)) * 4);
+  });
+
+  it('gives an empty Clap + Snare part to drums without claps', () => {
+    // (A mid perc hit in a tune without claps counts as its snare: the transcriber measures mid hits against the tune's own.)
+    const y = drums(4, 0, false);
+    const s = makeFineSplitter([y], SR, transcribeDrums(y, SR, BPM));
+    expect(s.clapHits).toHaveLength(0);
+    expect(energy(s.part('clap')[0], 0, y.length)).toBe(0);
+  });
+
+  it('builds hit windows with smooth edges', () => {
+    const w = hitWindow(20000, 10000, [{ ms: 100, lenMs: 50 }], 10); // 10 samples per ms
+    expect(w[1000]).toBe(1);
+    expect(w[1490]).toBe(1);
+    expect(w[985]).toBeGreaterThan(0);
+    expect(w[985]).toBeLessThan(1);
+    expect(w[1550]).toBeGreaterThan(0);
+    expect(w[1550]).toBeLessThan(1);
+    expect(w[1700]).toBe(0);
   });
 });
 

@@ -1,7 +1,7 @@
 import { engine } from '../audio/engine';
 import { presetById, applyPreset } from '../audio/presets';
 import { encodeWav } from '../audio/wav';
-import { SPLIT_LABEL, makeDrumSplitter, type KickDesign, monoForAnalysis, transcribeDrums } from './drumSplit';
+import { FINE_LABEL, FINE_PARTS, SPLIT_LABEL, makeDrumSplitter, makeFineSplitter, type DrumTranscript, type KickDesign, monoForAnalysis, transcribeDrums } from './drumSplit';
 import { createMidiClip, createTrack, uid } from './project';
 import { storeSampleAudio } from './samples';
 import type { Sample } from '../types';
@@ -106,12 +106,13 @@ async function kickSplitter(folder: string) {
   // The click belongs only to kicks on the beat: the detected onsets are held to the tune's beat grid.
   const tempo = drums.bpm ?? getState().samples.find((x) => x.folder === folder && x.bpm)?.bpm;
   let grid: { bpm: number; downbeatMs: number } | undefined;
+  let transcript: DrumTranscript | undefined;
   if (tempo) {
     const mono = monoForAnalysis(channels, buffer.sampleRate);
     const t = transcribeDrums(mono.data, mono.sampleRate, tempo);
-    if (t.notes.length) grid = { bpm: t.bpm, downbeatMs: t.downbeatMs };
+    if (t.notes.length) [grid, transcript] = [{ bpm: t.bpm, downbeatMs: t.downbeatMs }, t];
   }
-  return { drums, base, sampleRate: buffer.sampleRate, splitter: makeDrumSplitter(channels, buffer.sampleRate, grid) };
+  return { drums, base, channels, transcript, sampleRate: buffer.sampleRate, splitter: makeDrumSplitter(channels, buffer.sampleRate, grid) };
 }
 
 async function storeKickPart(folder: string, id: string, name: string, category: 'kick' | 'top', drums: Sample, sampleRate: number, channels: Float32Array[]): Promise<Sample> {
@@ -125,15 +126,24 @@ async function storeKickPart(folder: string, id: string, name: string, category:
   return sample;
 }
 
-/** The drums stem split into Kick (rumble + body + click) and Top Loop (the rest) as WAV samples in the same library folder (band filters, not AI). */
-export async function splitDrumsAudio(folder: string): Promise<Sample[]> {
-  // An earlier split of this tune (also one made before the kick click was kept with the kick) is replaced, not doubled.
+/**
+ * The drums stem split as WAV samples in the same library folder (band filters, not AI; the parts add up to the drums):
+ * `fine` = Kick, Clap + Snare, HiHats and Perc (needs the tune's tempo: the hits are found on its grid), `kick-top` = Kick and Top Loop.
+ */
+export async function splitDrumsAudio(folder: string, mode: 'fine' | 'kick-top' = 'fine'): Promise<Sample[]> {
+  const { drums, base, channels, transcript, sampleRate, splitter } = await kickSplitter(folder);
+  if (mode === 'fine' && !transcript) throw new Error('Für Kick / Clap / HiHats / Perc braucht die App das Tempo des Tunes: trag beim Drums-Stem das BPM ein.');
+  // An earlier split of this tune (either kind, also one made before the kick click was kept with the kick) is replaced, not doubled.
   const old = getState().samples.filter((x) => x.folder === folder && x.id.startsWith('split'));
   if (old.length) await removeSamples(old, deleteSample);
-  const { drums, base, sampleRate, splitter } = await kickSplitter(folder);
   const out: Sample[] = [];
-  for (const part of ['kick', 'top'] as const) {
-    out.push(await storeKickPart(folder, `${SPLIT_PREFIX}${uid()}`, `${base} - ${SPLIT_LABEL[part]}.wav`, part === 'kick' ? 'kick' : 'top', drums, sampleRate, splitter.part(part)));
+  const store = (label: string, category: 'kick' | 'top', audio: Float32Array[]) => storeKickPart(folder, `${SPLIT_PREFIX}${uid()}`, `${base} - ${label}.wav`, category, drums, sampleRate, audio);
+  if (mode === 'fine') {
+    const fine = makeFineSplitter(channels, sampleRate, transcript!);
+    // One part at a time: a whole tune in four parts at once would not fit a phone's memory.
+    for (const part of FINE_PARTS) out.push(await store(FINE_LABEL[part], part === 'kick' ? 'kick' : 'top', fine.part(part)));
+  } else {
+    for (const part of ['kick', 'top'] as const) out.push(await store(SPLIT_LABEL[part], part === 'kick' ? 'kick' : 'top', splitter.part(part)));
   }
   return out;
 }
@@ -191,7 +201,7 @@ export async function rebuildWithOriginalStems(folder: string): Promise<{ sectio
   for (const s of parts) perStem.push({ sample: s, kind: 'part', label: drumPartLabel(s.name)!, levels: await levelsOf(s) });
   const sections = structureFromStems(merged);
   if (!sections.length) throw new Error('Der Tune ist zu kurz für einen Aufbau.');
-  const ORDER = ['Drums', 'Kick', 'Top Loop', 'Clap + Snare', 'Snare', 'Clap', 'HiHats', 'Toms', 'Becken', 'Bass', 'Synth + FX', 'Keys', 'Gitarre', 'Vocal'];
+  const ORDER = ['Drums', 'Kick', 'Top Loop', 'Clap + Snare', 'Snare', 'Clap', 'HiHats', 'Toms', 'Becken', 'Perc', 'Bass', 'Synth + FX', 'Keys', 'Gitarre', 'Vocal'];
   const rank = (l: string) => (ORDER.indexOf(l) < 0 ? ORDER.length : ORDER.indexOf(l));
   perStem.sort((a, b) => rank(a.label) - rank(b.label));
   const names: string[] = [];

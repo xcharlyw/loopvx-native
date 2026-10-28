@@ -1,7 +1,7 @@
 import type { Note } from '../types';
 
-// The drums stem of a tune, taken apart without AI: band filters split it into kick (lows), clap/snare (mids) and hi-hats
-// (highs) as audio, and a hit detector on the same bands writes the groove as MIDI on the 909's notes (kick C1 36, clap 39,
+// The drums stem of a tune, taken apart without AI: kick + top loop, or kick, clap/snare, hi-hats and perc (band filters handed
+// out over time by the hits on the grid; the parts always add up to the drums), and a hit detector on the same bands writes the groove as MIDI on the 909's notes (kick C1 36, clap 39,
 // closed hat 42), on a 16th grid fitted to the tune's kicks. Pure and tested on synthetic drums.
 
 type Coeffs = [number, number, number, number, number];
@@ -158,6 +158,111 @@ export function makeDrumSplitter(channels: Float32Array[], sampleRate: number, g
       }),
     kick: (d) => channels.map((x) => kickOf(x, d)),
   };
+}
+
+/** The finer split: the kick as above, and the top loop taken apart into clap + snare, hi-hats and the rest (percussion, toms, rides, tails). */
+export type FinePart = 'kick' | 'clap' | 'hat' | 'perc';
+export const FINE_PARTS: FinePart[] = ['kick', 'clap', 'hat', 'perc'];
+export const FINE_LABEL: Record<FinePart, string> = { kick: 'Kick', clap: 'Clap + Snare', hat: 'HiHats', perc: 'Perc' };
+
+/** Band edges of the top loop: lows (below LOW_TOP) stay with the rest, hats live above HAT_LOW and their mids between HAT_MID and HAT_LOW. */
+const LOW_TOP = 250;
+const HAT_MID = 2000;
+const HAT_LOW = 4500;
+const CLAP_FADE_MS = 20;
+const HAT_FADE_MS = 8;
+
+/** One hit of a part: where it starts (ms) and how long it rings (ms). */
+export interface Hit {
+  ms: number;
+  lenMs: number;
+}
+
+/** Times (ms in the audio) of the transcript's notes of one pitch. */
+export function hitsOf(t: DrumTranscript, pitch: number): number[] {
+  const barMs = 240000 / t.bpm;
+  return t.notes.filter((n) => n.pitch === pitch).map((n) => t.downbeatMs + n.start * barMs);
+}
+
+/**
+ * Each grid hit moved to where its band really rises (within ±tolMs; swing and a slightly off grid) and given the time until the band
+ * has fallen 20 dB below its peak (minMs..maxMs). `env` is a 1 ms envelope of the hit's band.
+ */
+export function refineHits(env: Float32Array, approxMs: number[], minMs: number, maxMs: number, tolMs = 15): Hit[] {
+  return approxMs.map((t) => {
+    let on = Math.max(0, Math.round(t));
+    let best = -Infinity;
+    for (let i = Math.max(0, Math.round(t - tolMs)); i <= Math.min(env.length - 4, Math.round(t + tolMs)); i++) {
+      const rise = env[i + 3] - env[i];
+      if (rise > best) [best, on] = [rise, i];
+    }
+    let peakAt = on;
+    for (let i = on; i < Math.min(env.length, on + 30); i++) if (env[i] > env[peakAt]) peakAt = i;
+    let end = peakAt;
+    while (end < env.length && end - on < maxMs && env[end] > env[peakAt] * 0.1) end++;
+    return { ms: on, lenMs: Math.min(maxMs, Math.max(minMs, end - on)) };
+  });
+}
+
+/** 1 inside each hit (from 1 ms before its start to its end), a 1 ms fade in and a `fadeMs` fade out, 0 elsewhere. */
+export function hitWindow(length: number, sampleRate: number, hits: Hit[], fadeMs: number): Float32Array {
+  const w = new Float32Array(length);
+  const perMs = sampleRate / 1000;
+  const fadeIn = Math.max(1, Math.round(perMs));
+  const fadeOut = Math.max(1, Math.round(fadeMs * perMs));
+  for (const h of hits) {
+    const a = Math.round((h.ms - 1) * perMs);
+    const b = Math.round((h.ms + h.lenMs) * perMs);
+    for (let i = Math.max(0, a - fadeIn); i < Math.min(length, b + fadeOut); i++) {
+      const edge = i < a ? (i - (a - fadeIn)) / fadeIn : i > b ? (b + fadeOut - i) / fadeOut : 1;
+      w[i] = Math.max(w[i], Math.min(1, Math.max(0, edge)));
+    }
+  }
+  return w;
+}
+
+/**
+ * The drums in four parts that add up to the original exactly. The kick is cut out as in `makeDrumSplitter`; the top loop is split
+ * into four zero-phase bands (lows < 250 Hz, mids, hat mids 2-4.5 kHz, highs > 4.5 kHz) and each band is handed out over time:
+ * - **Clap + Snare**: the mids and highs while a clap/snare rings (found on the grid by `transcribeDrums`, length measured per hit),
+ *   the highs only where no hat hits at the same moment;
+ * - **HiHats**: the highs all the rest of the time, and the hat mids while a hat rings;
+ * - **Perc**: everything left (lows, mids between the claps: toms, percussion, rides' body, tails).
+ * Every band's shares sum to 1 at every sample, so kick + clap + hats + perc = the drums.
+ */
+export function makeFineSplitter(channels: Float32Array[], sampleRate: number, t: DrumTranscript): { clapHits: Hit[]; hatHits: Hit[]; part: (p: FinePart) => Float32Array[] } {
+  const mono = monoForAnalysis(channels, sampleRate);
+  const envOf = (steps: [kind: 'lowpass' | 'highpass', freq: number][]) => envelope(chain(mono.data, mono.sampleRate, steps), mono.sampleRate);
+  // The clap's length is measured above the kick's body, so the kick under a clap on 2 and 4 does not make it ring longer.
+  const clapHits = refineHits(envOf([['highpass', 1000], ['lowpass', HAT_LOW]]), hitsOf(t, DRUM_PITCH.clap), 40, 250);
+  const hatHits = refineHits(envOf([['highpass', HAT_LOW]]), hitsOf(t, DRUM_PITCH.hat), 15, 120);
+  const kicks = makeDrumSplitter(channels, sampleRate, { bpm: t.bpm, downbeatMs: t.downbeatMs });
+  const length = channels[0].length;
+  const wc = hitWindow(length, sampleRate, clapHits, CLAP_FADE_MS);
+  const wh = hitWindow(length, sampleRate, hatHits, HAT_FADE_MS);
+  const part = (p: FinePart) => {
+    if (p === 'kick') return kicks.part('kick');
+    return kicks.part('top').map((top) => {
+      const zp = (kind: 'lowpass' | 'highpass', freq: number) => chainZeroPhase(top, sampleRate, [[kind, freq]]);
+      const out = new Float32Array(length);
+      if (p === 'clap') {
+        const low = zp('lowpass', LOW_TOP);
+        const high = zp('highpass', HAT_LOW);
+        for (let i = 0; i < length; i++) out[i] = wc[i] * (top[i] - low[i] - high[i]) + wc[i] * (1 - wh[i]) * high[i];
+      } else if (p === 'hat') {
+        const mid = zp('highpass', HAT_MID);
+        const high = zp('highpass', HAT_LOW);
+        for (let i = 0; i < length; i++) out[i] = (1 - wc[i] * (1 - wh[i])) * high[i] + wh[i] * (1 - wc[i]) * (mid[i] - high[i]);
+      } else {
+        const low = zp('lowpass', LOW_TOP);
+        const mid = zp('highpass', HAT_MID);
+        const high = zp('highpass', HAT_LOW);
+        for (let i = 0; i < length; i++) out[i] = low[i] + (1 - wc[i]) * (top[i] - low[i] - mid[i]) + (1 - wc[i]) * (1 - wh[i]) * (mid[i] - high[i]);
+      }
+      return out;
+    });
+  };
+  return { clapHits, hatHits, part };
 }
 
 /** Mono and at most ~24 kHz (plenty for finding hits; a whole tune stays small). */

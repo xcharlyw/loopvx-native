@@ -89,6 +89,7 @@ describe('drum part files', () => {
     expect(drumPartLabel('Tune (Hi-Hat).wav')).toBe('HiHats');
     expect(drumPartLabel('Tune_snare.wav')).toBe('Snare');
     expect(drumPartLabel('Tune - Toms.wav')).toBe('Toms');
+    expect(drumPartLabel('Tune - Perc.wav')).toBe('Perc');
   });
   it('is not fooled by normal stems', () => {
     expect(drumPartLabel('Tune - Drums.mp3')).toBeUndefined();

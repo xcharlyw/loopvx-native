@@ -32,6 +32,7 @@ export function drumPartLabel(name: string): string | undefined {
   if (/clap/.test(base)) return 'Clap';
   if (/\btoms?\b/.test(base)) return 'Toms';
   if (/cymbal|\bride\b|crash/.test(base)) return 'Becken';
+  if (/\bperc/.test(base)) return 'Perc';
   return undefined;
 }
 

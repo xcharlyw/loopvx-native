@@ -87,8 +87,8 @@ export async function previewSource(_id: string, data: ArrayBuffer, _ext: string
 }
 
 /** Let the user pick any one file (e.g. a .loopvx project backup) and read it. */
-export async function pickFile(): Promise<{ name: string; data: ArrayBuffer } | null> {
-  const result = await DocumentPicker.getDocumentAsync({ type: '*/*', multiple: false });
+export async function pickFile(type: string | string[] = '*/*'): Promise<{ name: string; data: ArrayBuffer } | null> {
+  const result = await DocumentPicker.getDocumentAsync({ type, multiple: false });
   if (result.canceled || !result.assets[0]) return null;
   const picked = result.assets[0];
   const blob: Blob = picked.file ?? (await (await fetch(picked.uri)).blob());

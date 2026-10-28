@@ -7,7 +7,8 @@ import { BROWSER_CATS, SEARCHABLE, searchWords, stepSelection, type BrowserCat }
 import { allFolders, childFolders, countIn, nameOf } from '../lib/folders';
 import { listMidiFiles, loadDriveMidi, uploadFromDevice } from '../lib/deviceUpload';
 import type { DriveFile } from '../lib/drive';
-import { startStemSeparation } from '../lib/stems';
+import { separateLibraryTune, startStemSeparation } from '../lib/stems';
+import { tunesToSplit } from '../lib/stemTunes';
 import { errorText, getState, setState, toast, useStore } from '../lib/store';
 import type { Sample } from '../types';
 import { DriveImport } from './DriveImport';
@@ -175,7 +176,7 @@ export function LibraryPanel() {
       case 'stems':
         return (
           <View style={{ flex: 1, minHeight: 0 }}>
-            <StemsPlace />
+            <StemsPlace query={query} />
             <SampleList {...common} scope="stems" path={stemPath} setPath={setStemPath} audition={(x, r) => void audition(x, r)} insert={insert} />
           </View>
         );
@@ -287,17 +288,31 @@ function RecordPlace({ open }: { open: (path: string) => void }) {
 }
 
 /** Orte › Stems: split a finished tune into stems (ElevenLabs); the stems are listed below it, apart from the Samples. */
-function StemsPlace() {
+function StemsPlace({ query }: { query: string }) {
   const status = useStore((st) => st.stemStatus);
+  const samples = useStore((st) => st.samples);
+  const [open, setOpen] = useState(false);
+  const tunes = open || query ? tunesToSplit(samples, query, 8) : [];
   return (
     <View style={s.place}>
-      <Txt style={s.note}>Einen fertigen Tune hochladen: die KI trennt ihn in Drums, Bass, Synth + FX, Keys, Gitarre und Vocal. Die Stems landen im Ordner „Stems Export / Name des Tunes“.</Txt>
+      <Txt style={s.note}>Einen fertigen Tune trennen: die KI zerlegt ihn in Drums, Bass, Synth + FX, Keys, Gitarre und Vocal. Die Stems landen im Ordner „Stems Export / Name des Tunes“.</Txt>
       <View style={s.wrap}>
-        <Btn small kind="primary" disabled={status !== null} accessibilityLabel="Tune in Stems trennen" onPress={() => void startStemSeparation()}>
-          {status ? 'Läuft …' : 'Tune hochladen und trennen'}
+        <Btn small kind="primary" disabled={status !== null} accessibilityLabel="Tune aus der Library trennen" onPress={() => setOpen((o) => !o)}>
+          {open ? 'Tune aus der Library ▴' : 'Tune aus der Library ▾'}
+        </Btn>
+        <Btn small disabled={status !== null} accessibilityLabel="Tune vom Gerät trennen" onPress={() => void startStemSeparation()}>
+          Vom Gerät hochladen
         </Btn>
       </View>
       {status && <Txt style={[s.note, { color: C.accent }]}>{status}</Txt>}
+      {(open || !!query) && !status && (
+        <View>
+          <Txt style={s.note}>{tunes.length ? 'Tippen zum Trennen (Suche oben grenzt ein):' : 'Kein Tune in der Library gefunden. Importiere ihn über Google Drive oder lade ihn vom Gerät hoch.'}</Txt>
+          {tunes.map((t) => (
+            <BrowserRow key={t.id} id={`t:${t.id}`} title={t.name.replace(/\.[a-z0-9]{2,5}$/i, '')} sub={t.folder ?? 'Library'} glyph="✂" color="#d8b45a" selected={false} onSelect={() => void separateLibraryTune(t)} />
+          ))}
+        </View>
+      )}
     </View>
   );
 }

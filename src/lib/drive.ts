@@ -1,4 +1,4 @@
-import { driveErrorText } from './driveError';
+import { driveErrorText, serverErrorText } from './driveError';
 import { DOWNLOAD_CHUNK, RELAY_SINGLE_LIMIT, UPLOAD_CHUNK, downloadRange, looksBlocked, totalOf, uploadChunks } from './driveRelay';
 import { DRIVE_PROXY_ENDPOINT, DRIVE_TOKEN_ENDPOINT } from '../config';
 import { COMPUTERS_ID, SHARED_ID, computerFolders } from './driveImport';
@@ -55,8 +55,8 @@ async function accessToken(): Promise<string> {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
     body: JSON.stringify({ refreshToken }),
   });
-  if (res.status === 401) throw new DriveAuthError((await res.text()) || 'Bitte neu mit Google anmelden');
-  if (!res.ok) throw new Error((await res.text()) || `Drive-Anmeldung fehlgeschlagen (${res.status})`);
+  if (res.status === 401) throw new DriveAuthError(serverErrorText(401, await res.text(), 'Bitte neu mit Google anmelden'));
+  if (!res.ok) throw new Error(serverErrorText(res.status, await res.text(), 'Drive-Anmeldung fehlgeschlagen'));
   const json = (await res.json()) as { accessToken: string; expiresIn: number; scope?: string };
   cached = { token: json.accessToken, expires: Date.now() + json.expiresIn * 1000, scope: json.scope ?? '' };
   return cached.token;

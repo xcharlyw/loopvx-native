@@ -7,6 +7,7 @@ import { getSession } from './supabase';
 import { barsForMinutes, type BuildRecipe } from './trackBuild';
 import type { RefAnalysis } from './refRun';
 import { refStructureText } from './refTunes';
+import { serverErrorText } from './driveError';
 
 /**
  * Asks Gemini (through api/arrange) for a plan that fits the text; the answer is checked by `parsePlan`. With `build` ("Track bauen")
@@ -35,7 +36,7 @@ export async function requestPlan(prompt: string, project: Project, samples: Sam
       return { name: t.name, role: roleOf(t) ?? 'other', material };
     }), library, samples: sampleList, ...(build ? { build: { ...build, bars: barsForMinutes(build.minutes, tempo ?? project.bpm) } } : {}), ...(references.length ? { references: references.map((r) => ({ name: r.name, bpm: r.bpm, bars: r.bars, structure: refStructureText(r.sections, 'en', r.source === 'stems') })) } : {}) }),
   });
-  if (!res.ok) throw new Error((await res.text().catch(() => '')) || `KI-Planung fehlgeschlagen (${res.status})`);
+  if (!res.ok) throw new Error(serverErrorText(res.status, await res.text().catch(() => ''), 'KI-Planung fehlgeschlagen'));
   const answer = (await res.json()) as { plan?: unknown; model?: string };
   // "Track bauen" always builds, even when the model chose another scope: its structure and styles are used, the choices are the user's.
   const raw = build && answer.plan && typeof answer.plan === 'object' ? { ...(answer.plan as Record<string, unknown>), scope: 'track' } : answer.plan;

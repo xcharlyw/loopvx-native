@@ -6,6 +6,7 @@ import { PACK_FACETS, mergeResults, parseSearchResults, sampleFromSplice, splice
 import { getSession } from './supabase';
 import { getState, setSamples } from './store';
 import { storeSampleAudio } from './samples';
+import { serverErrorText } from './driveError';
 
 // Splice in LOOPVX: log in once (OAuth with PKCE, through the Vercel function), then search the catalog and download
 // sounds into the library. The user's Splice tokens are kept on this device only.
@@ -59,7 +60,7 @@ async function post(body: object): Promise<Response> {
   if (!session) throw new Error('Bitte zuerst anmelden');
   const res = await fetch(SPLICE_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify(body) });
   if (!res.ok) {
-    const message = (await res.text().catch(() => '')) || `Splice-Fehler ${res.status}`;
+    const message = serverErrorText(res.status, await res.text().catch(() => ''), 'Splice-Fehler');
     throw res.status === 401 && /Splice/.test(message) ? new SpliceAuthError(message) : new Error(message);
   }
   return res;

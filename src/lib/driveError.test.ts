@@ -1,4 +1,4 @@
-import { driveErrorText, htmlSummary } from './driveError';
+import { driveErrorText, htmlSummary, serverErrorText } from './driveError';
 
 describe('driveErrorText', () => {
   it('a proxy or web filter page (Karl at the office PC) gets a readable hint instead of raw HTML', () => {
@@ -35,5 +35,24 @@ describe('driveErrorText', () => {
 describe('htmlSummary', () => {
   it('drops comments, scripts and styles', () => {
     expect(htmlSummary('<!-- x --><html><head><title> A  B </title><script>var a</script></head><body>Hi &amp; bye</body></html>')).toEqual({ title: 'A B', text: 'Hi & bye' });
+  });
+});
+
+describe('serverErrorText', () => {
+  it('keeps the plain text our functions answer', () => {
+    expect(serverErrorText(403, 'Nicht freigeschaltet', 'Drive-Anmeldung fehlgeschlagen')).toBe('Nicht freigeschaltet');
+  });
+  it('reads a JSON error instead of showing the JSON', () => {
+    expect(serverErrorText(503, '{"error":"offline"}', 'x')).toBe('offline');
+    expect(serverErrorText(500, '{"error":{"code":"500","message":"A server error has occurred"}}', 'x')).toBe('A server error has occurred');
+  });
+  it('a proxy page names the page instead of dumping HTML', () => {
+    const text = serverErrorText(403, '<!DOCTYPE html><html><head><title>Zugriff verweigert</title></head><body>Blocked</body></html>', 'Drive-Anmeldung fehlgeschlagen');
+    expect(text).toContain('Zugriff verweigert');
+    expect(text).toContain('Handy-Hotspot');
+    expect(text).not.toContain('<');
+  });
+  it('an empty body gives the fallback with the status', () => {
+    expect(serverErrorText(502, '  ', 'Drive-Anmeldung fehlgeschlagen')).toBe('Drive-Anmeldung fehlgeschlagen (502)');
   });
 });

@@ -30,10 +30,10 @@ alter table public.profiles enable row level security;
 drop policy if exists "members read profiles" on public.profiles;
 create policy "members read profiles" on public.profiles for select to authenticated using (true);
 drop policy if exists "create own profile" on public.profiles;
-create policy "create own profile" on public.profiles for insert to authenticated with check (auth.uid() = user_id);
+create policy "create own profile" on public.profiles for insert to authenticated with check ((select auth.uid()) = user_id);
 drop policy if exists "update own profile" on public.profiles;
 create policy "update own profile" on public.profiles for update to authenticated
-  using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 
 -- ---------- follows ----------
 
@@ -49,11 +49,11 @@ create index if not exists follows_followee on public.follows (followee_id);
 alter table public.follows enable row level security;
 drop policy if exists "see own follows" on public.follows;
 create policy "see own follows" on public.follows for select to authenticated
-  using (auth.uid() = follower_id or auth.uid() = followee_id);
+  using ((select auth.uid()) = follower_id or (select auth.uid()) = followee_id);
 drop policy if exists "follow as self" on public.follows;
-create policy "follow as self" on public.follows for insert to authenticated with check (auth.uid() = follower_id);
+create policy "follow as self" on public.follows for insert to authenticated with check ((select auth.uid()) = follower_id);
 drop policy if exists "unfollow as self" on public.follows;
-create policy "unfollow as self" on public.follows for delete to authenticated using (auth.uid() = follower_id);
+create policy "unfollow as self" on public.follows for delete to authenticated using ((select auth.uid()) = follower_id);
 
 create or replace function public.are_friends(a uuid, b uuid) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -90,10 +90,10 @@ $$;
 alter table public.rooms enable row level security;
 alter table public.room_members enable row level security;
 drop policy if exists "members see room" on public.rooms;
-create policy "members see room" on public.rooms for select to authenticated using (public.is_room_member(id, auth.uid()));
+create policy "members see room" on public.rooms for select to authenticated using (public.is_room_member(id, (select auth.uid())));
 drop policy if exists "members see members" on public.room_members;
 create policy "members see members" on public.room_members for select to authenticated
-  using (public.is_room_member(room_id, auth.uid()));
+  using (public.is_room_member(room_id, (select auth.uid())));
 -- Rooms and memberships are changed through the functions below only.
 
 -- ---------- shared samples ----------
@@ -127,6 +127,10 @@ create table if not exists public.messages (
   check (char_length(body) > 0 or sample_id is not null)
 );
 create index if not exists messages_room_created on public.messages (room_id, created_at desc);
+-- Cover the foreign keys (Supabase advisor 0001): deleting a user or a shared sample looks these up.
+create index if not exists messages_user on public.messages (user_id);
+create index if not exists messages_sample on public.messages (sample_id);
+create index if not exists rooms_created_by on public.rooms (created_by);
 
 create or replace function public.can_see_sample(p_id uuid) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -156,26 +160,26 @@ drop policy if exists "see visible samples" on public.community_samples;
 create policy "see visible samples" on public.community_samples for select to authenticated using (public.can_see_sample(id));
 drop policy if exists "share own samples" on public.community_samples;
 create policy "share own samples" on public.community_samples for insert to authenticated
-  with check (auth.uid() = user_id and split_part(storage_path, '/', 1) = auth.uid()::text);
+  with check ((select auth.uid()) = user_id and split_part(storage_path, '/', 1) = (select auth.uid())::text);
 drop policy if exists "change own samples" on public.community_samples;
 create policy "change own samples" on public.community_samples for update to authenticated
-  using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 drop policy if exists "delete own community samples" on public.community_samples;
-create policy "delete own community samples" on public.community_samples for delete to authenticated using (auth.uid() = user_id);
+create policy "delete own community samples" on public.community_samples for delete to authenticated using ((select auth.uid()) = user_id);
 
 alter table public.messages enable row level security;
 drop policy if exists "members read messages" on public.messages;
-create policy "members read messages" on public.messages for select to authenticated using (public.is_room_member(room_id, auth.uid()));
+create policy "members read messages" on public.messages for select to authenticated using (public.is_room_member(room_id, (select auth.uid())));
 drop policy if exists "members write messages" on public.messages;
 -- Only your own samples can be attached, so nobody can leak someone else's file into a room.
 create policy "members write messages" on public.messages for insert to authenticated
   with check (
-    auth.uid() = user_id
-    and public.is_room_member(room_id, auth.uid())
-    and (sample_id is null or exists (select 1 from public.community_samples s where s.id = sample_id and s.user_id = auth.uid()))
+    (select auth.uid()) = user_id
+    and public.is_room_member(room_id, (select auth.uid()))
+    and (sample_id is null or exists (select 1 from public.community_samples s where s.id = sample_id and s.user_id = (select auth.uid())))
   );
 drop policy if exists "delete own messages" on public.messages;
-create policy "delete own messages" on public.messages for delete to authenticated using (auth.uid() = user_id);
+create policy "delete own messages" on public.messages for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- Live delivery of new messages (Realtime respects the RLS above).
 do $$
@@ -199,15 +203,15 @@ drop policy if exists "members read community files" on storage.objects;
 drop policy if exists "read visible community files" on storage.objects;
 create policy "read visible community files" on storage.objects
   for select to authenticated
-  using (bucket_id = 'community' and ((storage.foldername(name))[1] = auth.uid()::text or public.can_read_community_file(name)));
+  using (bucket_id = 'community' and ((storage.foldername(name))[1] = (select auth.uid())::text or public.can_read_community_file(name)));
 drop policy if exists "members upload own community files" on storage.objects;
 create policy "members upload own community files" on storage.objects
   for insert to authenticated
-  with check (bucket_id = 'community' and (storage.foldername(name))[1] = auth.uid()::text);
+  with check (bucket_id = 'community' and (storage.foldername(name))[1] = (select auth.uid())::text);
 drop policy if exists "members delete own community files" on storage.objects;
 create policy "members delete own community files" on storage.objects
   for delete to authenticated
-  using (bucket_id = 'community' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'community' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
 -- ---------- room functions ----------
 
@@ -323,17 +327,17 @@ on conflict (id) do nothing;
 
 drop policy if exists "upload own avatar" on storage.objects;
 create policy "upload own avatar" on storage.objects for insert to authenticated
-  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
 drop policy if exists "replace own avatar" on storage.objects;
 create policy "replace own avatar" on storage.objects for update to authenticated
-  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text)
-  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text)
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
 drop policy if exists "read own avatar files" on storage.objects;
 create policy "read own avatar files" on storage.objects for select to authenticated
-  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
 drop policy if exists "delete own avatar" on storage.objects;
 create policy "delete own avatar" on storage.objects for delete to authenticated
-  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
 -- 'call' = "started a video call" (the app shows a join button and notifies the room).
 alter table public.messages add column if not exists kind text not null default 'text' check (kind in ('text', 'call'));
@@ -351,9 +355,9 @@ create table if not exists public.push_subscriptions (
 create index if not exists push_subscriptions_user on public.push_subscriptions (user_id);
 alter table public.push_subscriptions enable row level security;
 drop policy if exists "see own push subscriptions" on public.push_subscriptions;
-create policy "see own push subscriptions" on public.push_subscriptions for select to authenticated using (auth.uid() = user_id);
+create policy "see own push subscriptions" on public.push_subscriptions for select to authenticated using ((select auth.uid()) = user_id);
 drop policy if exists "remove own push subscriptions" on public.push_subscriptions;
-create policy "remove own push subscriptions" on public.push_subscriptions for delete to authenticated using (auth.uid() = user_id);
+create policy "remove own push subscriptions" on public.push_subscriptions for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- Register this device for the caller (a device that was signed in with another account moves over).
 create or replace function public.save_push_subscription(p_endpoint text, p_p256dh text, p_auth text) returns void

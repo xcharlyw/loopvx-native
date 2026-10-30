@@ -108,8 +108,8 @@ page, so tracks also have Alt+T / Alt+Shift+T and a new project is Cmd/Ctrl+Alt+
 
 **Context menu** (Karl: "Ctrl+click with the mouse, the shortcuts like Ableton"): a right click, or Ctrl+click on a Mac (the browser turns it into `contextmenu`), on a clip,
 a track header or an empty lane in the arrangement opens Live's context menu (`ContextMenu.tsx`, mounted in `Shell`; web only, a finger's long press keeps its own action). It
-first selects what was clicked (a clip already in the selection keeps the selection; on a lane the playhead goes to the click, like Live's insert marker, so Einfügen and
-MIDI-Clip einfügen land there), then lists commands of `COMMANDS` with their shortcuts (`MenuItem` of the menu bar). Which commands: pure `contextItems` in `lib/contextMenu.ts`
+first selects what was clicked (a clip already in the selection keeps the selection; on a lane or a clip the playhead goes to the click, like Live's insert marker, so Einfügen,
+MIDI-Clip einfügen and Clip teilen act there), then lists commands of `COMMANDS` with their shortcuts (`MenuItem` of the menu bar). Which commands: pure `contextItems` in `lib/contextMenu.ts`
 (tested; clip: Ausschneiden … Loop auf Auswahl, MIDI clips Quantisieren + Piano Roll, audio clips Slicen; track: umbenennen, duplizieren, löschen, gruppieren, einfrieren …;
 lane: Einfügen, Marker, Spuren einfügen), `menuPosition` keeps it on screen. Targets are marked with `ctxProps(kind, id)` (`ctxProps.ts`: RN-web `dataSet` → `data-ctx` /
 `data-ctxid`), one capture listener finds them with `elementsFromPoint` (so a right click on the open menu's backdrop opens the menu for what is below). New commands for it:

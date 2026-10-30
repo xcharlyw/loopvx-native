@@ -23,10 +23,13 @@ export function stemKindOf(name: string): StemKind | undefined {
  */
 export function drumPartLabel(name: string): string | undefined {
   if (stemKindOf(name)) return undefined;
-  const base = name.replace(/\.[a-z0-9]{2,5}$/i, '').toLowerCase();
+  const full = name.replace(/\.[a-z0-9]{2,5}$/i, '').toLowerCase();
+  // "<tune> - <part>": only the part counts, or a tune called "What Is Love" (w-hat) or "Kick It" labels every part the same.
+  const dash = full.lastIndexOf(' - ');
+  const base = dash >= 0 ? full.slice(dash + 3) : full;
   if (/clap\s*\+\s*snare/.test(base)) return 'Clap + Snare';
   if (/top\s*loop/.test(base)) return 'Top Loop';
-  if (/hi[\s_-]?hats?|\bhh\b|hats?\b/.test(base)) return 'HiHats';
+  if (/hi[\s_-]?hats?|\bhh\b|(^|[^a-z])hats?\b/.test(base)) return 'HiHats';
   if (/\bkick|\bbd\b/.test(base)) return 'Kick';
   if (/snare/.test(base)) return 'Snare';
   if (/clap/.test(base)) return 'Clap';

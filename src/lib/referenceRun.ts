@@ -112,7 +112,7 @@ async function kickSplitter(folder: string) {
     const t = transcribeDrums(mono.data, mono.sampleRate, tempo);
     if (t.notes.length) [grid, transcript] = [{ bpm: t.bpm, downbeatMs: t.downbeatMs }, t];
   }
-  return { drums, base, channels, transcript, sampleRate: buffer.sampleRate, splitter: makeDrumSplitter(channels, buffer.sampleRate, grid) };
+  return { drums, base, channels, tempo, transcript, sampleRate: buffer.sampleRate, splitter: makeDrumSplitter(channels, buffer.sampleRate, grid) };
 }
 
 async function storeKickPart(folder: string, id: string, name: string, category: 'kick' | 'top', drums: Sample, sampleRate: number, channels: Float32Array[]): Promise<Sample> {
@@ -131,8 +131,14 @@ async function storeKickPart(folder: string, id: string, name: string, category:
  * `fine` = Kick, Clap + Snare, HiHats and Perc (needs the tune's tempo: the hits are found on its grid), `kick-top` = Kick and Top Loop.
  */
 export async function splitDrumsAudio(folder: string, mode: 'fine' | 'kick-top' = 'fine'): Promise<Sample[]> {
-  const { drums, base, channels, transcript, sampleRate, splitter } = await kickSplitter(folder);
-  if (mode === 'fine' && !transcript) throw new Error('Für Kick / Clap / HiHats / Perc braucht die App das Tempo des Tunes: trag beim Drums-Stem das BPM ein.');
+  const { drums, base, channels, tempo, transcript, sampleRate, splitter } = await kickSplitter(folder);
+  if (mode === 'fine' && !transcript) {
+    throw new Error(
+      tempo
+        ? `In den Drums wurden bei ${tempo} BPM keine Schläge auf dem Raster gefunden: stimmt das BPM? Sonst „Drums → Kick / Top Loop“ verwenden.`
+        : 'Für Kick / Clap / HiHats / Perc braucht die App das Tempo des Tunes: trag beim Drums-Stem das BPM ein.',
+    );
+  }
   // An earlier split of this tune (either kind, also one made before the kick click was kept with the kick) is replaced, not doubled.
   const old = getState().samples.filter((x) => x.folder === folder && x.id.startsWith('split'));
   if (old.length) await removeSamples(old, deleteSample);
@@ -180,7 +186,8 @@ export async function rebuildWithOriginalStems(folder: string): Promise<{ sectio
   let parts = partsOf();
   let split = false;
   if (!parts.length && stems.some((s) => stemKindOf(s.name) === 'drums')) {
-    await splitDrumsAudio(folder);
+    // Four parts need hits on the grid; drums the transcriber finds nothing in still split into Kick + Top Loop.
+    await splitDrumsAudio(folder).catch(() => splitDrumsAudio(folder, 'kick-top'));
     parts = partsOf();
     split = true;
   }

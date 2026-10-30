@@ -96,4 +96,14 @@ describe('drum part files', () => {
     expect(drumPartLabel('Tune - Bass.mp3')).toBeUndefined();
     expect(drumPartLabel('Tune - Vocal.mp3')).toBeUndefined();
   });
+  it('reads the part name, not the tune name', () => {
+    // "What" holds "hat", "Kick It" a kick: every part of such a tune used to get one label and overwrite the others in the rebuild.
+    expect(drumPartLabel('What Is Love - Perc.wav')).toBe('Perc');
+    expect(drumPartLabel('What Is Love - Clap + Snare.wav')).toBe('Clap + Snare');
+    expect(drumPartLabel('What Is Love - HiHats.wav')).toBe('HiHats');
+    expect(drumPartLabel('Kick It - Perc.wav')).toBe('Perc');
+    expect(drumPartLabel('Ride On - Top Loop.wav')).toBe('Top Loop');
+    expect(drumPartLabel('What Is Love - Synth + FX.mp3')).toBeUndefined();
+    expect(drumPartLabel('What Is Love.wav')).toBeUndefined();
+  });
 });

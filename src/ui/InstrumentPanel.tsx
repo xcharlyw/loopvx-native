@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { instrumentKind } from '../audio/presets';
 import { C, cond } from '../constants/theme';
 import { loadSampleIntoSampler } from '../lib/actions';
-import { trackSynth } from '../lib/project';
+import { trackKind, trackSynth } from '../lib/project';
 import { useStore } from '../lib/store';
 import { DrumPanel } from './DrumPanel';
 import { KickBuilderPanel } from './KickBuilderPanel';
@@ -27,6 +27,14 @@ export function InstrumentPanel() {
     return (
       <Sheet title="Sound">
         <Txt style={s.note}>Wähle im Arrangement eine Spur aus.</Txt>
+      </Sheet>
+    );
+  }
+  // Only MIDI tracks play an instrument; an audio track's (unused) synth must not look editable.
+  if (trackKind(track) !== 'midi') {
+    return (
+      <Sheet title="Sound">
+        <Txt style={s.note}>„{track.name}“ ist keine MIDI-Spur. Ein Instrument (Synth, Sampler, Drums) spielt nur auf einer MIDI-Spur: wähle eine aus oder lege mit „+ MIDI“ eine neue an.</Txt>
       </Sheet>
     );
   }

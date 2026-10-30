@@ -30,7 +30,7 @@ import { runLoadMissing } from '../lib/sync';
 import { UI_SCALES, UI_SCALE_LABEL } from '../lib/uiScale';
 import { closeWindow } from '../lib/windowActions';
 import type { WinId } from '../lib/windows';
-import { createMidiTrack, createProject, createTrack, findClip, quantizeNotes, updateClip } from '../lib/project';
+import { createMidiTrack, createProject, createTrack, findClip, quantizeNotes, trackKind, updateClip } from '../lib/project';
 import { flushSave, getState, openProject, redo, setMetronome, setState, setUiScale, toast, undo, updateProject, type AppState, type Panel } from '../lib/store';
 import { db } from '../storage/db';
 import { MAX_ZOOM, MIN_ZOOM } from './ArrangeView';
@@ -68,6 +68,10 @@ const arrange = () => getState().view === 'arrange';
 const hasClip = () => arrange() && !!getState().selectedClipId;
 const toggle = (panel: Panel) => setState((st) => ({ panel: st.panel === panel ? 'none' : panel }));
 const selectedTrack = () => getState().project.tracks.find((t) => t.id === getState().selectedTrackId);
+const selectedMidiTrack = () => {
+  const t = selectedTrack();
+  return t && trackKind(t) === 'midi' ? t : undefined;
+};
 
 /** Same breakpoint as `useSmall`: above it the Library is Live's browser column. */
 const wideScreen = () => Platform.OS === 'web' && typeof window !== 'undefined' && window.innerWidth > 720;
@@ -181,8 +185,8 @@ export const COMMANDS: Command[] = [
   { id: 'browserSearch', label: 'Im Browser suchen', group: 'Ansicht', keys: [{ letter: 'f', mod: true }], run: searchBrowser },
   { id: 'mixer', label: 'Mixer', group: 'Ansicht', keys: [{ letter: 'm', mod: true, alt: true }], run: () => toggle('mixer') },
   { id: 'devices', label: 'Geräte der Spur', group: 'Ansicht', keys: [{ letter: 'l', mod: true, alt: true }], run: () => selectedTrack() && togglePlugin('devices', { devicesFor: 'track' }), enabled: () => !!selectedTrack() },
-  { id: 'instrument', label: 'Sound der Spur (Synth)', group: 'Ansicht', run: () => selectedTrack() && togglePlugin('instrument'), enabled: () => !!selectedTrack() },
-  { id: 'notefx', label: 'MIDI-Effekte (Arpeggiator, Sequencer)', group: 'Ansicht', run: () => selectedTrack() && togglePlugin('notefx'), enabled: () => !!selectedTrack() },
+  { id: 'instrument', label: 'Sound der Spur (Synth)', group: 'Ansicht', run: () => selectedMidiTrack() && togglePlugin('instrument'), enabled: () => !!selectedMidiTrack() },
+  { id: 'notefx', label: 'MIDI-Effekte (Arpeggiator, Sequencer)', group: 'Ansicht', run: () => selectedMidiTrack() && togglePlugin('notefx'), enabled: () => !!selectedMidiTrack() },
   { id: 'clipView', label: 'Clip / Piano Roll', group: 'Ansicht', keys: [{ keys: ['Tab'], shift: true }], run: () => getState().selectedClipId && setState((st) => ({ panel: st.panel === 'clip' ? 'piano' : 'clip' })), enabled: hasClip },
   { id: 'autoMode', label: 'Automations-Modus', group: 'Ansicht', separator: true, keys: [{ letter: 'a' }], run: () => setState((st) => ({ autoMode: !st.autoMode })), enabled: arrange },
   { id: 'zoomIn', label: 'Hineinzoomen', group: 'Ansicht', separator: true, keys: [{ keys: ['+', '='] }], run: () => zoom(1.4) },

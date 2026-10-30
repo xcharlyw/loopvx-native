@@ -20,7 +20,7 @@ const BUCKET = 'community';
 const COLUMNS = 'id, user_id, name, category, bpm, key, size, storage_path, visibility, created_at';
 
 function fail(error: { message: string }): never {
-  throw new Error(socialErrorMessage(error.message));
+  throw new Error(socialErrorMessage(error?.message));
 }
 
 /** Everything the database lets you see (own, friends', public, and samples sent in your chats). */

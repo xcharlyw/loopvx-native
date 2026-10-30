@@ -61,6 +61,7 @@ export function CommunityPanel() {
   const me = useSocial((st) => st.me);
   const profile = useSocial((st) => st.profile);
   const unread = useSocial((st) => st.unread);
+  const loadError = useSocial((st) => st.loadError);
   const session = useSession();
 
   useEffect(() => {
@@ -85,6 +86,18 @@ export function CommunityPanel() {
     );
   } else if (!ready || !me) {
     body = <Txt style={s.note}>Lädt …</Txt>;
+  } else if (!profile && loadError) {
+    // Not "no profile yet": the load failed, so a profile form could clash with the real one.
+    body = (
+      <Section title="Community">
+        <Txt style={[s.note, { marginBottom: 12 }]}>{loadError}</Txt>
+        <View style={{ flexDirection: 'row' }}>
+          <Btn kind="primary" onPress={() => void initSocial().catch((e) => toast(errorText(e), 'error'))}>
+            Erneut versuchen
+          </Btn>
+        </View>
+      </Section>
+    );
   } else if (!profile) {
     body = <ProfileForm session={session} />;
   } else {

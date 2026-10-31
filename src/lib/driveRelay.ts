@@ -27,6 +27,12 @@ export function uploadChunks(total: number, size = UPLOAD_CHUNK): { start: numbe
   return out;
 }
 
+/** Where a resumable upload continues after a 308: one past the end of Drive's `Range: bytes=0-N`, or 0 when Drive has nothing yet. */
+export function nextOffset(range: string | null): number {
+  const m = /bytes=\d+-(\d+)/.exec(range ?? '');
+  return m ? Number(m[1]) + 1 : 0;
+}
+
 /** The total size from a Content-Range header ("bytes 0-99/1234"), else null. */
 export function totalOf(contentRange: string | null): number | null {
   const m = /\/(\d+)\s*$/.exec(contentRange ?? '');

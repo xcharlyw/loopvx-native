@@ -1,5 +1,5 @@
 import { driveErrorText, serverErrorText } from './driveError';
-import { DOWNLOAD_CHUNK, RELAY_SINGLE_LIMIT, UPLOAD_CHUNK, downloadRange, looksBlocked, totalOf, uploadChunks } from './driveRelay';
+import { DOWNLOAD_CHUNK, RELAY_SINGLE_LIMIT, UPLOAD_CHUNK, downloadRange, looksBlocked, nextOffset, totalOf } from './driveRelay';
 import { DRIVE_PROXY_ENDPOINT, DRIVE_TOKEN_ENDPOINT } from '../config';
 import { COMPUTERS_ID, SHARED_ID, computerFolders } from './driveImport';
 import { getGoogleRefreshToken, getSession } from './supabase';
@@ -77,6 +77,12 @@ let reached = false;
 /** True while Drive requests go through the app's server because the network blocks Google. */
 export const driveViaRelay = () => viaRelay;
 
+/**
+ * A request found the network blocked but is too big to repeat through the relay in one piece (Vercel's 4.5 MB): the caller redoes it in
+ * chunks. Karl's office filter let small metadata requests through and blocked media, so the first big transfer is often the one that finds out.
+ */
+class RelaySwitched extends Error {}
+
 async function relayFetch(url: string, init: RequestInit): Promise<Response> {
   const session = await getSession();
   if (!session) throw new DriveAuthError('Google Drive ist nicht verbunden');
@@ -92,12 +98,19 @@ async function relayFetch(url: string, init: RequestInit): Promise<Response> {
   try {
     res = await fetch(DRIVE_PROXY_ENDPOINT, { method: 'POST', headers, body: init.body });
   } catch (e) {
-    if (e instanceof TypeError) viaRelay = false; // offline, not blocked: try directly again next time
+    if (e instanceof TypeError) {
+      // Offline, not blocked: try directly again next time, and probe the route again before a big download.
+      viaRelay = false;
+      reached = false;
+    }
     throw e;
   }
   const status = Number(res.headers.get('x-drive-status'));
   // No Google status: the relay itself refused (not signed in, not allowed) or something in between answered.
-  if (!status) throw new Error(driveErrorText(res.status, await res.text().catch(() => '')));
+  if (!status) {
+    const text = serverErrorText(res.status, await res.text().catch(() => ''), 'Drive-Umleitung fehlgeschlagen');
+    throw res.status === 401 ? new DriveAuthError(text) : new Error(text);
+  }
   const out = new Headers();
   for (const [from, to] of [['content-type', 'Content-Type'], ['x-drive-location', 'Location'], ['x-drive-content-range', 'Content-Range'], ['x-drive-range', 'Range']] as const) {
     const v = res.headers.get(from);
@@ -106,34 +119,38 @@ async function relayFetch(url: string, init: RequestInit): Promise<Response> {
   return new Response([204, 205, 304].includes(status) ? null : await res.arrayBuffer(), { status, headers: out });
 }
 
-/** fetch for Google Drive: direct first, through the relay once the network proves to block Google. */
-async function driveFetch(url: string, init: RequestInit): Promise<Response> {
+/**
+ * fetch for Google Drive: direct first, through the relay once the network proves to block Google. `large`: the request or its answer may
+ * be over the relay's limit, so a switch throws `RelaySwitched` for the caller to redo it in chunks instead of relaying it whole.
+ */
+async function driveFetch(url: string, init: RequestInit, large = false): Promise<Response> {
   if (viaRelay) return relayFetch(url, init);
+  const switchToRelay = () => {
+    viaRelay = true;
+    if (large) throw new RelaySwitched();
+    return relayFetch(url, init);
+  };
   let res: Response;
   try {
     res = await fetch(url, init);
   } catch (e) {
     if (!(e instanceof TypeError)) throw e;
-    viaRelay = true; // a filter that drops the connection or leaves out the CORS headers shows up as a TypeError
-    return relayFetch(url, init);
+    return switchToRelay(); // a filter that drops the connection or leaves out the CORS headers shows up as a TypeError
   }
   const type = res.headers.get('content-type');
   if (!res.ok || /text\/html/i.test(type ?? '')) {
     const body = await res.clone().text().catch(() => '');
-    if (looksBlocked(type, body)) {
-      viaRelay = true;
-      return relayFetch(url, init);
-    }
+    if (looksBlocked(type, body)) return switchToRelay();
   }
   return res;
 }
 
-async function call(url: string, init: RequestInit = {}, retried = false): Promise<Response> {
+async function call(url: string, init: RequestInit = {}, retried = false, large = false): Promise<Response> {
   const token = await accessToken();
-  const res = await driveFetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` } });
+  const res = await driveFetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` } }, large);
   if (res.status === 401 && !retried) {
     cached = null;
-    return call(url, init, true);
+    return call(url, init, true, large);
   }
   if (res.ok) {
     reached = true;
@@ -221,14 +238,21 @@ export async function createFile(meta: DriveMeta, data?: Uint8Array, mimeType = 
     });
     return (await res.json()) as DriveFile;
   }
-  if (viaRelay && data.length > RELAY_SINGLE_LIMIT) return uploadLarge(meta, data, mimeType);
+  const big = data.length > RELAY_SINGLE_LIMIT;
+  if (viaRelay && big) return uploadLarge(meta, data, mimeType);
   const { body, contentType } = multipartBody(meta, data, mimeType);
-  const res = await call(`${UPLOAD}/files?uploadType=multipart&fields=id,name,appProperties`, {
-    method: 'POST',
-    headers: { 'Content-Type': contentType },
-    body: body as unknown as BodyInit,
-  });
-  return (await res.json()) as DriveFile;
+  try {
+    const res = await call(
+      `${UPLOAD}/files?uploadType=multipart&fields=id,name,appProperties`,
+      { method: 'POST', headers: { 'Content-Type': contentType }, body: body as unknown as BodyInit },
+      false,
+      big,
+    );
+    return (await res.json()) as DriveFile;
+  } catch (e) {
+    if (e instanceof RelaySwitched) return uploadLarge(meta, data, mimeType);
+    throw e;
+  }
 }
 
 /** A copy made inside Drive: no bytes pass through this device. Needs read access to the original (drive.readonly). */
@@ -250,19 +274,35 @@ export async function uploadLarge(meta: DriveMeta, data: Uint8Array, mimeType: s
   });
   const session = start.headers.get('location');
   if (!session) throw new Error('Google Drive hat keine Upload-Adresse geliefert');
-  // Decided after the first request: that is where a blocked network shows up.
-  const pieces = viaRelay ? uploadChunks(data.length, UPLOAD_CHUNK) : [{ start: 0, end: data.length, range: '' }];
-  let put: Response | undefined;
-  for (const piece of pieces) {
-    put = await driveFetch(session, {
-      method: 'PUT',
-      headers: { 'Content-Type': mimeType, ...(piece.range ? { 'Content-Range': piece.range } : {}) },
-      body: data.subarray(piece.start, piece.end) as unknown as BodyInit,
-    });
-    if (put.status === 308 && piece !== pieces[pieces.length - 1]) continue; // Drive wants the next piece
+  // Direct: the bytes in one go. Through the relay (known now, or found out by this very PUT): pieces, each continuing where Drive's
+  // 308 `Range` says it has the bytes up to (it may keep less than was sent).
+  let offset = 0;
+  let stalls = 0;
+  for (;;) {
+    const relay = viaRelay;
+    const end = relay ? Math.min(offset + UPLOAD_CHUNK, data.length) : data.length;
+    const range = data.length === 0 ? 'bytes */0' : `bytes ${offset}-${end - 1}/${data.length}`;
+    let put: Response;
+    try {
+      put = await driveFetch(
+        session,
+        { method: 'PUT', headers: { 'Content-Type': mimeType, ...(relay || offset ? { 'Content-Range': range } : {}) }, body: data.subarray(offset, end) as unknown as BodyInit },
+        !relay,
+      );
+    } catch (e) {
+      if (e instanceof RelaySwitched) continue; // blocked: the same session, now in pieces through the relay
+      throw e;
+    }
+    if (put.status === 308) {
+      const next = nextOffset(put.headers.get('range'));
+      stalls = next > offset ? 0 : stalls + 1;
+      if (stalls > 3) throw new Error('Google Drive nimmt den Upload nicht weiter an');
+      offset = next;
+      continue;
+    }
     if (!put.ok) throw new Error(driveErrorText(put.status, await put.text().catch(() => '')));
+    return (await put.json()) as DriveFile;
   }
-  return (await put!.json()) as DriveFile;
 }
 
 /** Change metadata, and the content too when `data` is given. */
@@ -278,12 +318,21 @@ export async function updateFile(fileId: string, meta: DriveMeta, data?: Uint8Ar
 
 export async function download(fileId: string): Promise<ArrayBuffer> {
   const url = `${API}/files/${encodeURIComponent(fileId)}?alt=media`;
-  // Until one request got through, a small one finds out whether this network blocks Google (a first big download could not be redone in chunks).
+  // Until one request got through, a small one finds out whether this network blocks Google.
   if (!reached) await call(`${API}/files/${encodeURIComponent(fileId)}?fields=id`);
-  if (!viaRelay) return (await call(url)).arrayBuffer();
-  // Through the relay an answer may be 4.5 MB at most: Range pieces, stitched together.
+  if (!viaRelay) {
+    try {
+      return (await call(url, {}, false, true)).arrayBuffer();
+    } catch (e) {
+      // The filter let the small request through but blocked the media: redo it in pieces below.
+      if (!(e instanceof RelaySwitched)) throw e;
+    }
+  }
+  // Through the relay an answer may be 4.5 MB at most: Range pieces, stitched together. The size first: an empty file answers a Range with 416.
+  const sized = (await (await call(`${API}/files/${encodeURIComponent(fileId)}?fields=size`)).json()) as { size?: string };
+  if (sized.size === '0') return new ArrayBuffer(0);
   const parts: Uint8Array[] = [];
-  let total = Infinity;
+  let total = sized.size ? Number(sized.size) : Infinity;
   for (let i = 0; i * DOWNLOAD_CHUNK < total; i++) {
     const res = await call(url, { headers: { Range: downloadRange(i) } });
     const part = new Uint8Array(await res.arrayBuffer());

@@ -26,7 +26,7 @@ import { slicerTrack } from './sliceTrack';
 import { lowRoot } from '../audio/rootNote';
 import { matchKey } from './keyMatch';
 import { loadPlan } from './loadPlan';
-import { SHOT_PATTERN, shotNotes } from './sampleType';
+import { SHOT_PATTERN, sampleTypeOf, shotNotes } from './sampleType';
 import { stopTrackRecording } from './trackRecording';
 import type { Slice } from '../audio/slicing';
 import { CATEGORY_COLORS, createTrack, thawProject, addClip, mapTrack, trackKind, createMidiClip, createMidiTrack, editClip, findClip, scaleClip, removeClip, removeTrack, setSlot, splitClip, toggleClipsMuted, duplicateTrack, groupTracks, ungroup, copyProject, trackForSample, uid, updateClip } from './project';
@@ -957,9 +957,13 @@ export async function matchKeyToKick() {
     const buffer = await engine.loadBuffer(clip.sampleId);
     const root = lowRoot(buffer.getChannelData(0), buffer.sampleRate);
     if (!root || root.strength < 3) return toast('In der Kick ist kein klarer Grundton zu hören (kein Rumble). Stell die Tonart von Hand ein.', 'error');
-    const out = matchKey(project, root.pitchClass);
-    recordHistory();
-    updateProject(() => out.project);
+    // From the project as it is now, not the snapshot before the kick loaded: edits made meanwhile stay. updateProject records the one undo step.
+    const typeOf = (id: string) => {
+      const sample = getState().samples.find((x) => x.id === id);
+      return sample && sampleTypeOf(sample);
+    };
+    let out = matchKey(getState().project, root.pitchClass, typeOf);
+    updateProject((p) => (out = matchKey(p, root.pitchClass, typeOf)).project);
     const move = out.shift ? `, ${out.moved} MIDI-Spur(en) um ${out.shift > 0 ? '+' : ''}${out.shift} Halbtöne verschoben` : '';
     toast(`Kick-Grundton ${root.name} (${root.cents > 0 ? '+' : ''}${root.cents} ct): Tonart ${out.key}${move}.`);
   } catch (e) {

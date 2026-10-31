@@ -115,6 +115,7 @@ export function notesFromPitch(track: PitchFrames, minSeconds = 0.05): MelodyNot
   let silent = 0;
   let away = 0;
   let dip = Infinity;
+  // `to` is exclusive: the first silent frame, or the first frame of the next note.
   const close = (to: number) => {
     if (cur) {
       cur.to = to;
@@ -150,12 +151,16 @@ export function notesFromPitch(track: PitchFrames, minSeconds = 0.05): MelodyNot
       continue;
     }
     if (!away) cur.pitches.push(m);
-    cur.peak = Math.max(cur.peak, rms[i]);
+    // The dip counts only after the loudest point so far: a note that swells in (a slow attack, a pumped lead) is still rising, not re-struck.
+    if (rms[i] > cur.peak) {
+      cur.peak = rms[i];
+      dip = Infinity;
+    }
   }
   close(midi.length);
   const loudest = Math.max(1e-9, ...raw.map((n) => n.peak));
   return raw
-    .map((n) => ({ start: n.from * hop, end: n.to * hop + hop, pitch: Math.round(median(n.pitches)), velocity: Math.round((0.5 + 0.5 * (n.peak / loudest)) * 100) / 100 }))
+    .map((n) => ({ start: n.from * hop, end: n.to * hop, pitch: Math.round(median(n.pitches)), velocity: Math.round((0.5 + 0.5 * (n.peak / loudest)) * 100) / 100 }))
     .filter((n) => n.end - n.start >= minSeconds);
 }
 

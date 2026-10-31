@@ -1015,7 +1015,9 @@ export async function audioClipToMidi() {
     const midiClip = { ...createMidiClip(clip.start, clip.length), notes };
     const made = { ...midiTrack, clips: [midiClip] };
     updateProject((p) => {
-      const at = p.tracks.findIndex((t) => t.id === track.id);
+      // Right below the source track; at the end when that track was removed while the audio was analysed.
+      const found = p.tracks.findIndex((t) => t.id === track.id);
+      const at = found < 0 ? p.tracks.length - 1 : found;
       return { ...p, tracks: [...p.tracks.slice(0, at + 1), made, ...p.tracks.slice(at + 1)] };
     });
     setState({ selectedTrackId: made.id, selectedClipId: midiClip.id, panel: 'piano' });

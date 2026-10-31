@@ -15,16 +15,27 @@ export async function startRecording(): Promise<Recorder> {
   } catch {
     throw new Error('Kein Zugriff auf das Mikrofon. Erlaube ihn in den Browser-Einstellungen.');
   }
-  const media = new MediaRecorder(stream);
+  const AC = (window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext) as typeof AudioContext;
+  let media: MediaRecorder;
+  let meterCtx: AudioContext;
+  let analyser: AnalyserNode;
+  try {
+    media = new MediaRecorder(stream);
+    // A level meter on its own context (never resumed outside this tap-started recording).
+    meterCtx = new AC();
+    analyser = meterCtx.createAnalyser();
+    analyser.fftSize = 1024;
+    meterCtx.createMediaStreamSource(stream).connect(analyser);
+  } catch (e) {
+    // A browser that cannot record this stream (or no audio context left): close the microphone again.
+    stream.getTracks().forEach((t) => t.stop());
+    throw e;
+  }
   const parts: Blob[] = [];
   media.ondataavailable = (e) => e.data.size && parts.push(e.data);
-
-  // A level meter on its own context (never resumed outside this tap-started recording).
-  const AC = (window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext) as typeof AudioContext;
-  const meterCtx = new AC();
-  const analyser = meterCtx.createAnalyser();
-  analyser.fftSize = 1024;
-  meterCtx.createMediaStreamSource(stream).connect(analyser);
+  // Known from the start: the recorder can also stop by itself (headset unplugged, a call, permission revoked), and a
+  // handler attached only in stop() would then wait forever.
+  const stopped = new Promise<void>((resolve) => (media.onstop = () => resolve()));
   const block = new Float32Array(analyser.fftSize);
   const release = () => {
     stream.getTracks().forEach((t) => t.stop());
@@ -38,9 +49,8 @@ export async function startRecording(): Promise<Recorder> {
       return block.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
     },
     async stop(): Promise<Take> {
-      const done = new Promise<void>((resolve) => (media.onstop = () => resolve()));
       if (media.state !== 'inactive') media.stop();
-      await done;
+      await stopped;
       release();
       const blob = new Blob(parts, { type: media.mimeType });
       if (!blob.size) throw new Error('Die Aufnahme ist leer.');

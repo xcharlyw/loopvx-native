@@ -1047,9 +1047,14 @@ export class AudioEngine {
       this.syncMixer(project);
       return;
     }
-    const pos = this.position();
-    // A running take keeps its transport: no second count-in, and it still ignores the loop.
-    await this.play(project, pos, { recording: this.playOpts.recording });
+    // A running take keeps its transport untouched: restarting it (a new start delay, and during the count-in no count-in)
+    // would shift the backing against the take, which is cut by the first start. Mixer changes apply at once, the rest after the take.
+    if (this.playOpts.recording) {
+      this.project = project;
+      this.syncMixer(project);
+      return;
+    }
+    await this.play(project, this.position());
   }
 
   stop() {

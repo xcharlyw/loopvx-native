@@ -888,7 +888,7 @@ in the folder "Aufnahmen" with `bpm = project.bpm` (so it follows later tempo ch
 else a new track "Aufnahme". **Takes** (`placeTake`, pure, tested): a free spot takes the clip as it is; a clip landing on clips already there goes onto a new track right below the track and its earlier takes ("<name> Take 2", "Take 3" …, same colour,
 volume and group) and the clips it covers are muted, so the newest take plays and older ones are one tap (key 0) away. Checked in Chromium with Chrome's fake microphone: count-in phase, take length matches the time after the bar line, second take on the same
 spot makes "Vocals Take 2" and mutes the first clip. **Not checked:** the real alignment against a click on a real microphone (the latency offset is a manual setting, 0 by default), the native path (iOS audio session while playing and recording), Safari.
-No overdub into the same clip, no punch in/out, no monitoring of the microphone (use headphones).
+While a take runs, project edits do not restart the transport (`engine.refresh` only updates the mixer; the rest applies after the take), so the backing stays where the take is cut; the clip is the take's exact length, not rounded to a beat. No overdub into the same clip, no punch in/out, no monitoring of the microphone (use headphones).
 
 ## MIDI controller (Web MIDI, issue #9)
 

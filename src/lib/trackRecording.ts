@@ -2,7 +2,6 @@ import { engine } from '../audio/engine';
 import { secondsPerBar } from '../audio/timing';
 import { beginNoteTake, endNoteTake, midiConnected } from './midiControl';
 import { placeMidiTake } from './midiIn';
-import { sampleLengthBars } from '../audio/timing';
 import { encodeWav } from '../audio/wav';
 import type { Sample } from '../types';
 import { recordingSupported, startRecording } from './recording';
@@ -18,6 +17,8 @@ let active:
   | { kind: 'audio'; rec: Recorder; recordStarted: number; barStart: number; startBar: number; trackId: string | null; timer: ReturnType<typeof setTimeout> | null }
   | { kind: 'midi'; startBar: number; trackId: string; timer: ReturnType<typeof setTimeout> | null }
   | null = null;
+/** Between the tap and the take running (unlock, microphone prompt, samples loading): a second tap must not start a second take. */
+let starting = false;
 
 /**
  * Record the microphone onto the selected audio track (or the vocals track, or a new one) from the playhead, in time with the
@@ -25,7 +26,7 @@ let active:
  */
 export async function startTrackRecording() {
   const state = getState();
-  if (state.recording || active) return;
+  if (state.recording || active || starting) return;
   if (state.view !== 'arrange') return toast('Aufnehmen geht in der Arrangement-Ansicht.');
   if (!recordingSupported()) return toast('Dieser Browser kann nicht aufnehmen.', 'error');
   const { project, cursor, recSettings, selectedTrackId } = state;
@@ -34,11 +35,14 @@ export async function startTrackRecording() {
   if (selected && trackKind(selected) === 'midi') return startMidiTake(selected.id, selected.name, startBar);
   const { trackId } = recordTarget(project, selectedTrackId);
   let rec: Recorder | null = null;
+  let played = false;
+  starting = true;
   try {
     // The audio context may only start inside this tap; the microphone prompt comes after it.
     await engine.unlock();
     rec = await startRecording();
     const recordStarted = engine.contextTime();
+    played = true;
     const barStart = await engine.play(project, startBar, { countIn: recSettings.countIn, recording: true });
     const wait = Math.max(0, (barStart - engine.contextTime()) * 1000);
     active = { kind: 'audio', rec, recordStarted, barStart, startBar, trackId, timer: null };
@@ -48,10 +52,13 @@ export async function startTrackRecording() {
     toast(`Aufnahme ab Takt ${startBar + 1} auf ${name ? `„${name}“` : 'einer neuen Spur'}${recSettings.countIn ? `, erst ${recSettings.countIn} Takt${recSettings.countIn > 1 ? 'e' : ''} Einzähler` : ''}.`);
   } catch (e) {
     rec?.cancel();
-    engine.stop();
+    // Only a transport this take started: a denied microphone must not stop the song that was playing.
+    if (played) engine.stop();
     active = null;
     setState({ recording: null });
     toast(errorText(e), 'error');
+  } finally {
+    starting = false;
   }
 }
 
@@ -66,6 +73,7 @@ const countInTimer = (wait: number) =>
 async function startMidiTake(trackId: string, name: string, startBar: number) {
   const { project, recSettings } = getState();
   if (!midiConnected()) return toast('Kein MIDI-Gerät verbunden. Schalte unter „MIDI-Controller …“ im Menü (Optionen) den Eingang ein; das geht in Chrome am PC oder auf Android.', 'error');
+  starting = true;
   try {
     await engine.unlock();
     const barStart = await engine.play(project, startBar, { countIn: recSettings.countIn, recording: true });
@@ -79,6 +87,8 @@ async function startMidiTake(trackId: string, name: string, startBar: number) {
     active = null;
     setState({ recording: null });
     toast(errorText(e), 'error');
+  } finally {
+    starting = false;
   }
 }
 
@@ -128,7 +138,9 @@ export async function stopTrackRecording() {
     const sample: Sample = { id: `rec:${uid()}`, name: takeName(), category: target?.category ?? 'vocal', folder: 'Aufnahmen', duration: seconds, size: samples.length * 2, bpm: project.bpm, addedAt: Date.now() };
     const stored = await storeSampleAudio(sample, encodeWav({ sampleRate, channels: [samples] }), 'wav');
     setSamples([...getState().samples.filter((x) => x.id !== stored.id), stored]);
-    const clip = { id: uid(), sampleId: stored.id, start: a.startBar, length: sampleLengthBars(seconds, project.bpm, project.bpm), offset: 0 };
+    // The take's real length (it is cut to the bar line already): rounded to a beat, a clip looped the take's start as a
+    // blip at its end or cut off the last fraction of a beat.
+    const clip = { id: uid(), sampleId: stored.id, start: a.startBar, length: seconds / secondsPerBar(project.bpm), offset: 0 };
     let placedOn = '';
     updateProject((p) => {
       const base = target ? p : { ...p, tracks: [...p.tracks, recordingTrack(p, uid())] };

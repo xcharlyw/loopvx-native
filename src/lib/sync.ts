@@ -273,9 +273,38 @@ export async function fetchSampleAudio(sample: Sample): Promise<Sample | undefin
   if (!(await driveLinked())) return undefined;
   const fileId = (await remoteSampleFiles()).get(sample.id) ?? sample.driveId;
   if (!fileId) return undefined;
-  const stored = await storeSampleAudio({ ...sample, uri: undefined }, await download(fileId), extOf(sample.name));
+  const data = await download(fileId);
+  // The metadata as it is now: a rename or a move made while a big file downloaded must not be written back over.
+  const latest = (await db.getSamples()).find((x) => x.id === sample.id) ?? sample;
+  const stored = await storeSampleAudio({ ...latest, uri: undefined }, data, extOf(latest.name));
   setSamples(await db.getSamples());
   return stored;
+}
+
+/** A sample's audio bytes: from this device, else fetched from Drive first (the device is only a cache, see trimAudioCache). */
+export async function sampleData(sample: Sample): Promise<ArrayBuffer> {
+  try {
+    return await readSampleData(sample);
+  } catch (e) {
+    const fetched = await fetchSampleAudio(sample).catch(() => undefined);
+    if (!fetched) throw e;
+    return readSampleData(fetched);
+  }
+}
+
+const pinned = new Map<string, number>();
+
+/** Audio a backup or export is reading: the cache trim leaves it on the device until the returned function is called. */
+export function pinAudio(ids: Iterable<string>): () => void {
+  const list = [...ids];
+  for (const id of list) pinned.set(id, (pinned.get(id) ?? 0) + 1);
+  return () => {
+    for (const id of list) {
+      const n = (pinned.get(id) ?? 1) - 1;
+      if (n > 0) pinned.set(id, n);
+      else pinned.delete(id);
+    }
+  };
 }
 
 /** Keep the audio on this device under `CACHE_LIMIT`: only samples that are safe in Drive, never one the open project plays. */
@@ -284,7 +313,7 @@ async function trimAudioCache(safeInDrive: ReadonlySet<string>) {
   const bytes = await audioBytes(samples);
   const used = { ...(await db.getKv<Record<string, number>>(USED_KEY)), ...Object.fromEntries(usedNow) };
   const entries = [...bytes].map(([id, b]) => ({ id, bytes: b, usedAt: used[id] ?? 0 }));
-  const keep = usedSampleIds([getState().project]);
+  const keep = new Set([...usedSampleIds([getState().project]), ...pinned.keys()]);
   const evict = planEviction(entries, safeInDrive, keep, CACHE_LIMIT);
   if (!evict.length) return;
   const byId = new Map(samples.map((x) => [x.id, x]));
@@ -306,7 +335,10 @@ export async function loadMissingSamples(): Promise<{ loaded: string[]; missing:
   const remote = new Map(remoteEntries(await childrenOf(dir), 'sid').map((r) => [r.id, { fileId: r.fileId, name: r.file.name, file: r.file }]));
   const local = await db.getSamples();
   const byId = new Map(local.map((s) => [s.id, s]));
-  const plan = planMissing(usedSampleIds([getState().project]), local, await samplesWithAudio(local), remote);
+  // Only what the open project plays: Drive is the master copy and the device a cache, so loading the whole library would fill the
+  // device just for the next sync to trim it again.
+  const used = usedSampleIds([getState().project]);
+  const plan = planMissing(used, local.filter((s) => used.has(s.id)), await samplesWithAudio(local), remote);
   const loaded: string[] = [];
   const missing: string[] = [];
   for (const m of plan) {

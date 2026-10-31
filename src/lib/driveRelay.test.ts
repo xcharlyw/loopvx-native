@@ -1,4 +1,4 @@
-import { DOWNLOAD_CHUNK, UPLOAD_CHUNK, downloadRange, looksBlocked, totalOf, uploadChunks } from './driveRelay';
+import { DOWNLOAD_CHUNK, UPLOAD_CHUNK, downloadRange, looksBlocked, nextOffset, totalOf, uploadChunks } from './driveRelay';
 
 describe('looksBlocked', () => {
   it('a web page where Google speaks JSON or bytes is a block page', () => {
@@ -33,5 +33,14 @@ describe('download ranges', () => {
     expect(downloadRange(0)).toBe(`bytes=0-${DOWNLOAD_CHUNK - 1}`);
     expect(downloadRange(2)).toBe(`bytes=${DOWNLOAD_CHUNK * 2}-${DOWNLOAD_CHUNK * 3 - 1}`);
     expect(DOWNLOAD_CHUNK).toBeLessThan(4.5 * 1024 * 1024);
+  });
+});
+
+describe('nextOffset', () => {
+  it('continues one past the last byte Drive confirmed, from 0 when it has none', () => {
+    expect(nextOffset('bytes=0-2097151')).toBe(2097152);
+    expect(nextOffset('bytes=0-1048575')).toBe(1048576); // Drive kept only half a piece
+    expect(nextOffset(null)).toBe(0);
+    expect(nextOffset('')).toBe(0);
   });
 });

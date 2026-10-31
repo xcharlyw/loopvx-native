@@ -22,6 +22,8 @@ export interface SocialState {
   activeRoomId: string | null;
   /** Someone started a video call in one of my rooms (shown as a banner until joined, dismissed or 60 s old). */
   incomingCall: { roomId: string; userId: string; at: number } | null;
+  /** The last profile load failed (offline, Supabase down): the panel must not offer to create a profile then. */
+  loadError: string | null;
 }
 
 let state: SocialState = {
@@ -36,6 +38,7 @@ let state: SocialState = {
   messages: {},
   activeRoomId: null,
   incomingCall: null,
+  loadError: null,
 };
 const listeners = new Set<() => void>();
 
@@ -85,7 +88,7 @@ function me(): string {
 }
 
 function fail(error: { message: string }): never {
-  throw new Error(socialErrorMessage(error.message));
+  throw new Error(socialErrorMessage(error?.message));
 }
 
 // ---------------- profiles ----------------
@@ -361,17 +364,20 @@ function onIncoming(m: Message) {
 export async function initSocial(): Promise<void> {
   const session = await getSession();
   if (!session) {
-    set({ me: null, ready: true, profile: null, rooms: [], unread: {}, following: [], followers: [] });
+    set({ me: null, ready: true, profile: null, rooms: [], unread: {}, following: [], followers: [], loadError: null });
     return;
   }
   const id = session.user.id;
   set({ me: id });
   try {
     const { data, error } = await client().from('profiles').select(PROFILE_COLUMNS).eq('user_id', id).maybeSingle();
-    if (error) fail(error);
+    if (error) {
+      set({ loadError: socialErrorMessage(error.message) });
+      fail(error);
+    }
     const profile = data ? toProfile(data as ProfileRow) : null;
     if (profile) cacheProfiles([profile]);
-    set({ profile });
+    set({ profile, loadError: null });
     if (profile) await Promise.all([loadFollows(), loadRooms()]);
   } finally {
     set({ ready: true });

@@ -1,7 +1,8 @@
 // Shared samples: upload to the `community` bucket, list what friends/everyone shared, import into the library.
 import type { CommunitySample, Sample, SampleVisibility } from '../types';
 import { uid } from './project';
-import { readSampleData, storeSampleAudio } from './samples';
+import { storeSampleAudio } from './samples';
+import { sampleData } from './sync';
 import {
   MAX_SHARE_BYTES,
   audioMimeType,
@@ -20,7 +21,7 @@ const BUCKET = 'community';
 const COLUMNS = 'id, user_id, name, category, bpm, key, size, storage_path, visibility, created_at';
 
 function fail(error: { message: string }): never {
-  throw new Error(socialErrorMessage(error.message));
+  throw new Error(socialErrorMessage(error?.message));
 }
 
 /** Everything the database lets you see (own, friends', public, and samples sent in your chats). */
@@ -43,7 +44,7 @@ export async function getSharedSamples(ids: string[]): Promise<CommunitySample[]
 export async function shareSample(sample: Sample, visibility: SampleVisibility): Promise<CommunitySample> {
   const session = await getSession();
   if (!session) throw new Error('Bitte zuerst anmelden');
-  const data = await readSampleData(sample);
+  const data = await sampleData(sample);
   if (data.byteLength > MAX_SHARE_BYTES) throw new Error('Datei ist größer als 25 MB');
   const path = communityStoragePath(session.user.id, uid(), sample.name);
   const up = await supabase().storage.from(BUCKET).upload(path, data, { upsert: false, contentType: audioMimeType(sample.name) });

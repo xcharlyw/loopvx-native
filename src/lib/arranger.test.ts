@@ -36,6 +36,12 @@ describe('roleOf', () => {
     expect(roleOf({ ...createTrack('synth', 8, 'Rumble Bass', 'midi') })).toBe('bass');
     expect(roleOf({ ...createTrack('synth', 8, 'Pad', 'midi') })).toBe('pad');
   });
+  it('a Kick Builder track is a kick, never a lead that gets a melody', () => {
+    const kb = { ...createTrack('synth', 8, 'Rumble Kick', 'midi'), synth: { wave: 'kickbuilder', cutoff: 1, resonance: 1, attack: 0, decay: 0, sustain: 0, release: 0 } as Track['synth'] };
+    expect(roleOf(kb as Track)).toBeUndefined();
+    const played = { ...kb, clips: [{ id: 'c', sampleId: '', start: 0, length: 4, offset: 0, notes: [{ pitch: 60, start: 0, length: 0.25, velocity: 1 }] }] };
+    expect(roleOf(played as Track)).toBe('kickLoop');
+  });
 });
 
 describe('arrange without a library', () => {

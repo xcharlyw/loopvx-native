@@ -30,6 +30,12 @@ function prepare(kind: CtxKind, id: string, el: Element, clientX: number): strin
     if (!found) return [];
     if (!selectedClipIds().includes(id)) setClipSelection(id);
     setState({ selectedTrackId: found.track.id });
+    if (!engine.playing) {
+      // Like a left click on a clip (and Live's insert marker): "Clip teilen" and Paste act where the click was.
+      const box = el.getBoundingClientRect();
+      const at = snapBars(found.clip.start + layoutPx(clientX - box.left) / zoom, cursorGrid(zoom));
+      setCursor(Math.min(found.clip.start + found.clip.length, Math.max(found.clip.start, at)));
+    }
     return contextItems('clip', { midi: !!found.clip.notes });
   }
   const track = project.tracks.find((t) => t.id === id);

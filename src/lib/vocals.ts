@@ -8,6 +8,7 @@ import { calmSplit, pauseSeconds } from './vocalCalm';
 import { storeSampleAudio } from './samples';
 import { getState, setSamples, setState, updateProject } from './store';
 import { getSession } from './supabase';
+import { serverErrorText } from './driveError';
 
 export interface VocalRequest {
   prompt: string;
@@ -53,8 +54,7 @@ export async function generateVocal(req: VocalRequest): Promise<{ sample: Sample
     body: JSON.stringify({ prompt: req.prompt, lyrics: req.lyrics, bars: req.bars, vocalsOnly: req.vocalsOnly, voiceId: req.voiceId, speak: !!req.voiceId, gender: req.gender, style: req.style, language: req.language, genre: req.genre, stability: calm.stability, pause: pauseSeconds(calm.pauseBeats, project.bpm), expression: req.expression, speed: req.speed === undefined ? (calm.slow < 1 ? calm.slow : undefined) : req.speed * calm.slow, similarity: req.similarity, seed: req.seed, bpm: project.bpm, key: project.key }),
   });
   if (!res.ok) {
-    const msg = await res.text().catch(() => '');
-    throw new Error(msg || `Generierung fehlgeschlagen (${res.status})`);
+    throw new Error(serverErrorText(res.status, await res.text().catch(() => ''), 'Generierung fehlgeschlagen'));
   }
   if (req.voiceId && res.headers.get('x-voice-id') !== req.voiceId) {
     throw new Error('Die geklonte Stimme wurde vom Server nicht angewendet (die Funktion ist noch nicht auf dem neuesten Stand). Bitte kurz warten und noch einmal versuchen.');

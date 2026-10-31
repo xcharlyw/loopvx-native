@@ -355,11 +355,29 @@ function startOscVoice(ctx: AnyContext, synth: SynthSettings, pitch: number, lev
  * stopping) fades it out in 10 ms instead of clicking. A note without a pad stays silent (null).
  */
 /** The Kick Builder: every layer (attack, body, rumble, gate, drive) starts together on the note and plays out; the note's pitch does not matter. */
+/** Samples only muted Kick Builder layers use (no clip, sampler or audible layer plays them). */
+function mutedLayerOnlyIds(project: Project): Set<string> {
+  const muted = new Set<string>();
+  const audible = new Set<string>();
+  for (const t of project.tracks) {
+    for (const c of t.clips) if (c.sampleId) audible.add(c.sampleId);
+    if (!t.synth) continue;
+    if (t.synth.sampleId) audible.add(t.synth.sampleId);
+    if (t.synth.wave !== 'kickbuilder') continue;
+    for (const l of kickLayerPlan(t.synth)) audible.add(l.sampleId);
+    for (const id of kickSampleIds(t.synth)) if (!audible.has(id)) muted.add(id);
+  }
+  return new Set([...muted].filter((id) => !audible.has(id)));
+}
+
 function startKickBuilderVoice(ctx: AnyContext, synth: SynthSettings, level: number, when: number, dest: AudioNode, buffers: Map<string, AudioBuffer>): Voice | null {
   const out = ctx.createGain();
   out.gain.value = level;
   out.connect(dest);
   const sources: AudioBufferSourceNode[] = [];
+  // The voice ends with the layer that rings longest (the rumble, not the click), or Stop would miss the tail.
+  let lead: AudioBufferSourceNode | null = null;
+  let leadEnd = -1;
   for (const layer of kickLayerPlan(synth)) {
     const buffer = buffers.get(layer.sampleId);
     if (!buffer) continue;
@@ -372,8 +390,10 @@ function startKickBuilderVoice(ctx: AnyContext, synth: SynthSettings, level: num
     g.connect(out);
     src.start(when + layer.delay);
     sources.push(src);
+    const end = layer.delay + buffer.duration / src.playbackRate.value;
+    if (end > leadEnd) [lead, leadEnd] = [src, end];
   }
-  if (!sources.length) return null;
+  if (!sources.length || !lead) return null;
   const fade = {
     stop(at?: number) {
       const t = Math.max(at ?? ctx.currentTime, ctx.currentTime);
@@ -381,7 +401,8 @@ function startKickBuilderVoice(ctx: AnyContext, synth: SynthSettings, level: num
       out.gain.linearRampToValueAtTime(0, t + 0.01);
     },
   };
-  return new SynthVoice([fade, ...sources.map((s) => ({ stop: (at?: number) => s.stop(at === undefined ? undefined : at + 0.02) }))], sources[0]);
+  // Stopped just after the 10 ms fade, also without a time (a source stopped at once would click).
+  return new SynthVoice([fade, ...sources.map((s) => ({ stop: (at?: number) => s.stop((at ?? ctx.currentTime) + 0.02) }))], lead);
 }
 
 function startKitVoice(ctx: AnyContext, synth: SynthSettings, pitch: number, level: number, when: number, dest: AudioNode): Voice | null {
@@ -1026,9 +1047,14 @@ export class AudioEngine {
       this.syncMixer(project);
       return;
     }
-    const pos = this.position();
-    // A running take keeps its transport: no second count-in, and it still ignores the loop.
-    await this.play(project, pos, { recording: this.playOpts.recording });
+    // A running take keeps its transport untouched: restarting it (a new start delay, and during the count-in no count-in)
+    // would shift the backing against the take, which is cut by the first start. Mixer changes apply at once, the rest after the take.
+    if (this.playOpts.recording) {
+      this.project = project;
+      this.syncMixer(project);
+      return;
+    }
+    await this.play(project, this.position());
   }
 
   stop() {
@@ -1284,7 +1310,9 @@ export class AudioEngine {
   async render(project: Project, region: { from: number; to: number }): Promise<AudioBuffer> {
     project = playProject(project);
     const ids = arrangementSampleIds(project);
-    await Promise.all([...ids].map((id) => this.loadBuffer(id)));
+    // A muted Kick Builder layer is not heard: a deleted sample there must not stop the export (anything audible still must load).
+    const lenient = mutedLayerOnlyIds(project);
+    await Promise.all([...ids].map((id) => (lenient.has(id) ? this.loadBuffer(id).catch(() => undefined) : this.loadBuffer(id))));
     const sampleRate = 44100;
     const seconds = (region.to - region.from) * secondsPerBar(project.bpm);
     // Stretchers compensate their latency only for audio scheduled ahead: give them a short lead-in.

@@ -10,6 +10,7 @@ import { fetchSampleAudio } from './sync';
 import { confirmDestructive } from '../ui/confirm';
 import { stemFolder } from './stemNames';
 import { getSession } from './supabase';
+import { serverErrorText } from './driveError';
 
 export type StemStep = 'upload' | 'separate' | 'download';
 
@@ -46,7 +47,7 @@ export async function separateTune(file: { name: string; data?: ArrayBuffer; dri
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
     body: JSON.stringify({ fileId: uploaded.id, folderId: tuneDir.id, name: tune, accessToken: await driveAccessToken() }),
   });
-  if (!res.ok) throw new Error((await res.text().catch(() => '')) || `Stem-Trennung fehlgeschlagen (${res.status})`);
+  if (!res.ok) throw new Error(serverErrorText(res.status, await res.text().catch(() => ''), 'Stem-Trennung fehlgeschlagen'));
   const { stems } = (await res.json()) as { stems: { id: string; name: string; stem: string; size: number }[] };
 
   const added: Sample[] = [];

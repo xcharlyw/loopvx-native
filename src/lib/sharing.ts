@@ -130,7 +130,10 @@ export function sortRooms(rooms: Room[]): Room[] {
 }
 
 /** Turn database error text into a message for the user. */
-export function socialErrorMessage(raw: string): string {
+export function socialErrorMessage(message: string | null | undefined): string {
+  // A gateway error (Supabase down, a proxy page) can come back without a message.
+  const raw = typeof message === 'string' ? message : '';
+  if (!raw.trim()) return 'Community gerade nicht erreichbar, bitte später nochmal versuchen';
   if (raw.includes('not_friends')) return 'Ihr müsst euch gegenseitig folgen, um das zu tun';
   if (raw.includes('room_full')) return `Ein Collab-Raum hat maximal ${MAX_ROOM_MEMBERS} Leute`;
   if (raw.includes('not_authenticated')) return 'Bitte zuerst anmelden';

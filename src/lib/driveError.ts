@@ -37,3 +37,24 @@ export function driveErrorText(status: number, body: string): string {
   }
   return `Google Drive ${status}${body.trim() ? `: ${body.trim().slice(0, 200)}` : ''}`;
 }
+
+/**
+ * The message for a failed call of the app's own server functions (e.g. api/drive-token). They answer plain text, but on a blocked network
+ * the answer may be a proxy's web page, and a platform error may be JSON: neither should be pasted raw into a toast.
+ */
+export function serverErrorText(status: number, body: string, fallback: string): string {
+  if (isHtml(body)) {
+    const { title, text } = htmlSummary(body);
+    const page = title || text.slice(0, 80);
+    return `${fallback}: Statt des LOOPVX-Servers hat das Netzwerk eine Webseite geschickt${page ? ` („${page}“)` : ''}. Wahrscheinlich blockiert ein Firmen-Proxy oder Webfilter die Verbindung; versuch es über ein anderes Netz (z. B. Handy-Hotspot).`;
+  }
+  try {
+    const error = (JSON.parse(body) as { error?: string | { message?: string }; message?: string }) ?? {};
+    const message = typeof error.error === 'string' ? error.error : error.error?.message ?? error.message;
+    if (message) return message;
+  } catch {
+    // not JSON: the plain text below
+  }
+  const plain = body.trim().slice(0, 200);
+  return plain || `${fallback} (${status})`;
+}

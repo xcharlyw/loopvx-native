@@ -88,5 +88,8 @@ describe('social helpers', () => {
     expect(socialErrorMessage('duplicate key value violates unique constraint "profiles_handle_key"')).toContain('vergeben');
     expect(socialErrorMessage('Could not find the function public.open_dm in the schema cache')).toContain('schema.sql');
     expect(socialErrorMessage('boom')).toBe('boom');
+    // A 503 with a JSON body but no "message" (gateway / outage) must not crash the error path.
+    expect(socialErrorMessage(undefined)).toContain('nicht erreichbar');
+    expect(socialErrorMessage('')).toContain('nicht erreichbar');
   });
 });

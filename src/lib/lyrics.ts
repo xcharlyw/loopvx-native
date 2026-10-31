@@ -1,5 +1,6 @@
 import { LYRICS_ENDPOINT } from '../config';
 import { getSession } from './supabase';
+import { serverErrorText } from './driveError';
 
 export type Genre = 'techno' | 'hard-techno' | 'melodic-techno' | 'tech-house' | 'house' | 'trance';
 export const GENRES: { id: Genre; label: string }[] = [
@@ -37,7 +38,7 @@ export async function requestLyrics(req: LyricRequest): Promise<LyricIdea[]> {
   const session = await getSession();
   if (!session) throw new Error('Bitte zuerst anmelden (Projekte → Mit Google anmelden).');
   const res = await fetch(LYRICS_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify(req) });
-  if (!res.ok) throw new Error((await res.text().catch(() => '')) || `Ideen fehlgeschlagen (${res.status})`);
+  if (!res.ok) throw new Error(serverErrorText(res.status, await res.text().catch(() => ''), 'Ideen fehlgeschlagen'));
   const { ideas } = (await res.json()) as { ideas?: LyricIdea[] };
   if (!ideas?.length) throw new Error('Keine Ideen erhalten, bitte nochmal versuchen.');
   return ideas;

@@ -9,6 +9,10 @@ describe('keyShift', () => {
     expect(keyShift('F minor', 5)).toBe(0);
     expect(keyShift('', 3)).toBe(0); // unknown key: nothing to move from
   });
+  it('counts a major key from its relative minor, since the new key is minor', () => {
+    expect(keyShift('C major', 9)).toBe(0); // C major = A minor
+    expect(keyShift('C major', 2)).toBe(5); // A minor -> D minor
+  });
 });
 
 describe('matchKey', () => {
@@ -23,6 +27,27 @@ describe('matchKey', () => {
     expect(out.moved).toBe(1);
     expect(out.project.tracks[0].clips[0].notes?.[0].pitch).toBe(69);
     expect(out.project.tracks[1].clips[0].notes?.[0].pitch).toBe(65);
+  });
+  it('leaves drum shots on samplers alone, moves a bass sampler', () => {
+    const note = { ...createMidiClip(0, 4), notes: [{ pitch: 60, start: 0, length: 0.25, velocity: 0.8 }] };
+    const sampler = (name: string, sampleId: string, extra: object = {}) => {
+      const t = createMidiTrack(8, name);
+      return { ...t, ...extra, synth: { ...t.synth!, wave: 'sample' as const, sampleId }, clips: [{ ...note, id: name }] };
+    };
+    const base = {
+      ...createProject('x', 155, 'F minor'),
+      tracks: [
+        sampler('Kick Shot', 'k', { sampleType: 'kick' }),
+        sampler('Hat', 'h'),
+        sampler('One', 'o', {}),
+        sampler('Sub', 'b'),
+      ],
+    };
+    base.tracks[2] = { ...base.tracks[2], synth: { ...base.tracks[2].synth!, oneShot: true } };
+    const types: Record<string, 'closedhat' | 'bass'> = { h: 'closedhat', b: 'bass' };
+    const out = matchKey(base, 9, (id) => types[id]);
+    expect(out.project.tracks.map((t) => t.clips[0].notes?.[0].pitch)).toEqual([60, 60, 60, 64]);
+    expect(out.moved).toBe(1);
   });
   it('does nothing to the notes when the kick already rings on the key', () => {
     const base = createProject('x', 155, 'F minor');

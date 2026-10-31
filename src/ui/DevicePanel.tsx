@@ -316,7 +316,7 @@ function Source({ track, kind, fill }: { track: Track; kind: TrackKind; /** In t
   }
   const synth = trackSynth(track);
   const preset = presetById(synth.preset);
-  const name = preset ? preset.name : synth.wave === 'sample' ? 'Sampler' : synth.wave === 'kick' ? 'Synth-Kick' : synth.wave === 'noise' ? 'Noise / Hat' : track.synth ? 'Eigener Sound' : 'Standard-Synth';
+  const name = preset ? preset.name : synth.wave === 'sample' ? 'Sampler' : synth.wave === 'kick' ? 'Synth-Kick' : synth.wave === 'noise' ? 'Noise / Hat' : synth.wave === 'kickbuilder' ? 'Kick Builder' : track.synth ? 'Eigener Sound' : 'Standard-Synth';
   const type = synth.wave === 'sample' ? 'Sampler' : synth.wave === 'kick' || synth.wave === 'noise' ? 'Drum-Synth' : synth.wave === 'kit909' ? '909 Kit' : synth.wave === 'kickbuilder' ? 'Kick Builder' : 'Synth';
   return (
     <View ref={drop.ref}>

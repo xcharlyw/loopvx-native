@@ -33,6 +33,26 @@ describe('melodyNotes', () => {
     const got = melodyNotes(lead(line, 1), RATE);
     expect(got.map((n) => n.pitch)).toEqual([65, 65, 65, 72]);
   });
+  it('a note that swells in slowly stays one note', () => {
+    const f = hz(69);
+    const len = 0.8;
+    const out = new Float32Array(Math.round(len * RATE));
+    for (let i = 0; i < out.length; i++) {
+      const t = i / RATE;
+      // 200 ms rise from almost nothing, the way a pad or a pumped lead comes in.
+      const env = Math.min(1, (0.02 + t / 0.2) ** 2) * Math.min(1, (len - t) / 0.01);
+      let v = 0;
+      for (let h = 1; h <= 8; h++) v += Math.sin(2 * Math.PI * f * h * t) / h;
+      out[i] = 0.3 * env * v;
+    }
+    const got = melodyNotes(out, RATE);
+    expect(got.map((n) => n.pitch)).toEqual([69]);
+  });
+  it('a note ends where it stops, not a frame later', () => {
+    const got = melodyNotes(lead([[69, 0, 0.3]], 0.6), RATE);
+    expect(got).toHaveLength(1);
+    expect(Math.abs(got[0].end - 0.3)).toBeLessThan(0.008); // one frame (11.6 ms) too long before
+  });
   it('low bass notes and high leads both work', () => {
     expect(melodyNotes(lead([[41, 0, 0.4], [44, 0.5, 0.4]], 1), RATE).map((n) => n.pitch)).toEqual([41, 44]);
     expect(melodyNotes(lead([[89, 0, 0.3], [91, 0.35, 0.3]], 0.8), RATE).map((n) => n.pitch)).toEqual([89, 91]);

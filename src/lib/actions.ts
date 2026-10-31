@@ -26,11 +26,13 @@ import { slicerTrack } from './sliceTrack';
 import { lowRoot } from '../audio/rootNote';
 import { matchKey } from './keyMatch';
 import { loadPlan } from './loadPlan';
-import { SHOT_PATTERN, shotNotes } from './sampleType';
+import { SHOT_PATTERN, sampleTypeOf, shotNotes } from './sampleType';
 import { stopTrackRecording } from './trackRecording';
 import type { Slice } from '../audio/slicing';
 import { CATEGORY_COLORS, createTrack, thawProject, addClip, mapTrack, trackKind, createMidiClip, createMidiTrack, editClip, findClip, scaleClip, removeClip, removeTrack, setSlot, splitClip, toggleClipsMuted, duplicateTrack, groupTracks, ungroup, copyProject, trackForSample, uid, updateClip } from './project';
-import { deleteSample, pickFile, readSampleData, storeSampleAudio } from './samples';
+import { deleteSample, pickFile, storeSampleAudio } from './samples';
+import { pinAudio, sampleData } from './sync';
+import { KICK_PARTS, KICK_PART_LABEL, KICK_PART_TYPE, kickLayerOf, withKickLayer } from '../audio/kickbuilder';
 import { errorText, getState, openProject, selectedClipIds, setClipSelection, recordHistory, removeSamples, setSamples, setState, toast, updateProject, upsertSample } from './store';
 
 export async function togglePlay() {
@@ -663,7 +665,7 @@ export async function exportForAbleton() {
           if (sample && !samplerDone.has(sample.id)) {
             samplerDone.add(sample.id);
             try {
-              zip.add(`${folder}/Samples/Sampler/${samplerFileName(sample)}`, new Uint8Array(await readSampleData(sample)));
+              zip.add(`${folder}/Samples/Sampler/${samplerFileName(sample)}`, new Uint8Array(await sampleData(sample)));
             } catch {
               problems.push(`Sampler-Sample „${sample.name}“ (Spur „${track.name}“): Audio fehlt auf diesem Gerät. Datei → „Fehlende Samples laden“, dann noch einmal exportieren.`);
             }
@@ -727,7 +729,7 @@ export async function exportForAbleton() {
 /** Save a sample's original audio file (e.g. an AI vocal) to the device. */
 export async function downloadSample(sample: Sample) {
   try {
-    const data = new Uint8Array(await readSampleData(sample));
+    const data = new Uint8Array(await sampleData(sample));
     const ext = (/\.([a-z0-9]{2,5})$/i.exec(sample.name)?.[1] ?? 'wav').toLowerCase();
     await saveFile(data, sample.name, ext === 'mp3' ? 'audio/mpeg' : ext === 'wav' ? 'audio/wav' : 'application/octet-stream', 'public.audio');
   } catch (e) {
@@ -740,12 +742,19 @@ export async function exportProjectFile(project: Project) {
   const ids = usedSampleIds(project);
   const packed: PackedSample[] = [];
   const missing: string[] = [];
-  for (const sample of getState().samples.filter((x) => ids.has(x.id))) {
-    try {
-      packed.push({ sample, data: new Uint8Array(await readSampleData(sample)) });
-    } catch {
-      missing.push(sample.name);
+  // Audio the device cache no longer holds is fetched from Drive, and nothing is trimmed while the backup reads it: a recording or an
+  // AI vocal (no original Drive file) left out here would be lost from the backup.
+  const unpin = pinAudio(ids);
+  try {
+    for (const sample of getState().samples.filter((x) => ids.has(x.id))) {
+      try {
+        packed.push({ sample, data: new Uint8Array(await sampleData(sample)) });
+      } catch {
+        missing.push(sample.name);
+      }
     }
+  } finally {
+    unpin();
   }
   if (missing.length) toast(`Ohne Audio gesichert: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ' …' : ''}`, 'error');
   try {
@@ -901,6 +910,15 @@ export function loadSampleIntoSampler(trackId: string, sampleId: string) {
   const sample = samples.find((x) => x.id === sampleId);
   if (!track || !sample) return;
   if (trackKind(track) !== 'midi') return toast('Der Sampler sitzt auf MIDI-Spuren: zieh das Sample auf eine MIDI-Spur.');
+  if (track.synth?.wave === 'kickbuilder') {
+    // A Kick Builder keeps its layers: the sample fills the layer of its type (else the first empty one, else Body).
+    const synth = track.synth;
+    const type = sampleTypeOf(sample);
+    const part = KICK_PARTS.find((k) => KICK_PART_TYPE[k] === type) ?? KICK_PARTS.find((k) => !kickLayerOf(synth, k).sampleId) ?? 'body';
+    updateProject((p) => mapTrack(p, trackId, (t) => ({ ...t, synth: t.synth && withKickLayer(t.synth, part, { sampleId, muted: false }) })));
+    toast(`${sample.name.replace(/\.[a-z0-9]+$/i, '')} → Kick Builder ${KICK_PART_LABEL[part]} auf ${track.name}`);
+    return;
+  }
   updateProject((p) => mapTrack(p, trackId, (t) => withSamplerSample(t, sampleId)));
   const synth = getState().project.tracks.find((t) => t.id === trackId)?.synth;
   if (synth) void engine.previewNote(synth, synth.sampleRoot ?? 60);
@@ -957,9 +975,13 @@ export async function matchKeyToKick() {
     const buffer = await engine.loadBuffer(clip.sampleId);
     const root = lowRoot(buffer.getChannelData(0), buffer.sampleRate);
     if (!root || root.strength < 3) return toast('In der Kick ist kein klarer Grundton zu hören (kein Rumble). Stell die Tonart von Hand ein.', 'error');
-    const out = matchKey(project, root.pitchClass);
-    recordHistory();
-    updateProject(() => out.project);
+    // From the project as it is now, not the snapshot before the kick loaded: edits made meanwhile stay. updateProject records the one undo step.
+    const typeOf = (id: string) => {
+      const sample = getState().samples.find((x) => x.id === id);
+      return sample && sampleTypeOf(sample);
+    };
+    let out = matchKey(getState().project, root.pitchClass, typeOf);
+    updateProject((p) => (out = matchKey(p, root.pitchClass, typeOf)).project);
     const move = out.shift ? `, ${out.moved} MIDI-Spur(en) um ${out.shift > 0 ? '+' : ''}${out.shift} Halbtöne verschoben` : '';
     toast(`Kick-Grundton ${root.name} (${root.cents > 0 ? '+' : ''}${root.cents} ct): Tonart ${out.key}${move}.`);
   } catch (e) {
@@ -1011,7 +1033,9 @@ export async function audioClipToMidi() {
     const midiClip = { ...createMidiClip(clip.start, clip.length), notes };
     const made = { ...midiTrack, clips: [midiClip] };
     updateProject((p) => {
-      const at = p.tracks.findIndex((t) => t.id === track.id);
+      // Right below the source track; at the end when that track was removed while the audio was analysed.
+      const found = p.tracks.findIndex((t) => t.id === track.id);
+      const at = found < 0 ? p.tracks.length - 1 : found;
       return { ...p, tracks: [...p.tracks.slice(0, at + 1), made, ...p.tracks.slice(at + 1)] };
     });
     setState({ selectedTrackId: made.id, selectedClipId: midiClip.id, panel: 'piano' });

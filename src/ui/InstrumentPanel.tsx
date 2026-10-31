@@ -42,7 +42,7 @@ export function InstrumentPanel() {
   return (
     <Sheet title={kind === 'synth' ? 'Synth' : kind === 'sample' ? 'Sampler' : kind === 'kickbuilder' ? 'Kick Builder' : 'Drums'}>
       <View ref={drop.ref} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={drop.dragging ? [s.dropZone, drop.over && s.dropOver] : undefined}>
-        {drop.dragging && <Txt style={[s.dropHint, drop.over && { color: C.accent }]}>{drop.over ? 'Loslassen: hier laden' : 'Hierher ziehen: Sample in den Sampler, Sound als Instrument'}</Txt>}
+        {drop.dragging && <Txt style={[s.dropHint, drop.over && { color: C.accent }]}>{drop.over ? 'Loslassen: hier laden' : kind === 'kickbuilder' ? 'Hierher ziehen: Sample in die passende Kick-Schicht' : 'Hierher ziehen: Sample in den Sampler, Sound als Instrument'}</Txt>}
         {kind === 'synth' ? <SynthPanel width={width} /> : kind === 'sample' ? <SamplerPanel width={width} /> : kind === 'kickbuilder' ? <KickBuilderPanel width={width} /> : <DrumPanel width={width} />}
       </View>
     </Sheet>

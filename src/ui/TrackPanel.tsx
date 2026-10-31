@@ -43,7 +43,7 @@ export function TrackPanel() {
   };
   const value = draft ?? track.name;
   const preset = presetById(synth.preset);
-  const soundName = preset ? preset.name : synth.wave === 'sample' ? 'Sample-Instrument' : synth.wave === 'kick' ? 'Synth-Kick' : synth.wave === 'noise' ? 'Noise / Hat' : synth.preset === undefined && !track.synth ? 'Standard-Saw' : 'Eigener Sound';
+  const soundName = preset ? preset.name : synth.wave === 'sample' ? 'Sample-Instrument' : synth.wave === 'kick' ? 'Synth-Kick' : synth.wave === 'noise' ? 'Noise / Hat' : synth.wave === 'kickbuilder' ? 'Kick Builder' : synth.preset === undefined && !track.synth ? 'Standard-Saw' : 'Eigener Sound';
   const fx = trackFx(track.fx);
   /** Effect knobs act on the running mix (no rescheduling); a drag is one undo step. */
   const setFx = (patch: TrackFx) =>

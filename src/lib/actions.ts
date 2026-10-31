@@ -32,6 +32,7 @@ import type { Slice } from '../audio/slicing';
 import { CATEGORY_COLORS, createTrack, thawProject, addClip, mapTrack, trackKind, createMidiClip, createMidiTrack, editClip, findClip, scaleClip, removeClip, removeTrack, setSlot, splitClip, toggleClipsMuted, duplicateTrack, groupTracks, ungroup, copyProject, trackForSample, uid, updateClip } from './project';
 import { deleteSample, pickFile, storeSampleAudio } from './samples';
 import { pinAudio, sampleData } from './sync';
+import { KICK_PARTS, KICK_PART_LABEL, KICK_PART_TYPE, kickLayerOf, withKickLayer } from '../audio/kickbuilder';
 import { errorText, getState, openProject, selectedClipIds, setClipSelection, recordHistory, removeSamples, setSamples, setState, toast, updateProject, upsertSample } from './store';
 
 export async function togglePlay() {
@@ -909,6 +910,15 @@ export function loadSampleIntoSampler(trackId: string, sampleId: string) {
   const sample = samples.find((x) => x.id === sampleId);
   if (!track || !sample) return;
   if (trackKind(track) !== 'midi') return toast('Der Sampler sitzt auf MIDI-Spuren: zieh das Sample auf eine MIDI-Spur.');
+  if (track.synth?.wave === 'kickbuilder') {
+    // A Kick Builder keeps its layers: the sample fills the layer of its type (else the first empty one, else Body).
+    const synth = track.synth;
+    const type = sampleTypeOf(sample);
+    const part = KICK_PARTS.find((k) => KICK_PART_TYPE[k] === type) ?? KICK_PARTS.find((k) => !kickLayerOf(synth, k).sampleId) ?? 'body';
+    updateProject((p) => mapTrack(p, trackId, (t) => ({ ...t, synth: t.synth && withKickLayer(t.synth, part, { sampleId, muted: false }) })));
+    toast(`${sample.name.replace(/\.[a-z0-9]+$/i, '')} → Kick Builder ${KICK_PART_LABEL[part]} auf ${track.name}`);
+    return;
+  }
   updateProject((p) => mapTrack(p, trackId, (t) => withSamplerSample(t, sampleId)));
   const synth = getState().project.tracks.find((t) => t.id === trackId)?.synth;
   if (synth) void engine.previewNote(synth, synth.sampleRoot ?? 60);

@@ -39,6 +39,7 @@ import { FileDropHost } from './FileDrop';
 import { MENU_BAR_H, MenuBar, MenuPanel, ShortcutsPanel } from './MenuBar';
 import { SlicePanel } from './SlicePanel';
 import { RecordPanel } from './RecordPanel';
+import { ElevenPanel } from './ElevenPanel';
 import { MidiPanel } from './MidiPanel';
 import { bootMidi } from '../lib/midiControl';
 import { useAppDims, useSmall } from './hooks';
@@ -190,6 +191,7 @@ function Shell() {
               {panel === 'slice' && <SlicePanel />}
               {panel === 'record' && <RecordPanel />}
               {panel === 'midi' && <MidiPanel />}
+              {panel === 'eleven' && <ElevenPanel />}
               {panel === 'community' && <CommunityPanel />}
             </View>
           </View>

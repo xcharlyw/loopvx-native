@@ -9,6 +9,7 @@ import { storeSampleAudio } from './samples';
 import { getState, setSamples, setState, updateProject } from './store';
 import { getSession } from './supabase';
 import { serverErrorText } from './driveError';
+import { elevenHeaders } from './elevenKey';
 
 export interface VocalRequest {
   prompt: string;
@@ -50,7 +51,7 @@ export async function generateVocal(req: VocalRequest): Promise<{ sample: Sample
 
   const res = await fetch(VOCALS_ENDPOINT, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...(await elevenHeaders()) },
     body: JSON.stringify({ prompt: req.prompt, lyrics: req.lyrics, bars: req.bars, vocalsOnly: req.vocalsOnly, voiceId: req.voiceId, speak: !!req.voiceId, gender: req.gender, style: req.style, language: req.language, genre: req.genre, stability: calm.stability, pause: pauseSeconds(calm.pauseBeats, project.bpm), expression: req.expression, speed: req.speed === undefined ? (calm.slow < 1 ? calm.slow : undefined) : req.speed * calm.slow, similarity: req.similarity, seed: req.seed, bpm: project.bpm, key: project.key }),
   });
   if (!res.ok) {

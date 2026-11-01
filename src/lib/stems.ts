@@ -11,6 +11,7 @@ import { confirmDestructive } from '../ui/confirm';
 import { stemFolder } from './stemNames';
 import { getSession } from './supabase';
 import { serverErrorText } from './driveError';
+import { elevenHeaders } from './elevenKey';
 
 export type StemStep = 'upload' | 'separate' | 'download';
 
@@ -44,7 +45,7 @@ export async function separateTune(file: { name: string; data?: ArrayBuffer; dri
   onStep('separate');
   const res = await fetch(STEMS_ENDPOINT, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...(await elevenHeaders()) },
     body: JSON.stringify({ fileId: uploaded.id, folderId: tuneDir.id, name: tune, accessToken: await driveAccessToken() }),
   });
   if (!res.ok) throw new Error(serverErrorText(res.status, await res.text().catch(() => ''), 'Stem-Trennung fehlgeschlagen'));

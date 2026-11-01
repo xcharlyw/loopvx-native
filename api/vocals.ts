@@ -2,7 +2,7 @@
 // The API key never reaches the browser. Requests must carry a Supabase session token,
 // optionally restricted to ALLOWED_EMAILS (see _lib/auth.ts), so nobody else can spend your credits.
 import { unzipSync } from 'fflate';
-import { authorize, text } from './_lib/auth';
+import { authorize, elevenAccess, NO_ELEVEN_KEY, text } from './_lib/auth';
 
 const ELEVEN = 'https://api.elevenlabs.io/v1';
 
@@ -143,9 +143,9 @@ function pickVocalStem(zip: Uint8Array): { name: string; data: Uint8Array } | nu
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const apiKey = process.env.ELEVENLABS_API_KEY;
-  if (!apiKey) return text(500, 'ELEVENLABS_API_KEY fehlt auf dem Server');
-  const denied = await authorize(req);
+  const { apiKey, own } = elevenAccess(req);
+  if (!apiKey) return text(400, NO_ELEVEN_KEY);
+  const denied = await authorize(req, { anyUser: own });
   if (denied) return text(401, denied);
 
   let body: Body;

@@ -77,6 +77,7 @@ tests/              server tests (anything in api/ is deployed as a function)
 - **Secrets stay server-side** (Vercel env): `ELEVENLABS_API_KEY`, `GOOGLE_CLIENT_SECRET`, `GEMINI_API_KEY`. Never put
   a secret in `src/config.ts` or an `EXPO_PUBLIC_` variable. Public: Supabase URL + publishable key.
   Server functions authorize via the caller's Supabase token + `ALLOWED_EMAILS` (`api/_lib/auth.ts`).
+  **Own ElevenLabs account per user**: Optionen → "ElevenLabs-Account …" (`ElevenPanel`, `lib/elevenKey.ts`) stores the user's API key on the device only (kv `elevenKey`, never synced, never on the server). `api/vocals.ts`, `api/voice.ts` and `api/stems.ts` take it from the header `x-elevenlabs-key` (`elevenAccess` in `_lib/auth.ts`); with a key any signed-in Supabase user may call them (`authorize(req, { anyUser: true })`, no `ALLOWED_EMAILS` check, the credits are theirs), without one the server's `ELEVENLABS_API_KEY` is used and `ALLOWED_EMAILS` still applies. No key and no server key = 400 "Kein ElevenLabs-Key". Cloned voices belong to the account that made them. Tests in `tests/elevenKey.test.ts`.
 - **Auth / Drive**: Supabase "Loopvx" project (`imjsaqqbfpyegkkqcgzf`, Google provider). Google
   sign-in also requests `drive.file` with offline access; the Google refresh token is kept on the
   device and traded for access tokens by `api/drive-token.ts` (needs `GOOGLE_CLIENT_ID/SECRET` of the

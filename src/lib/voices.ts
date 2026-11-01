@@ -6,6 +6,7 @@ import { getSession } from './supabase';
 import { withStockVoice } from './stockVoices';
 import { voiceClip } from './voiceClip';
 import { serverErrorText } from './driveError';
+import { elevenHeaders } from './elevenKey';
 
 /** A voice cloned with ElevenLabs; only its id and name are kept on the device (the audio stays in the library). */
 export interface Voice {
@@ -45,7 +46,7 @@ export async function cloneVoice(sampleId: string, name: string, consent: boolea
   form.append('consent', '1');
   if (denoise) form.append('denoise', '1');
   form.append('file', new Blob([wav], { type: 'audio/wav' }), 'voice.wav');
-  const res = await fetch(VOICE_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` }, body: form });
+  const res = await fetch(VOICE_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, ...(await elevenHeaders()) }, body: form });
   if (!res.ok) throw new Error(serverErrorText(res.status, await res.text().catch(() => ''), 'Klonen fehlgeschlagen'));
   const { voiceId } = (await res.json()) as { voiceId: string };
 
@@ -60,7 +61,7 @@ export async function listStockVoices(): Promise<StockVoice[]> {
   if (!session) throw new Error('Bitte zuerst anmelden (Projekte → Mit Google anmelden).');
   const res = await fetch(VOICE_ENDPOINT, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...(await elevenHeaders()) },
     body: JSON.stringify({ action: 'list' }),
   });
   if (!res.ok) throw new Error(serverErrorText(res.status, await res.text().catch(() => ''), 'Stimmen laden fehlgeschlagen'));
@@ -80,7 +81,7 @@ export async function removeVoice(id: string): Promise<void> {
   if (session) {
     const res = await fetch(VOICE_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...(await elevenHeaders()) },
       body: JSON.stringify({ action: 'delete', voiceId: id }),
     });
     if (!res.ok) throw new Error(serverErrorText(res.status, await res.text().catch(() => ''), 'Löschen fehlgeschlagen'));

@@ -6,6 +6,7 @@ import { autoDetectTempos } from '../lib/actions';
 import { browseChildren, driveCanRead, driveLinked, searchByName, type DriveFile } from '../lib/drive';
 import { COMPUTERS_ID, VIRTUAL_ROOTS, browserEntries, collectAudio, isVirtualId, sizeText, summarizeImport, type ImportSummary } from '../lib/driveImport';
 import { insertDriveFile, previewDriveFile } from '../lib/driveAudio';
+import { loadDriveMidi } from '../lib/deviceUpload';
 import { importDriveItems } from '../lib/driveImportRun';
 import { errorText, getState, toast } from '../lib/store';
 import { signIn } from '../lib/supabase';
@@ -91,6 +92,7 @@ export function DriveImport() {
   // At the top of Drive, "Computer" (My Mac ...) and "Mit mir geteilt" come first.
   const folders = stack.length === 1 && !searched ? [...VIRTUAL_ROOTS, ...listed.folders] : listed.folders;
   const audio = listed.audio;
+  const midiFiles = listed.midi;
   const pickedCount = Object.keys(picked).length;
   const importing = progress !== null || scanning !== null;
 
@@ -146,6 +148,15 @@ export function DriveImport() {
       await insertDriveFile(f, folder);
     } catch (e) {
       toast(errorText(e), 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+  // A MIDI file is no sample: it becomes a MIDI clip on a new MIDI track at the playhead (loadDriveMidi shows its own errors).
+  const loadMidi = async (f: DriveFile) => {
+    setBusyId(f.id);
+    try {
+      await loadDriveMidi(f);
     } finally {
       setBusyId(null);
     }
@@ -247,9 +258,9 @@ export function DriveImport() {
       </PreviewLevel>
       {loading && <Txt style={s.note}>Lade …</Txt>}
       {error && <Txt style={[s.note, { color: C.danger }]}>{error}</Txt>}
-      {!loading && !error && !folders.length && !audio.length && (
+      {!loading && !error && !folders.length && !audio.length && !midiFiles.length && (
         <Txt style={s.note}>
-          Hier liegen keine Ordner oder Audiodateien.
+          Hier liegen keine Ordner, Audio- oder MIDI-Dateien.
         </Txt>
       )}
       {!loading && !error && here.id === COMPUTERS_ID && !entries.length && (
@@ -326,6 +337,21 @@ export function DriveImport() {
         );
       })}
 
+      {midiFiles.map((f) => (
+        <View key={f.id} style={s.item}>
+          <Txt style={s.midiIcon}>♪</Txt>
+          <Pressable style={s.itemMain} accessibilityLabel={`MIDI ${f.name} laden`} disabled={busyId === f.id} onPress={() => void loadMidi(f)}>
+            <Txt numberOfLines={1} style={s.itemName}>
+              {f.name}
+            </Txt>
+            <Txt style={s.meta}>MIDI</Txt>
+          </Pressable>
+          <Chip variant="on" accessibilityLabel={`${f.name} als MIDI-Spur laden`} onPress={() => void loadMidi(f)} textStyle={{ fontSize: 12 }}>
+            {busyId === f.id ? '…' : '＋ MIDI-Spur'}
+          </Chip>
+        </View>
+      ))}
+
       {scanning !== null && (
         <View style={s.row}>
           <Txt style={[s.note, { flex: 1 }]}>{`Suche Audiodateien … ${scanning} gefunden`}</Txt>
@@ -401,6 +427,7 @@ const s = StyleSheet.create({
   itemMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 },
   itemName: { flex: 1, fontSize: 13, minWidth: 0 },
   folderIcon: { color: C.accent, fontSize: 14, width: 14 },
+  midiIcon: { color: '#8fd0ff', fontSize: 14, width: 14 },
   meta: { ...mono(), fontSize: 11, color: C.muted },
   check: { width: 20, height: 20, borderRadius: 6, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   checkOn: { backgroundColor: C.accent, borderColor: C.accent },

@@ -14,6 +14,21 @@ describe('what counts as audio', () => {
   });
 });
 
+describe('browserEntries: MIDI files', () => {
+  it('lists .mid files apart from audio, and never as audio', () => {
+    const { audio, midi } = browserEntries([
+      file('a', 'Lead 10.mid', 'audio/midi'),
+      file('b', 'Lead 2.MIDI', 'application/octet-stream'),
+      file('c', 'Kick.wav'),
+      file('d', 'Riff', 'audio/x-midi'),
+      file('e', 'notes.txt', 'text/plain'),
+      file('f', 'Melodie.mid', 'application/vnd.google-apps.document'),
+    ]);
+    expect(midi.map((f) => f.name)).toEqual(['Lead 2.MIDI', 'Lead 10.mid', 'Riff']);
+    expect(audio.map((f) => f.name)).toEqual(['Kick.wav']);
+  });
+});
+
 describe('browserEntries', () => {
   it('lists folders first and audio after, sorted naturally, hiding everything else', () => {
     const { folders, audio } = browserEntries([file('a', 'Kick 10.wav'), file('b', 'Kick 2.wav'), folder('c', 'Zebra'), folder('d', 'alpha'), file('e', 'readme.txt', 'text/plain')]);

@@ -24,11 +24,15 @@ export const isFolder = (f: DriveEntry) => f.mimeType === FOLDER_MIME;
 /** Audio the app can play. Google's own document types (Docs, Sheets ...) never count, whatever their name says. */
 export const isAudio = (f: DriveEntry) => !isFolder(f) && !/midi/i.test(f.mimeType ?? '') && !/\.midi?$/i.test(f.name) && !f.mimeType?.startsWith('application/vnd.google-apps.') && (!!f.mimeType?.startsWith('audio/') || AUDIO_EXT.test(f.name));
 
+/** A MIDI file (.mid / .midi, or a MIDI type when the name has no extension): it is loaded as a MIDI track, never imported as a sample. */
+export const isMidiFile = (f: DriveEntry) =>
+  !isFolder(f) && !f.mimeType?.startsWith('application/vnd.google-apps.') && (/\.midi?$/i.test(f.name) || (!/\.[a-z0-9]{2,5}$/i.test(f.name) && /midi/i.test(f.mimeType ?? '')));
+
 const byName = (a: DriveEntry, b: DriveEntry) => a.name.localeCompare(b.name, 'de', { numeric: true, sensitivity: 'base' });
 
-/** What a folder view lists: sub-folders first, then audio files, each sorted by name (numbers in order: "Kick 2" before "Kick 10"). */
-export function browserEntries(children: DriveEntry[]): { folders: DriveEntry[]; audio: DriveEntry[] } {
-  return { folders: children.filter(isFolder).sort(byName), audio: children.filter(isAudio).sort(byName) };
+/** What a folder view lists: sub-folders first, then audio files, then MIDI files, each sorted by name (numbers in order: "Kick 2" before "Kick 10"). */
+export function browserEntries(children: DriveEntry[]): { folders: DriveEntry[]; audio: DriveEntry[]; midi: DriveEntry[] } {
+  return { folders: children.filter(isFolder).sort(byName), audio: children.filter(isAudio).sort(byName), midi: children.filter(isMidiFile).sort(byName) };
 }
 
 // ---------------------------------------------------------------- places outside "My Drive"

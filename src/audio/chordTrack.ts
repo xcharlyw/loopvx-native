@@ -39,6 +39,11 @@ const MAX_HZ = 4500;
 export interface ChordOptions {
   /** Shortest time between two chords in seconds (default 60 ms; the caller passes ~half a 16th at the loop's tempo). */
   minGap?: number;
+  /**
+   * Seconds per 16th when the audio is a loop at a known tempo that starts on a bar line: onsets are then looked for at the grid steps only
+   * (`gridOnsets`), which keeps working under reverb and does not mistake the swing of detuned voices for attacks.
+   */
+  grid?: number;
 }
 
 function downsample(x: ArrayLike<number>, sampleRate: number): { y: Float32Array; rate: number } {
@@ -68,10 +73,12 @@ function spectrum(y: Float32Array, from: number, len: number, size = FFT_N): Flo
 }
 
 /** Onset times (in samples of `y`) and the level of every frame. */
-function onsetsOf(y: Float32Array, rate: number, minGap: number): { onsets: number[]; rms: Float32Array } {
+function onsetsOf(y: Float32Array, rate: number, minGap: number, grid?: number): { onsets: number[]; rms: Float32Array } {
   const frames = Math.max(0, Math.floor((y.length - FRAME) / HOP) + 1);
   const rms = new Float32Array(frames);
   const flux = new Float32Array(frames);
+  const superFlux = new Float32Array(frames);
+  const history: Float64Array[] = [];
   const w = hann(FRAME);
   let prev: Float64Array | null = null;
   const re = new Float64Array(FRAME);
@@ -95,6 +102,16 @@ function onsetsOf(y: Float32Array, rate: number, minGap: number): { onsets: numb
       if (prev) sum += Math.max(0, cur[i] - prev[i]);
     }
     flux[f] = sum;
+    // SuperFlux (Böck & Widmer 2013): against the frame two hops back, maximum-filtered over neighbouring bins, so beating and vibrato
+    // (energy moving between neighbouring bins) do not count, and a rise smeared by reverb still adds up over two hops.
+    const back = history[history.length - 2];
+    if (back) {
+      let sf = 0;
+      for (let i = 1; i < bins - 1; i++) sf += Math.max(0, cur[i] - Math.max(back[i - 1], back[i], back[i + 1]));
+      superFlux[f] = sf;
+    }
+    history.push(cur);
+    if (history.length > 2) history.shift();
     prev = cur;
   }
   const loudest = rms.reduce((m, v) => Math.max(m, v), 0);
@@ -107,6 +124,7 @@ function onsetsOf(y: Float32Array, rate: number, minGap: number): { onsets: numb
     for (let i = Math.max(0, a); i < Math.min(y.length, b); i++) e += y[i] * y[i];
     return e;
   };
+  if (grid) return { onsets: gridOnsets(superFlux, y, rate, grid, energy, W, loudest, rms), rms };
   const candidates: { at: number; strength: number; struck: boolean }[] = [];
   for (let f = 1; f < frames - 1; f++) {
     if (rms[f] < loudest * 0.05 && rms[f + 1] < loudest * 0.05) continue;
@@ -116,6 +134,7 @@ function onsetsOf(y: Float32Array, rate: number, minGap: number): { onsets: numb
     near.sort((a, b) => a - b);
     const median = near[near.length >> 1];
     const peak = near[near.length - 1];
+    // Without a grid the margin stays strict (dense 16ths of a loop with a tempo go through `gridOnsets`, which handles them).
     if (flux[f] < median * 1.5 + 0.1 * peak) continue;
     // Log magnitudes jump as soon as a new sound enters the window, so the change is near the frame's end. The exact point is where the
     // level rises most clearly within the frame, at least fourfold (a struck chord after a rest or a decay); a legato change, or the swing of
@@ -144,7 +163,14 @@ function onsetsOf(y: Float32Array, rate: number, minGap: number): { onsets: numb
   for (const c of candidates.sort((a, b) => a.at - b.at)) {
     const last = kept[kept.length - 1];
     const d = last ? c.at - last.at : Infinity;
-    if (last && (d < gap || (c.struck !== last.struck && d <= FRAME))) {
+    // A plain estimate after a placed rise is that rise's own flux, unless the level dipped in between (a fast arp: a new note).
+    const dipped = () => {
+      const [a, b] = last.at < c.at ? [last.at, c.at] : [c.at, last.at];
+      const level = energy(b, b + W);
+      for (let s = a + W; s < b - W / 2; s += 32) if (energy(s, s + W / 2) * 2 < level * 0.35) return true;
+      return false;
+    };
+    if (last && (d < gap || (c.struck !== last.struck && d <= FRAME && !dipped()))) {
       if ((c.struck && !last.struck) || (c.struck === last.struck && c.strength > last.strength)) kept[kept.length - 1] = c;
       continue;
     }
@@ -157,6 +183,73 @@ function onsetsOf(y: Float32Array, rate: number, minGap: number): { onsets: numb
     else if (!starts.length || starts[0] > gap) starts.unshift(0);
   }
   return { onsets: starts, rms };
+}
+
+/**
+ * Onsets of a loop on its 16th grid: at every step the strongest SuperFlux whose change point lies from 25 ms before to 35 ms after the
+ * step. A step is an onset when that is at least 30 % of the loop's strong steps (98th percentile) and twice the general flux level. The
+ * onset sits on the step, or on the clear level rise next to it (a loop's notes are a little early or late against the grid).
+ */
+function gridOnsets(
+  flux: Float32Array,
+  y: Float32Array,
+  rate: number,
+  grid: number,
+  energy: (a: number, b: number) => number,
+  W: number,
+  loudest: number,
+  rms: Float32Array,
+): number[] {
+  const step = grid * rate;
+  // Steps that start in the last 40 ms of the file are the next loop pass, not this one.
+  const count = Math.max(0, Math.ceil((y.length - 0.04 * rate) / step));
+  const edge = (f: number) => f * HOP + FRAME - HOP;
+  const strengths: number[] = [];
+  for (let k = 0; k < count; k++) {
+    const t = k * step;
+    let best = 0;
+    for (let f = 0; f < flux.length; f++) {
+      const e = edge(f);
+      if (e < t - 0.025 * rate) continue;
+      if (e > t + 0.035 * rate) break;
+      best = Math.max(best, flux[f]);
+    }
+    strengths.push(best);
+  }
+  const sorted = [...strengths].sort((a, b) => a - b);
+  const strong = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.98))] ?? 0;
+  const all = Array.from(flux).sort((a, b) => a - b);
+  const level = all[all.length >> 1] ?? 0;
+  const out: number[] = [];
+  for (let k = 0; k < count; k++) {
+    const t = Math.round(k * step);
+    const sounding = rms[Math.min(rms.length - 1, Math.floor(t / HOP))] > loudest * 0.05;
+    const first = k === 0 && sounding;
+    // Under reverb a note struck again while its own tail still rings barely rises in the (log) spectrum, but its direct sound still lifts
+    // the level: a moderate rise together with a level jump counts too (measured: re-struck arp notes under reverb jump 2.3-3.5x, the swing
+    // of a held detuned chord 1.4-1.6x). When the note before is still loud (an arp stepping down from its top note) the level moves less
+    // (1.6-1.8x), but the spectrum then rises clearly (twice the general level, a held chord's swing 1.4-1.5x): a smaller jump does then.
+    const jump = t >= W ? energy(t, t + W) / (energy(t - W, t) + 1e-12) : 0;
+    const clearRise = strengths[k] >= 0.3 * strong && strengths[k] >= 2 * level;
+    // ... and a pitch must really arrive there: the swing of a held chord's detuned voices also lifts the level now and then, but its
+    // spectrum after minus before is scattered, without a note standing out.
+    const softRise = strengths[k] >= 1.35 * level && jump >= (strengths[k] >= 2 * level ? 1.4 : 1.8) && t >= W && newNote(y, t, rate) >= 0.3;
+    if (!first && !clearRise && !softRise) continue;
+    // Place it on the clear rise near the step (at least a doubling; of those the point where the most energy is added, which is the attack
+    // itself: just before it the window after only holds the start of the note), else on the step.
+    let at = t;
+    let rise = 0;
+    for (let s = Math.max(W, t - Math.round(0.02 * rate)); s <= t + Math.round(0.03 * rate); s += 16) {
+      const after = energy(s, s + W);
+      const before = energy(s - W, s);
+      if (after > 2 * before && after > W * (loudest * 0.05) ** 2 && after - before > rise) {
+        rise = after - before;
+        at = s;
+      }
+    }
+    out.push(Math.min(y.length - 1, at));
+  }
+  return out;
 }
 
 const hzOf = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12);
@@ -207,13 +300,13 @@ function subtract(mag: Float64Array, midi: number, binHz: number) {
 }
 
 /** The pitches sounding together in one spectrum, lowest first. */
-export function pitchesOf(mag: Float64Array, binHz: number): number[] {
+export function pitchesOf(mag: Float64Array, binHz: number, maxVoices = MAX_VOICES): number[] {
   const work = Float64Array.from(mag);
   const chosen: { midi: number; s: number }[] = [];
   let first = 0;
   let rejected = 0;
   const banned = new Set<number>();
-  for (let voice = 0; voice < MAX_VOICES; voice++) {
+  for (let voice = 0; voice < maxVoices; voice++) {
     let best = -1;
     let bestS = 0;
     for (let m = MIN_MIDI; m <= MAX_MIDI; m++) {
@@ -269,7 +362,7 @@ export function chordNotes(mono: ArrayLike<number>, sampleRate: number, opts: Ch
   const { y, rate } = downsample(mono, sampleRate);
   if (y.length < FRAME * 2) return [];
   const minGap = opts.minGap ?? 0.06;
-  const { onsets, rms } = onsetsOf(y, rate, minGap);
+  const { onsets, rms } = onsetsOf(y, rate, minGap, opts.grid);
   const loudest = rms.reduce((m, v) => Math.max(m, v), 0);
   if (!loudest) return [];
   const binHz = rate / FFT_N;
@@ -299,7 +392,93 @@ export function chordNotes(mono: ArrayLike<number>, sampleRate: number, opts: Ch
     if (len < 0.045 * rate) continue;
     const mag = spectrum(y, p.from + skip, len);
     const velocity = Math.round((0.5 + 0.5 * (p.peak / loudest)) * 100) / 100;
-    for (const pitch of pitchesOf(mag, binHz)) out.push({ start: p.from / rate, end: p.to / rate, pitch, velocity });
+    for (const pitch of withoutTails(pitchesOf(mag, binHz), y, p.from, skip, rate, binHz)) out.push({ start: p.from / rate, end: p.to / rate, pitch, velocity });
+  }
+  return out;
+}
+
+/**
+ * Reverb (or a long release) lets the notes before an onset ring on into the piece. A pitch that only gets quieter across the onset was
+ * not struck there: its harmonics in a short window right after the onset are below 85 % of the same window right before. Struck notes
+ * jump up; a held chord note (a legato pad, a pitch two chords share) stays about level and is kept. The strongest pitch is always kept.
+ */
+function withoutTails(pitches: number[], y: Float32Array, from: number, skip: number, rate: number, binHz: number): number[] {
+  const len = Math.round(0.08 * rate);
+  if (pitches.length < 2 || from < len + skip) return pitches;
+  const before = spectrum(y, from - len - skip, len);
+  const after = spectrum(y, from + skip, len);
+  const scored = pitches.map((m) => ({ m, a: salience(after, m, binHz), b: salience(before, m, binHz) }));
+  const top = scored.reduce((best, x) => (x.a > best.a ? x : best), scored[0]);
+  // The note struck just before rings on only as its tail here: well under its level before the onset. A held note swings with its
+  // detuned voices, so only a clear drop (under 60 %) counts as a tail.
+  return scored.filter((x) => x === top || !(x.b > 0 && x.a < TAIL_RATIO * x.b)).map((x) => x.m);
+}
+
+const TAIL_RATIO = 0.6;
+
+/** How much of the strongest pitch right after `t` is new there (its salience in the change against its salience after), 0..1. */
+function newNote(y: Float32Array, t: number, rate: number): number {
+  const binHz = rate / FFT_N;
+  const skip = Math.round(0.008 * rate);
+  const diff = arrived(y, t, skip, rate, Math.round(0.2 * rate));
+  const [top] = pitchesOf(diff, binHz, 1);
+  if (top === undefined) return 0;
+  const after = spectrum(y, t + skip, Math.round(0.07 * rate));
+  const whole = salience(after, top, binHz);
+  return whole > 0 ? salience(diff, top, binHz) / whole : 0;
+}
+
+/** The positive spectral change across an onset: the spectrum right after it minus the one right before (what arrived there). */
+function arrived(y: Float32Array, from: number, skip: number, rate: number, room: number): Float64Array {
+  const len = Math.round(0.07 * rate);
+  const after = spectrum(y, from + skip, Math.max(256, Math.min(len, room - skip)));
+  if (from < len + skip) return after;
+  const before = spectrum(y, from - len, len);
+  return after.map((v, k) => Math.max(0, v - before[k]));
+}
+
+/**
+ * How many pitches arrive together at the onsets: the share of onsets where two or more do (0..1). Unlike `polyphony` of a chord
+ * analysis, ringing reverb tails do not count, so it tells an arp in a big room from a chord loop.
+ */
+export function arrivalPolyphony(mono: ArrayLike<number>, sampleRate: number, opts: ChordOptions = {}): number {
+  const { y, rate } = downsample(mono, sampleRate);
+  if (y.length < FRAME * 2) return 0;
+  const { onsets } = onsetsOf(y, rate, opts.minGap ?? 0.06, opts.grid);
+  const binHz = rate / FFT_N;
+  let poly = 0;
+  let counted = 0;
+  for (let i = 0; i < onsets.length; i++) {
+    const room = (i + 1 < onsets.length ? onsets[i + 1] : y.length) - onsets[i];
+    if (room < 0.03 * rate) continue;
+    counted++;
+    if (pitchesOf(arrived(y, onsets[i], Math.round(0.008 * rate), rate, room), binHz).length >= 2) poly++;
+  }
+  return counted ? poly / counted : 0;
+}
+
+/**
+ * A line played into reverb (Karl: an arp or a melody "with too much reverb"): for every onset, the one pitch that **arrived** there, taken
+ * from the spectrum right after the onset minus the spectrum right before it. The reverb of the earlier notes is in both and cancels; what
+ * is left is the new note. Used when the frame-by-frame tracker finds no clear period in much of the sound (`lineConfidence`).
+ */
+export function struckLine(mono: ArrayLike<number>, sampleRate: number, opts: ChordOptions = {}): MelodyNote[] {
+  const { y, rate } = downsample(mono, sampleRate);
+  if (y.length < FRAME * 2) return [];
+  const { onsets, rms } = onsetsOf(y, rate, opts.minGap ?? 0.06, opts.grid);
+  const loudest = rms.reduce((m, v) => Math.max(m, v), 0);
+  if (!loudest) return [];
+  const binHz = rate / FFT_N;
+  const skip = Math.round(0.008 * rate);
+  const out: MelodyNote[] = [];
+  for (let i = 0; i < onsets.length; i++) {
+    const from = onsets[i];
+    const to = i + 1 < onsets.length ? onsets[i + 1] : y.length;
+    if (to - from < 0.03 * rate) continue;
+    const [pitch] = pitchesOf(arrived(y, from, skip, rate, to - from), binHz, 1);
+    if (pitch === undefined) continue;
+    const f = Math.min(rms.length - 1, Math.floor(from / HOP) + 2);
+    out.push({ start: from / rate, end: to / rate, pitch, velocity: Math.round((0.5 + 0.5 * Math.min(1, rms[f] / loudest)) * 100) / 100 });
   }
   return out;
 }

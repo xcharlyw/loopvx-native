@@ -134,6 +134,9 @@ describe('fixOctaves', () => {
     const got = fixOctaves([65, 65, 77, 66, 65, 53, 63, 65].map(n)).map((x) => x.pitch);
     expect(got).toEqual([65, 65, 65, 66, 65, 65, 63, 65]);
   });
+  it('octave slips next to a note do not drag it away (arp A3 between two E5 slips stays)', () => {
+    expect(fixOctaves([64, 69, 76, 60, 57, 60, 64, 69, 76, 60].map(n)).map((x) => x.pitch)).toEqual([64, 69, 64, 60, 57, 60, 64, 69, 64, 60]);
+  });
   it('two octaves off too', () => {
     expect(fixOctaves([70, 70, 46, 70, 72].map(n)).map((x) => x.pitch)).toEqual([70, 70, 70, 70, 72]);
   });

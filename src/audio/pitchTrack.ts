@@ -12,10 +12,14 @@ const HOP = 128; // 11.6 ms
 const MIN_HZ = 55;
 const MAX_HZ = 1800;
 const THRESHOLD = 0.15;
+/** Deepest dip accepted when none is under THRESHOLD (a note with reverb or another note's release under it). */
+const FALLBACK = 0.4;
 
 export interface PitchFrames {
   /** Seconds between frames. */
   hop: number;
+  /** Share of the sounding frames whose period was clear (a dip under the YIN threshold): low for a line soaked in reverb. */
+  clarity: number;
   /** Fractional MIDI pitch per frame, 0 = no pitch. */
   midi: Float32Array;
   rms: Float32Array;
@@ -59,9 +63,12 @@ export function trackPitch(mono: ArrayLike<number>, sampleRate: number): PitchFr
     rms[f] = Math.sqrt(e / WINDOW);
     loudest = Math.max(loudest, rms[f]);
   }
+  let sounding = 0;
+  let clear = 0;
   for (let f = 0; f < frames; f++) {
     // Quieter than -30 dB under the loudest frame: silence or a tail, no note.
     if (rms[f] < loudest * 0.03) continue;
+    sounding++;
     const at = f * HOP;
     let running = 0;
     d[0] = 1;
@@ -77,7 +84,17 @@ export function trackPitch(mono: ArrayLike<number>, sampleRate: number): PitchFr
       if (found < 0 && tau > tauMin && d[tau - 1] < THRESHOLD && d[tau - 1] <= d[tau]) found = tau - 1;
       if (found >= 0) break;
     }
-    if (found < 0) continue;
+    // No dip under the threshold: a reverb tail or a release mixed under the note. The deepest dip still marks the note's period when it
+    // is clear enough (the usual YIN fallback); a mixture with no period at all stays silent.
+    // The first dip close to the deepest one is taken, not the deepest itself: multiples of the period dip about as deep (octave errors).
+    if (found >= 0) clear++;
+    if (found < 0) {
+      let deepest = Infinity;
+      for (let tau = tauMin + 1; tau < tauMax; tau++) deepest = Math.min(deepest, d[tau]);
+      if (deepest >= FALLBACK) continue;
+      for (let tau = tauMin + 1; tau < tauMax && found < 0; tau++) if (d[tau] <= deepest + 0.05 && d[tau] <= d[tau - 1] && d[tau] <= d[tau + 1]) found = tau;
+      if (found < 0) continue;
+    }
     const a = d[found - 1] ?? d[found];
     const b = d[found];
     const c = d[found + 1] ?? d[found];
@@ -86,7 +103,7 @@ export function trackPitch(mono: ArrayLike<number>, sampleRate: number): PitchFr
     const hz = rate / tau;
     if (hz >= MIN_HZ && hz <= MAX_HZ) midi[f] = 69 + 12 * Math.log2(hz / 440);
   }
-  return { hop: HOP / rate, midi, rms };
+  return { hop: HOP / rate, midi, rms, clarity: sounding ? clear / sounding : 1 };
 }
 
 /** Median of the voiced frames around each frame: single wrong frames (an octave slip, a click) do not start a note. */
@@ -178,11 +195,14 @@ function median(v: number[]): number {
 export function fixOctaves(notes: MelodyNote[], radius = 4): MelodyNote[] {
   if (notes.length < 3) return notes;
   const pitches = notes.map((n) => n.pitch);
+  // The line's own register too: neighbours that are themselves octave slips can pull the local median away (an A3 in an arp next to two
+  // E5 slips would be "corrected" up); a note far from its neighbours but at home in the line stays.
+  const line = median(pitches);
   return notes.map((n, i) => {
     const near: number[] = [];
     for (let k = Math.max(0, i - radius); k <= Math.min(notes.length - 1, i + radius); k++) if (k !== i) near.push(pitches[k]);
     const med = median(near);
-    if (Math.abs(n.pitch - med) < 10) return n;
+    if (Math.abs(n.pitch - med) < 10 || Math.abs(n.pitch - line) < 10) return n;
     const shift = Math.round((med - n.pitch) / 12) * 12;
     const moved = n.pitch + shift;
     return shift && Math.abs(moved - med) <= 7 && moved >= 0 && moved <= 127 ? { ...n, pitch: moved } : n;
@@ -191,3 +211,7 @@ export function fixOctaves(notes: MelodyNote[], radius = 4): MelodyNote[] {
 
 /** The melody of a mono signal as notes in seconds (octave slips corrected). */
 export const melodyNotes = (mono: ArrayLike<number>, sampleRate: number): MelodyNote[] => fixOctaves(notesFromPitch(trackPitch(mono, sampleRate)));
+
+/** How clear the line's period is frame by frame (see `PitchFrames.clarity`). Under `CLEAR_LINE` the source is too wet for the tracker. */
+export const lineClarity = (mono: ArrayLike<number>, sampleRate: number): number => trackPitch(mono, sampleRate).clarity;
+export const CLEAR_LINE = 0.75;

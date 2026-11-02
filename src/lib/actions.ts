@@ -5,8 +5,8 @@ import { strToU8, zipSync } from 'fflate';
 import { Platform } from 'react-native';
 import { engine } from '../audio/engine';
 import { projectEndBars, sampleLengthBars, secondsPerBar } from '../audio/timing';
-import { melodyNotes } from '../audio/pitchTrack';
-import { chordNotes, polyphony } from '../audio/chordTrack';
+import { CLEAR_LINE, fixOctaves, lineClarity, melodyNotes } from '../audio/pitchTrack';
+import { arrivalPolyphony, chordNotes, struckLine } from '../audio/chordTrack';
 import { clipMelody, clipSemitones, pickMode, type MidiMode } from './audioToMidi';
 import { applyPreset, presetById } from '../audio/presets';
 import { encodeWav } from '../audio/wav';
@@ -1023,10 +1023,14 @@ export async function audioClipToMidi(mode: MidiMode = 'auto') {
     const b = Math.min(buffer.length, Math.ceil((from + bars) * nativeSpb * buffer.sampleRate));
     const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i).subarray(a, b));
     const mono = channels.length === 1 ? channels[0] : channels[0].map((v, i) => (v + channels[1][i]) / 2);
-    // Chords: pieces at least half a 16th of the sample's own tempo apart (a loop is quantised; closer peaks are one attack).
-    const chordEvents = mode === 'melody' ? [] : chordNotes(mono, buffer.sampleRate, { minGap: nativeSpb / 32 });
-    const used = pickMode(mode, polyphony(chordEvents));
-    const events = used === 'chords' ? chordEvents : melodyNotes(mono, buffer.sampleRate);
+    // Onsets at least half a 16th of the sample's own tempo apart; a loop with a tempo is read on its 16th grid (robust under reverb).
+    const opts = { minGap: nativeSpb / 32, grid: sample.bpm ? nativeSpb / 16 : undefined };
+    // Auto: chords when several pitches **arrive** together at most onsets (reverb tails ringing under an arp do not count).
+    const used = pickMode(mode, mode === 'auto' ? arrivalPolyphony(mono, buffer.sampleRate, opts) : 0);
+    // A line soaked in reverb has no clear period frame by frame: then each onset gives the pitch that arrived there.
+    const wet = used === 'melody' && lineClarity(mono, buffer.sampleRate) < CLEAR_LINE;
+    const events =
+      used === 'chords' ? chordNotes(mono, buffer.sampleRate, opts) : wet ? fixOctaves(struckLine(mono, buffer.sampleRate, opts)) : melodyNotes(mono, buffer.sampleRate);
     const notes = clipMelody(
       events,
       {
@@ -1052,7 +1056,7 @@ export async function audioClipToMidi(mode: MidiMode = 'auto') {
     });
     setState({ selectedTrackId: made.id, selectedClipId: midiClip.id, panel: 'piano' });
     const what = used === 'chords' ? `${new Set(notes.map((n) => n.start)).size} Akkorde (${notes.length} Noten)` : `${notes.length} Noten als Melodie`;
-    toast(`${what} erkannt auf „${made.name}“.${mode === 'auto' ? ` Automatisch als ${used === 'chords' ? 'Akkorde' : 'Melodie'} gelesen; im Clip-Panel kannst du es anders wählen.` : ''} Prüfe sie in der Piano Roll.`);
+    toast(`${what} erkannt auf „${made.name}“.${mode === 'auto' ? ` Automatisch als ${used === 'chords' ? 'Akkorde' : 'Melodie'} gelesen; im Clip-Panel kannst du es anders wählen.` : ''}${wet ? ' Viel Hall: die Noten wurden an den Anschlägen gelesen.' : ''} Prüfe sie in der Piano Roll.`);
   } catch (e) {
     toast(errorText(e), 'error');
   }

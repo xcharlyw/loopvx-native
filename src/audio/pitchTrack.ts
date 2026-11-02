@@ -169,5 +169,25 @@ function median(v: number[]): number {
   return s[s.length >> 1];
 }
 
-/** The melody of a mono signal as notes in seconds. */
-export const melodyNotes = (mono: ArrayLike<number>, sampleRate: number): MelodyNote[] => notesFromPitch(trackPitch(mono, sampleRate));
+/**
+ * Octave slips of a line: YIN sometimes locks onto the second harmonic or half the period, so a single note lands an octave (or two) off
+ * its neighbours. A note 10 or more semitones away from the median of the notes around it (up to four on each side) is moved by whole
+ * octaves to the one closest to that median, when that brings it within 7 semitones. Real leaps stay: they are rarely that far from the
+ * line, and an octave jump the riff repeats keeps its neighbours on its side.
+ */
+export function fixOctaves(notes: MelodyNote[], radius = 4): MelodyNote[] {
+  if (notes.length < 3) return notes;
+  const pitches = notes.map((n) => n.pitch);
+  return notes.map((n, i) => {
+    const near: number[] = [];
+    for (let k = Math.max(0, i - radius); k <= Math.min(notes.length - 1, i + radius); k++) if (k !== i) near.push(pitches[k]);
+    const med = median(near);
+    if (Math.abs(n.pitch - med) < 10) return n;
+    const shift = Math.round((med - n.pitch) / 12) * 12;
+    const moved = n.pitch + shift;
+    return shift && Math.abs(moved - med) <= 7 && moved >= 0 && moved <= 127 ? { ...n, pitch: moved } : n;
+  });
+}
+
+/** The melody of a mono signal as notes in seconds (octave slips corrected). */
+export const melodyNotes = (mono: ArrayLike<number>, sampleRate: number): MelodyNote[] => fixOctaves(notesFromPitch(trackPitch(mono, sampleRate)));

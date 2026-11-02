@@ -6,7 +6,8 @@ import { Platform } from 'react-native';
 import { engine } from '../audio/engine';
 import { projectEndBars, sampleLengthBars, secondsPerBar } from '../audio/timing';
 import { melodyNotes } from '../audio/pitchTrack';
-import { clipMelody, clipSemitones } from './audioToMidi';
+import { chordNotes, polyphony } from '../audio/chordTrack';
+import { clipMelody, clipSemitones, pickMode, type MidiMode } from './audioToMidi';
 import { applyPreset, presetById } from '../audio/presets';
 import { encodeWav } from '../audio/wav';
 import { db } from '../storage/db';
@@ -997,7 +998,11 @@ const MELODY_MAX_BARS = 64;
  * (a lead sound, notes snapped to 16ths, the pitch moved like the clip plays it). Meant for a lead loop or a synth stem: a single line.
  * The audio clip stays as it is. One undo step.
  */
-export async function audioClipToMidi() {
+/**
+ * Audio → MIDI. `mode` 'melody' reads one line (lead, synth stem), 'chords' reads several pitches at once (stabs, pads, chord loops),
+ * 'auto' runs the chord analysis and takes chords when most of its pieces hold two or more pitches, else the melody.
+ */
+export async function audioClipToMidi(mode: MidiMode = 'auto') {
   try {
     const { project, selectedClipId, samples } = getState();
     const found = selectedClipId ? findClip(project, selectedClipId) : null;
@@ -1005,7 +1010,7 @@ export async function audioClipToMidi() {
     const { clip, track } = found;
     const sample = samples.find((x) => x.id === clip.sampleId);
     if (!sample) return toast('Das Sample des Clips ist nicht in der Library.', 'error');
-    toast('Erkenne die Melodie …');
+    toast(mode === 'chords' ? 'Erkenne die Akkorde …' : mode === 'melody' ? 'Erkenne die Melodie …' : 'Erkenne Melodie oder Akkorde …');
     const buffer = await engine.loadBuffer(sample.id);
     const nativeSpb = secondsPerBar(sample.bpm ?? project.bpm);
     const sampleBars = buffer.duration / nativeSpb;
@@ -1018,18 +1023,25 @@ export async function audioClipToMidi() {
     const b = Math.min(buffer.length, Math.ceil((from + bars) * nativeSpb * buffer.sampleRate));
     const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i).subarray(a, b));
     const mono = channels.length === 1 ? channels[0] : channels[0].map((v, i) => (v + channels[1][i]) / 2);
-    const events = melodyNotes(mono, buffer.sampleRate);
-    const notes = clipMelody(events, {
-      nativeSpb,
-      analysedFrom: from,
-      loopBars: whole ? loopBars : 0,
-      offsetBars: clip.offset,
-      lengthBars: clip.length,
-      semitones: clipSemitones(clip.pitch, sample.warp, project.bpm, sample.bpm),
-    });
-    if (!notes.length) return toast('Keine Melodie erkannt. Das klappt mit einer einzelnen Melodielinie (Lead, Synth-Stem), nicht mit Akkorden oder Drums.', 'error');
+    // Chords: pieces at least half a 16th of the sample's own tempo apart (a loop is quantised; closer peaks are one attack).
+    const chordEvents = mode === 'melody' ? [] : chordNotes(mono, buffer.sampleRate, { minGap: nativeSpb / 32 });
+    const used = pickMode(mode, polyphony(chordEvents));
+    const events = used === 'chords' ? chordEvents : melodyNotes(mono, buffer.sampleRate);
+    const notes = clipMelody(
+      events,
+      {
+        nativeSpb,
+        analysedFrom: from,
+        loopBars: whole ? loopBars : 0,
+        offsetBars: clip.offset,
+        lengthBars: clip.length,
+        semitones: clipSemitones(clip.pitch, sample.warp, project.bpm, sample.bpm),
+      },
+      used === 'chords',
+    );
+    if (!notes.length) return toast(used === 'chords' ? 'Keine Akkorde erkannt (Drums oder Geräusche?).' : 'Keine Melodie erkannt. Das klappt mit einer Melodielinie (Lead, Synth-Stem) oder mit „Als Akkorde“, nicht mit Drums.', 'error');
     const label = sample.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 24);
-    const midiTrack = applyPreset(createMidiTrack(project.sceneCount, `${label} MIDI`), presetById('tl-classic')!);
+    const midiTrack = applyPreset(createMidiTrack(project.sceneCount, `${label} ${used === 'chords' ? 'Akkorde' : 'MIDI'}`), presetById(used === 'chords' ? 'chord-stab' : 'tl-classic')!);
     const midiClip = { ...createMidiClip(clip.start, clip.length), notes };
     const made = { ...midiTrack, clips: [midiClip] };
     updateProject((p) => {
@@ -1039,7 +1051,8 @@ export async function audioClipToMidi() {
       return { ...p, tracks: [...p.tracks.slice(0, at + 1), made, ...p.tracks.slice(at + 1)] };
     });
     setState({ selectedTrackId: made.id, selectedClipId: midiClip.id, panel: 'piano' });
-    toast(`${notes.length} Noten erkannt auf „${made.name}“. Prüfe sie in der Piano Roll: bei Akkorden oder Hall können einzelne Töne falsch sein.`);
+    const what = used === 'chords' ? `${new Set(notes.map((n) => n.start)).size} Akkorde (${notes.length} Noten)` : `${notes.length} Noten als Melodie`;
+    toast(`${what} erkannt auf „${made.name}“.${mode === 'auto' ? ` Automatisch als ${used === 'chords' ? 'Akkorde' : 'Melodie'} gelesen; im Clip-Panel kannst du es anders wählen.` : ''} Prüfe sie in der Piano Roll.`);
   } catch (e) {
     toast(errorText(e), 'error');
   }

@@ -113,9 +113,17 @@ export function ClipPanel() {
           <Btn small accessibilityLabel="Sample in Slices zerlegen" onPress={() => openSlicePanel(sample.id)}>
             ✂ Slicen …
           </Btn>
-          <Btn small accessibilityLabel="Melodie des Clips als MIDI-Spur" onPress={() => void audioClipToMidi()}>
+          <Btn small accessibilityLabel="Clip als MIDI-Spur (Melodie oder Akkorde automatisch)" onPress={() => void audioClipToMidi('auto')}>
             ♪ Audio → MIDI
           </Btn>
+        </View>
+        <View style={[s.row, { marginTop: 6 }]}>
+          <Chip accessibilityLabel="Clip als Melodie in MIDI umwandeln" onPress={() => void audioClipToMidi('melody')} textStyle={{ fontSize: 11 }}>
+            Als Melodie
+          </Chip>
+          <Chip accessibilityLabel="Clip als Akkorde in MIDI umwandeln" onPress={() => void audioClipToMidi('chords')} textStyle={{ fontSize: 11 }}>
+            Als Akkorde
+          </Chip>
         </View>
         <Txt style={s.note}>
           {!sample.bpm

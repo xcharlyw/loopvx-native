@@ -6,7 +6,7 @@ import { useStore } from '../lib/store';
 
 /** Re-render whenever the engine reports transport changes. */
 export function useEngine<T>(read: () => T): T {
-  return useSyncExternalStore((cb) => engine.subscribe(cb), read);
+  return useSyncExternalStore((cb) => engine.subscribe(cb), read, read);
 }
 
 /** Playhead position in bars, updated every animation frame while playing. */

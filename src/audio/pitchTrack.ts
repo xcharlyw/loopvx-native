@@ -166,14 +166,17 @@ export function notesFromPitch(track: PitchFrames, minSeconds = 0.05): MelodyNot
 
 function median(v: number[]): number {
   const s = [...v].sort((a, b) => a - b);
-  return s[s.length >> 1];
+  const m = s.length >> 1;
+  // A true median: with an even count the upper middle value alone made an octave-bouncing riff look like its top note.
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
 /**
  * Octave slips of a line: YIN sometimes locks onto the second harmonic or half the period, so a single note lands an octave (or two) off
  * its neighbours. A note 10 or more semitones away from the median of the notes around it (up to four on each side) is moved by whole
  * octaves to the one closest to that median, when that brings it within 7 semitones. Real leaps stay: they are rarely that far from the
- * line, and an octave jump the riff repeats keeps its neighbours on its side.
+ * line, and a pitch that recurs within the window (an octave bounce, a repeated pop) is never moved; nor is a note with fewer than
+ * four neighbours.
  */
 export function fixOctaves(notes: MelodyNote[], radius = 4): MelodyNote[] {
   if (notes.length < 3) return notes;
@@ -181,6 +184,9 @@ export function fixOctaves(notes: MelodyNote[], radius = 4): MelodyNote[] {
   return notes.map((n, i) => {
     const near: number[] = [];
     for (let k = Math.max(0, i - radius); k <= Math.min(notes.length - 1, i + radius); k++) if (k !== i) near.push(pitches[k]);
+    // A slip is a single note out of line: with fewer than four notes around it there is no line to judge by, and a pitch
+    // that comes back within the window is part of the riff (root / octave bounces, an octave pop every bar), not a slip.
+    if (near.length < 4 || near.includes(n.pitch)) return n;
     const med = median(near);
     if (Math.abs(n.pitch - med) < 10) return n;
     const shift = Math.round((med - n.pitch) / 12) * 12;

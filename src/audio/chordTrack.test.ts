@@ -141,6 +141,16 @@ describe('fixOctaves', () => {
     const line = [60, 64, 67, 72, 67, 64, 60, 62];
     expect(fixOctaves(line.map(n)).map((x) => x.pitch)).toEqual(line);
   });
+  it('keeps riffs that bounce between root and octave (they recur, so they are no slip)', () => {
+    const bounce = [48, 60, 48, 60, 48, 60, 48, 60, 48, 60, 48, 60];
+    expect(fixOctaves(bounce.map(n)).map((x) => x.pitch)).toEqual(bounce);
+    const pop = [48, 48, 60, 48, 48, 60, 48, 48, 60, 48];
+    expect(fixOctaves(pop.map(n)).map((x) => x.pitch)).toEqual(pop);
+  });
+  it('leaves short lines alone: too few notes to tell a slip from the tune', () => {
+    expect(fixOctaves([60, 72, 60].map(n)).map((x) => x.pitch)).toEqual([60, 72, 60]);
+    expect(fixOctaves([60, 60, 72, 60].map(n)).map((x) => x.pitch)).toEqual([60, 60, 72, 60]);
+  });
   it('melodyNotes runs it', () => {
     expect(typeof melodyNotes).toBe('function');
   });

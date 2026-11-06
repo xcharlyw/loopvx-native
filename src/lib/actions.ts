@@ -994,12 +994,8 @@ export async function matchKeyToKick() {
 const MELODY_MAX_BARS = 64;
 
 /**
- * Audio → MIDI (issue #63): the melody of the selected audio clip becomes a MIDI clip at the same place on a new MIDI track right below
- * (a lead sound, notes snapped to 16ths, the pitch moved like the clip plays it). Meant for a lead loop or a synth stem: a single line.
- * The audio clip stays as it is. One undo step.
- */
-/**
- * Audio → MIDI. `mode` 'melody' reads one line (lead, synth stem), 'chords' reads several pitches at once (stabs, pads, chord loops),
+ * Audio → MIDI (issue #63): the selected audio clip becomes a MIDI clip at the same place on a new MIDI track right below (notes snapped
+ * to 16ths, the pitch moved like the clip plays it); the audio clip stays as it is. One undo step. `mode` 'melody' reads one line (lead, synth stem), 'chords' reads several pitches at once (stabs, pads, chord loops),
  * 'auto' runs the chord analysis and takes chords when most of its pieces hold two or more pitches, else the melody.
  */
 export async function audioClipToMidi(mode: MidiMode = 'auto') {
@@ -1012,6 +1008,8 @@ export async function audioClipToMidi(mode: MidiMode = 'auto') {
     if (!sample) return toast('Das Sample des Clips ist nicht in der Library.', 'error');
     toast(mode === 'chords' ? 'Erkenne die Akkorde …' : mode === 'melody' ? 'Erkenne die Melodie …' : 'Erkenne Melodie oder Akkorde …');
     const buffer = await engine.loadBuffer(sample.id);
+    // The analysis blocks the thread for seconds on long loops; a cached buffer resolves at once, so give the toast a frame first.
+    await new Promise((r) => setTimeout(r, 30));
     const nativeSpb = secondsPerBar(sample.bpm ?? project.bpm);
     const sampleBars = buffer.duration / nativeSpb;
     const loopBars = sample.bpm ? sampleLengthBars(buffer.duration, project.bpm, sample.bpm) : sampleBars;

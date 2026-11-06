@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { TYPE_LABEL } from '../audio/category';
+import { engine } from '../audio/engine';
+import { autoAlignKick, type LayerAudio } from '../audio/kickAlign';
 import { KICK_PARTS, KICK_PART_LABEL, KICK_PART_TYPE, MAX_DELAY_MS, MAX_LAYER_DB, MIN_LAYER_DB, kickLayerOf, withKickLayer } from '../audio/kickbuilder';
 import { C, font } from '../constants/theme';
 import { sampleTypeOf } from '../lib/sampleType';
+import { errorText, toast } from '../lib/store';
+import { toMono } from '../audio/tempo';
 import type { KickPart, Sample } from '../types';
 import { Txt } from './kit';
 import { ChangeInstrument, DB, FxRack, Header, Knob, KnobRow, Panel } from './synth/skin';
@@ -21,7 +25,31 @@ export function KickBuilderPanel({ width: _width }: { width: number }) {
   const { track, synth, fx, samples, set, setFx, hear } = useInstrument();
   const [open, setOpen] = useState<KickPart | null>(null);
   const [all, setAll] = useState(false);
+  const [aligning, setAligning] = useState(false);
   if (!track || !synth || !fx) return null;
+  const used = KICK_PARTS.filter((p) => kickLayerOf(synth, p).sampleId);
+  // Lines the layers up and balances them (kickAlign.ts); one undo step, the knobs stay free to change afterwards.
+  const align = async () => {
+    setAligning(true);
+    try {
+      const audio: LayerAudio[] = [];
+      for (const part of used) {
+        const buffer = await engine.loadBuffer(kickLayerOf(synth, part).sampleId!);
+        const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
+        audio.push({ part, data: toMono(channels), sampleRate: buffer.sampleRate });
+      }
+      const fits = autoAlignKick(audio);
+      let layers = synth;
+      for (const [part, fit] of fits) layers = withKickLayer(layers, part, fit);
+      set({ kickLayers: layers.kickLayers });
+      toast(`${fits.size} Layer ausgerichtet: gemeinsamer Start, Pegel gegen den Body. Hör es dir an und stell nach Gehör nach.`);
+      hear(layers, 60);
+    } catch (e) {
+      toast(`Ausrichten ging nicht: ${errorText(e)}`, 'error');
+    } finally {
+      setAligning(false);
+    }
+  };
   const setLayer = (part: KickPart, patch: Parameters<typeof withKickLayer>[2]) => set({ kickLayers: withKickLayer(synth, part, patch).kickLayers });
   const nameOf = (id?: string) => (id ? clean(samples.find((x) => x.id === id)?.name ?? 'Sample fehlt') : 'Kein Sample');
   const choices = (part: KickPart): Sample[] =>
@@ -86,6 +114,11 @@ export function KickBuilderPanel({ width: _width }: { width: number }) {
             </View>
           );
         })}
+        {used.length >= 1 && (
+          <Pressable accessibilityLabel="Layer automatisch ausrichten" disabled={aligning} onPress={() => void align()} style={[s.align, aligning && { opacity: 0.5 }]}>
+            <Txt style={s.alignText}>{aligning ? 'Richte aus …' : 'Auto-Ausrichten (Start + Pegel)'}</Txt>
+          </Pressable>
+        )}
         <Txt style={s.note}>Alle Layer spielen zusammen bei jeder Note, die Tonhöhe der Note spielt keine Rolle. Mit „Versatz“ startest du einen Layer etwas später, um Body und Rumble phasenrichtig zu legen. Zeichne einen Kick-Rhythmus als MIDI-Clip, zum Beispiel vier Noten pro Takt.</Txt>
       </Panel>
       <FxRack fx={fx} setFx={setFx} />
@@ -111,5 +144,7 @@ const s = StyleSheet.create({
   itemOn: { backgroundColor: 'rgba(198,255,61,0.12)' },
   itemText: { fontSize: 12, color: C.text },
   empty: { color: C.muted, fontSize: 12, paddingVertical: 8 },
+  align: { marginTop: 10, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 8, borderWidth: 1, borderColor: C.accent },
+  alignText: { color: C.accent, fontSize: 13, ...font(700) },
   note: { color: C.muted, fontSize: 12, lineHeight: 17, marginTop: 8 },
 });

@@ -54,6 +54,7 @@ function Tool({ mode, label, caption, icon, cmd, on, danger, disabled, text, gro
   const color = danger ? C.danger : on ? (phone ? C.accent : C.accentInk) : C.text;
   return (
     <Pressable
+      accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={on === undefined ? { disabled } : { selected: on, disabled }}
       disabled={disabled}

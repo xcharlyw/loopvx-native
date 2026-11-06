@@ -35,7 +35,7 @@ export function Pill({
 }) {
   if (onPress) {
     return (
-      <Pressable style={[s.pill, style]} onPress={onPress} accessibilityLabel={accessibilityLabel}>
+      <Pressable style={[s.pill, style]} onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel}>
         {children}
       </Pressable>
     );
@@ -61,7 +61,7 @@ export function PillGroup({ children, style }: { children: ReactNode; style?: St
 /** `.icon-btn`; `on` tints the content with the accent (pass the colour to icons via `iconColor`). */
 export function IconBtn({ children, style, ...rest }: PressableProps & { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return (
-    <Pressable {...rest} style={[s.iconBtn, rest.disabled && s.disabled, style]}>
+    <Pressable accessibilityRole="button" {...rest} style={[s.iconBtn, rest.disabled && s.disabled, style]}>
       {children}
     </Pressable>
   );
@@ -82,7 +82,7 @@ export function Btn({
 }: PressableProps & { children: ReactNode; kind?: BtnKind; small?: boolean; style?: StyleProp<ViewStyle>; textStyle?: StyleProp<TextStyle> }) {
   const color = kind === 'primary' ? C.accentInk : kind === 'danger' ? C.danger : C.text;
   return (
-    <Pressable {...rest} style={[s.btn, small && s.btnSmall, kind === 'primary' && s.btnPrimary, rest.disabled && s.disabled, style]}>
+    <Pressable accessibilityRole="button" {...rest} style={[s.btn, small && s.btnSmall, kind === 'primary' && s.btnPrimary, rest.disabled && s.disabled, style]}>
       {Children.map(children, (c) =>
         typeof c === 'string' || typeof c === 'number' ? (
           <Txt style={[{ color }, small && s.smallText, kind === 'primary' && font(600), textStyle]}>{c}</Txt>

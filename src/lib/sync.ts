@@ -141,7 +141,7 @@ async function syncProjects(dir: string, memory: StoredMemory): Promise<string[]
 
 const MULTIPART_LIMIT = 4_500_000;
 
-async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced: string[]; failed: string[] }> {
+async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced: string[]; failed: string[]; driveSizes: Map<string, number> }> {
   const local = await db.getSamples();
   const remote = remoteEntries(await childrenOf(dir), 'sid');
   const plan = planSync(local.map((s) => ({ id: s.id, updatedAt: s.updatedAt ?? s.addedAt })), remote, asPlanMemory(memory, 'samples'));
@@ -195,7 +195,9 @@ async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced:
   }
   // Audio that this device lacks (another device's sample, a trimmed cache, cleared site data) is not downloaded here: it is fetched from Drive when played.
   if (plan.download.length || plan.deleteLocal.length) setSamples(await db.getSamples());
-  return { synced: [...synced], failed };
+  // What Drive holds and how big, for the cache trim (a file uploaded in this sync is listed, with its size, next time).
+  const driveSizes = new Map(remote.map((r) => [r.id, Number(r.file.size ?? -1)]));
+  return { synced: [...synced], failed, driveSizes };
 }
 
 async function runSync(manual: boolean) {
@@ -227,7 +229,7 @@ async function runSync(manual: boolean) {
       };
     });
     setState({ sync: { state: 'idle', lastSyncAt: Date.now() } });
-    await trimAudioCache(new Set(samples.synced)).catch((e) => console.warn('could not trim the audio cache', e));
+    await trimAudioCache(samples.driveSizes).catch((e) => console.warn('could not trim the audio cache', e));
     if (samples.failed.length) toast(`Nicht synchronisiert: ${samples.failed.slice(0, 3).join(', ')}${samples.failed.length > 3 ? ' …' : ''}`, 'error');
   } catch (e) {
     const needsSignIn = e instanceof DriveAuthError;
@@ -316,13 +318,13 @@ export function pinAudio(ids: Iterable<string>): () => void {
 }
 
 /** Keep the audio on this device under `CACHE_LIMIT`: only samples that are safe in Drive, never one the open project plays. */
-async function trimAudioCache(safeInDrive: ReadonlySet<string>) {
+async function trimAudioCache(driveSizes: ReadonlyMap<string, number>) {
   const samples = await db.getSamples();
   const bytes = await audioBytes(samples);
   const used = { ...(await db.getKv<Record<string, number>>(USED_KEY)), ...Object.fromEntries(usedNow) };
   const entries = [...bytes].map(([id, b]) => ({ id, bytes: b, usedAt: used[id] ?? 0 }));
   const keep = new Set([...usedSampleIds([getState().project]), ...pinned.keys()]);
-  const evict = planEviction(entries, safeInDrive, keep, CACHE_LIMIT);
+  const evict = planEviction(entries, driveSizes, keep, CACHE_LIMIT);
   if (!evict.length) return;
   const byId = new Map(samples.map((x) => [x.id, x]));
   for (const id of evict) {

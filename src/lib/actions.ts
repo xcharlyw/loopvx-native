@@ -980,11 +980,14 @@ export async function matchKeyToKick() {
     const root = lowRoot(buffer.getChannelData(0), buffer.sampleRate);
     if (!root || root.strength < 3) return toast('In der Kick ist kein klarer Grundton zu hören (kein Rumble). Stell die Tonart von Hand ein.', 'error');
     // From the project as it is now, not the snapshot before the kick loaded: edits made meanwhile stay. updateProject records the one undo step.
+    // Another project opened while the kick loaded: its tracks must not move by this project's kick.
+    if (getState().project.id !== project.id) return;
+    const types = new Map(getState().samples.map((x) => [x.id, x]));
     const typeOf = (id: string) => {
-      const sample = getState().samples.find((x) => x.id === id);
+      const sample = types.get(id);
       return sample && sampleTypeOf(sample);
     };
-    let out = matchKey(getState().project, root.pitchClass, typeOf);
+    let out!: ReturnType<typeof matchKey>;
     updateProject((p) => (out = matchKey(p, root.pitchClass, typeOf)).project);
     const move = out.shift ? `, ${out.moved} MIDI-Spur(en) um ${out.shift > 0 ? '+' : ''}${out.shift} Halbtöne verschoben` : '';
     toast(`Kick-Grundton ${root.name} (${root.cents > 0 ? '+' : ''}${root.cents} ct): Tonart ${out.key}${move}.`);

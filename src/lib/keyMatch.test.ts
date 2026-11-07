@@ -41,13 +41,20 @@ describe('matchKey', () => {
         sampler('Hat', 'h'),
         sampler('One', 'o', {}),
         sampler('Sub', 'b'),
+        // Loaded as a hat, but now plays a bass one-shot: the sample it plays decides.
+        sampler('Swapped', 'b', { sampleType: 'closedhat' }),
       ],
     };
-    base.tracks[2] = { ...base.tracks[2], synth: { ...base.tracks[2].synth!, oneShot: true } };
+    // Every sampler starts as one-shot (SAMPLER_PRESET), bass samplers too: that alone says nothing about drums.
+    base.tracks = base.tracks.map((t) => ({ ...t, synth: { ...t.synth!, oneShot: true } }));
     const types: Record<string, 'closedhat' | 'bass'> = { h: 'closedhat', b: 'bass' };
     const out = matchKey(base, 9, (id) => types[id]);
-    expect(out.project.tracks.map((t) => t.clips[0].notes?.[0].pitch)).toEqual([60, 60, 60, 64]);
-    expect(out.moved).toBe(1);
+    expect(out.project.tracks.map((t) => t.clips[0].notes?.[0].pitch)).toEqual([60, 60, 64, 64, 64]);
+    expect(out.moved).toBe(3);
+  });
+  it('lets the scale follow the new key', () => {
+    const base = { ...createProject('x', 155, 'C major'), scale: 'major' as const };
+    expect(matchKey(base, 9).project.scale).toBeUndefined();
   });
   it('does nothing to the notes when the kick already rings on the key', () => {
     const base = createProject('x', 155, 'F minor');

@@ -41,9 +41,16 @@ export async function startRecording(): Promise<Recorder> {
     stream.getTracks().forEach((t) => t.stop());
     void meterCtx.close().catch(() => undefined);
   };
-  media.start(250);
+  try {
+    media.start(250);
+  } catch (e) {
+    // The track ended between the prompt and here, or the browser refuses this stream: close the microphone again.
+    release();
+    throw e;
+  }
 
   return {
+    ended: stopped,
     level: () => {
       analyser.getFloatTimeDomainData(block);
       return block.reduce((m, v) => Math.max(m, Math.abs(v)), 0);

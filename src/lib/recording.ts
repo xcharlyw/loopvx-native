@@ -25,11 +25,20 @@ export async function startRecording(): Promise<Recorder> {
     chunks.push(data);
     peak = data.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
   });
-  const started = await recorder.start();
-  if (started.status === 'error') throw new Error(`Aufnahme nicht gestartet: ${started.message}`);
-
   // Back to the player's session (the engine plays with the 'playback' category).
   const restore = () => AudioManager.setAudioSessionOptions({ iosCategory: 'playback' });
+  let started: Awaited<ReturnType<AudioRecorder['start']>>;
+  try {
+    started = await recorder.start();
+  } catch (e) {
+    restore();
+    throw e;
+  }
+  if (started.status === 'error') {
+    // Not left in the call-like playAndRecord session, which would route and process all later playback as a call.
+    restore();
+    throw new Error(`Aufnahme nicht gestartet: ${started.message}`);
+  }
   return {
     level: () => peak,
     async stop(): Promise<Take> {

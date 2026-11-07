@@ -28,7 +28,7 @@ import { lowRoot } from '../audio/rootNote';
 import { matchKey } from './keyMatch';
 import { loadPlan } from './loadPlan';
 import { SHOT_PATTERN, sampleTypeOf, shotNotes } from './sampleType';
-import { stopTrackRecording } from './trackRecording';
+import { stopTrackRecording, takeBusy } from './trackRecording';
 import type { Slice } from '../audio/slicing';
 import { CATEGORY_COLORS, createTrack, thawProject, addClip, mapTrack, trackKind, createMidiClip, createMidiTrack, editClip, findClip, scaleClip, removeClip, removeTrack, setSlot, splitClip, toggleClipsMuted, duplicateTrack, groupTracks, ungroup, copyProject, trackForSample, uid, updateClip } from './project';
 import { deleteSample, pickFile, storeSampleAudio } from './samples';
@@ -40,6 +40,8 @@ export async function togglePlay() {
   const { project, view, cursor } = getState();
   // Space or Stop during a take ends the take too (it is cut and put on its track).
   if (getState().recording) return stopTrackRecording();
+  // While a take starts (microphone prompt, samples loading) the transport is the take's: a second play() would race it.
+  if (takeBusy()) return;
   try {
     if (engine.playing) {
       engine.stop();
@@ -61,7 +63,8 @@ export async function togglePlay() {
 export function setCursor(bars: number) {
   if (!Number.isFinite(bars)) return;
   setState({ cursor: Math.max(0, bars) });
-  if (engine.playing && engine.mode === 'arrange') void engine.play(getState().project, Math.max(0, bars));
+  // During a take the transport stays where the take started: a restart would move the backing against the take.
+  if (engine.playing && engine.mode === 'arrange' && !getState().recording && !takeBusy()) void engine.play(getState().project, Math.max(0, bars));
 }
 
 /**

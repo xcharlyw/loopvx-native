@@ -89,6 +89,8 @@ async function deleteLocally(del: () => Promise<void>) {
   }
 }
 let running: Promise<void> | null = null;
+// Bumped by resetSync (sign-out): a sync that started before must not store the old account's memory afterwards.
+let generation = 0;
 let again = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -202,6 +204,7 @@ async function runSync(manual: boolean) {
     return;
   }
   const startedAt = Date.now();
+  const gen = generation;
   setState((st) => ({ sync: { ...st.sync, state: 'syncing', error: undefined, needsSignIn: false } }));
   applying = true;
   deletedMidSync.clear();
@@ -211,6 +214,9 @@ async function runSync(manual: boolean) {
     const [projectsDir, samplesDir] = await Promise.all([folder('projects', 'Projekte', root), folder('samples', 'Samples', root)]);
     const projects = await syncProjects(projectsDir, memory);
     const samples = await syncSamples(samplesDir, memory);
+    // Signed out while this sync ran: its lists belong to the old account. Stored, they would make every local
+    // project and sample look deleted in the next account's Drive (and the sync would delete them here).
+    if (gen !== generation) return;
     // Deletions made while this sync ran stay for the next one.
     await updateMemory((latest) => {
       const pending = (kind: 'projects' | 'samples') => latest[kind].deleted.filter((id) => !memory[kind].deleted.includes(id));
@@ -274,8 +280,10 @@ export async function fetchSampleAudio(sample: Sample): Promise<Sample | undefin
   const fileId = (await remoteSampleFiles()).get(sample.id) ?? sample.driveId;
   if (!fileId) return undefined;
   const data = await download(fileId);
-  // The metadata as it is now: a rename or a move made while a big file downloaded must not be written back over.
-  const latest = (await db.getSamples()).find((x) => x.id === sample.id) ?? sample;
+  // The metadata as it is now: a rename or a move made while a big file downloaded must not be written back over,
+  // and a sample deleted meanwhile stays deleted (storing it would bring it back, on every device after the next sync).
+  const latest = (await db.getSamples()).find((x) => x.id === sample.id);
+  if (!latest) return undefined;
   const stored = await storeSampleAudio({ ...latest, uri: undefined }, data, extOf(latest.name));
   setSamples(await db.getSamples());
   return stored;
@@ -435,8 +443,12 @@ function rememberDeleted(kind: 'projects' | 'samples', id: string): Promise<void
 export async function resetSync() {
   if (timer) clearTimeout(timer);
   timer = null;
+  generation++;
   forgetDriveToken();
-  await db.setKv(MEMORY_KEY, emptyMemory());
+  // After the running sync (it now discards its result) and through the memory queue, so nothing written later
+  // can bring the old account's lists back.
+  await running?.catch(() => {});
+  await updateMemory(() => emptyMemory());
   setState({ sync: { state: 'off' } });
 }
 

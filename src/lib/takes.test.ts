@@ -1,6 +1,7 @@
 import type { Clip, Project, Track } from '../types';
 import { createProject, createTrack, createMidiTrack } from './project';
-import { placeTake, recordTarget, recordingTrack, trimTake } from './takes';
+import { padToBeat, placeTake, recordTarget, recordingTrack, trimTake } from './takes';
+import { sampleLengthBars } from '../audio/timing';
 
 const clip = (id: string, start: number, length: number, extra: Partial<Clip> = {}): Clip => ({ id, sampleId: id, start, length, offset: 0, ...extra });
 const base = (tracks: Track[]): Project => ({ ...createProject('T', 150, 'F minor'), tracks });
@@ -77,5 +78,24 @@ describe('recordingTrack', () => {
   it('is an empty audio track called Aufnahme', () => {
     const t = recordingTrack(base([]), 'x');
     expect(t).toMatchObject({ id: 'x', name: 'Aufnahme', kind: 'audio', clips: [] });
+  });
+});
+
+describe('padToBeat', () => {
+  it('pads a take to the next whole beat, so the loop the engine plays is never shorter than the clip', () => {
+    const sr = 1000, bpm = 120; // a beat = 500 samples
+    const take = new Float32Array(2150).fill(1); // 4.3 beats
+    const padded = padToBeat(take, sr, bpm);
+    expect(padded).toHaveLength(2500);
+    expect([...padded.slice(0, 2150)].every((x) => x === 1)).toBe(true);
+    expect([...padded.slice(2150)].every((x) => x === 0)).toBe(true);
+    const clipBars = take.length / sr / (240 / bpm);
+    expect(sampleLengthBars(padded.length / sr, bpm, bpm)).toBeGreaterThanOrEqual(clipBars);
+    // Unpadded, the loop rounds down to 4 beats and the clip's last 0.3 beat would replay its start.
+    expect(sampleLengthBars(take.length / sr, bpm, bpm)).toBeLessThan(clipBars);
+  });
+  it('leaves a take that already ends on a beat alone', () => {
+    const take = new Float32Array(1000);
+    expect(padToBeat(take, 1000, 120)).toBe(take);
   });
 });

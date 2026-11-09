@@ -355,6 +355,12 @@ export function ArrangeView() {
                 key={edge}
                 {...(edge === 'start' ? loopStartDrag : loopEndDrag)}
                 accessibilityLabel={edge === 'start' ? 'Loop-Start' : 'Loop-Ende'}
+                // A drag handle with a position: a slider for screen readers (a bare label on a div is not allowed).
+                accessibilityRole="adjustable"
+                aria-valuemin={0}
+                aria-valuemax={Math.max(loop.end, totalBars)}
+                aria-valuenow={loop[edge]}
+                aria-valuetext={`Takt ${Math.round(loop[edge] * 4) / 4 + 1}`}
                 style={[s.loopGrip, { left: loop[edge] * zoom - LOOP_GRIP / 2 }, web({ cursor: 'ew-resize', touchAction: 'none' })]}
               >
                 <View pointerEvents="none" style={[s.loopHandle, { left: LOOP_GRIP / 2 - 1 }, loopDrag?.edge === edge && s.loopHandleActive]} />

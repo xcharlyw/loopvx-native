@@ -28,7 +28,7 @@ import { lowRoot } from '../audio/rootNote';
 import { matchKey } from './keyMatch';
 import { loadPlan } from './loadPlan';
 import { SHOT_PATTERN, sampleTypeOf, shotNotes } from './sampleType';
-import { stopTrackRecording } from './trackRecording';
+import { stopTrackRecording, takeBusy } from './trackRecording';
 import type { Slice } from '../audio/slicing';
 import { CATEGORY_COLORS, createTrack, thawProject, addClip, mapTrack, trackKind, createMidiClip, createMidiTrack, editClip, findClip, scaleClip, removeClip, removeTrack, setSlot, splitClip, toggleClipsMuted, duplicateTrack, groupTracks, ungroup, copyProject, trackForSample, uid, updateClip } from './project';
 import { deleteSample, pickFile, storeSampleAudio } from './samples';
@@ -40,6 +40,8 @@ export async function togglePlay() {
   const { project, view, cursor } = getState();
   // Space or Stop during a take ends the take too (it is cut and put on its track).
   if (getState().recording) return stopTrackRecording();
+  // While a take starts (microphone prompt, samples loading) the transport is the take's: a second play() would race it.
+  if (takeBusy()) return;
   try {
     if (engine.playing) {
       engine.stop();
@@ -61,7 +63,8 @@ export async function togglePlay() {
 export function setCursor(bars: number) {
   if (!Number.isFinite(bars)) return;
   setState({ cursor: Math.max(0, bars) });
-  if (engine.playing && engine.mode === 'arrange') void engine.play(getState().project, Math.max(0, bars));
+  // During a take the transport stays where the take started: a restart would move the backing against the take.
+  if (engine.playing && engine.mode === 'arrange' && !getState().recording && !takeBusy()) void engine.play(getState().project, Math.max(0, bars));
 }
 
 /**
@@ -977,11 +980,14 @@ export async function matchKeyToKick() {
     const root = lowRoot(buffer.getChannelData(0), buffer.sampleRate);
     if (!root || root.strength < 3) return toast('In der Kick ist kein klarer Grundton zu hören (kein Rumble). Stell die Tonart von Hand ein.', 'error');
     // From the project as it is now, not the snapshot before the kick loaded: edits made meanwhile stay. updateProject records the one undo step.
+    // Another project opened while the kick loaded: its tracks must not move by this project's kick.
+    if (getState().project.id !== project.id) return;
+    const types = new Map(getState().samples.map((x) => [x.id, x]));
     const typeOf = (id: string) => {
-      const sample = getState().samples.find((x) => x.id === id);
+      const sample = types.get(id);
       return sample && sampleTypeOf(sample);
     };
-    let out = matchKey(getState().project, root.pitchClass, typeOf);
+    let out!: ReturnType<typeof matchKey>;
     updateProject((p) => (out = matchKey(p, root.pitchClass, typeOf)).project);
     const move = out.shift ? `, ${out.moved} MIDI-Spur(en) um ${out.shift > 0 ? '+' : ''}${out.shift} Halbtöne verschoben` : '';
     toast(`Kick-Grundton ${root.name} (${root.cents > 0 ? '+' : ''}${root.cents} ct): Tonart ${out.key}${move}.`);
@@ -994,12 +1000,8 @@ export async function matchKeyToKick() {
 const MELODY_MAX_BARS = 64;
 
 /**
- * Audio → MIDI (issue #63): the melody of the selected audio clip becomes a MIDI clip at the same place on a new MIDI track right below
- * (a lead sound, notes snapped to 16ths, the pitch moved like the clip plays it). Meant for a lead loop or a synth stem: a single line.
- * The audio clip stays as it is. One undo step.
- */
-/**
- * Audio → MIDI. `mode` 'melody' reads one line (lead, synth stem), 'chords' reads several pitches at once (stabs, pads, chord loops),
+ * Audio → MIDI (issue #63): the selected audio clip becomes a MIDI clip at the same place on a new MIDI track right below (notes snapped
+ * to 16ths, the pitch moved like the clip plays it); the audio clip stays as it is. One undo step. `mode` 'melody' reads one line (lead, synth stem), 'chords' reads several pitches at once (stabs, pads, chord loops),
  * 'auto' runs the chord analysis and takes chords when most of its pieces hold two or more pitches, else the melody.
  */
 export async function audioClipToMidi(mode: MidiMode = 'auto') {
@@ -1012,6 +1014,8 @@ export async function audioClipToMidi(mode: MidiMode = 'auto') {
     if (!sample) return toast('Das Sample des Clips ist nicht in der Library.', 'error');
     toast(mode === 'chords' ? 'Erkenne die Akkorde …' : mode === 'melody' ? 'Erkenne die Melodie …' : 'Erkenne Melodie oder Akkorde …');
     const buffer = await engine.loadBuffer(sample.id);
+    // The analysis blocks the thread for seconds on long loops; a cached buffer resolves at once, so give the toast a frame first.
+    await new Promise((r) => setTimeout(r, 30));
     const nativeSpb = secondsPerBar(sample.bpm ?? project.bpm);
     const sampleBars = buffer.duration / nativeSpb;
     const loopBars = sample.bpm ? sampleLengthBars(buffer.duration, project.bpm, sample.bpm) : sampleBars;

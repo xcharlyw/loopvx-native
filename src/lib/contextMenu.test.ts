@@ -9,6 +9,9 @@ describe('contextItems', () => {
     expect(midi).not.toContain('slice');
     const audio = contextItems('clip');
     expect(audio).toContain('slice');
+    // All three Audio → MIDI ways, so a lead that "auto" misreads as chords can be read as a melody from the menu too.
+    expect(audio).toEqual(expect.arrayContaining(['audioToMidi', 'audioToMidiMelody', 'audioToMidiChords']));
+    expect(midi).not.toContain('audioToMidiMelody');
     expect(audio).not.toContain('pianoRoll');
   });
 

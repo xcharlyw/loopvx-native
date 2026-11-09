@@ -63,6 +63,9 @@ export function useSocial<T>(selector: (s: SocialState) => T): T {
       return () => listeners.delete(cb);
     },
     () => selector(state),
+    // Server snapshot: the web build is pre-rendered in Node, where React needs
+    // it (without it the whole page bailed out to client rendering, error #419).
+    () => selector(state),
   );
 }
 

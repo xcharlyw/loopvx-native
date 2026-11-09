@@ -11,4 +11,6 @@ export interface Recorder {
   level(): number;
   stop(): Promise<Take>;
   cancel(): void;
+  /** Resolves when the recorder has stopped, also by itself (headset unplugged, a call, permission revoked). */
+  ended?: Promise<void>;
 }

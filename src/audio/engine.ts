@@ -1050,8 +1050,11 @@ export class AudioEngine {
     // A running take keeps its transport untouched: restarting it (a new start delay, and during the count-in no count-in)
     // would shift the backing against the take, which is cut by the first start. Mixer changes apply at once, the rest after the take.
     if (this.playOpts.recording) {
-      this.project = project;
-      this.syncMixer(project);
+      // The queued pieces are timed at the take's tempo: a tempo edit waits for the end of the take, or the next piece would
+      // start early or late against the one playing. Samples the edit added are loaded for the pieces still to come.
+      const keep = { ...project, bpm: this.project?.bpm ?? project.bpm };
+      this.syncMixer(keep);
+      for (const id of arrangementSampleIds(keep)) void this.loadBuffer(id).catch(() => undefined);
       return;
     }
     await this.play(project, this.position());

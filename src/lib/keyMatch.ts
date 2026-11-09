@@ -11,11 +11,13 @@ const UNPITCHED = new Set(['kit909', 'kick', 'noise', 'kickbuilder']);
 /** Sample types a sampler plays as a drum hit (Kick Shot, Closed Hihat …): their notes are a rhythm on C3, not a melody. Bass and rumble stay tonal. */
 const DRUM_SHOTS = new Set<SampleType>(['kick', 'punch', 'drums', 'schranz', 'body', 'attack', 'gate', 'closedhat', 'openhat', 'top', 'clap', 'snare', 'ride', 'fx', 'perc', 'groove']);
 
-/** A sampler track playing a drum hit: a one-shot sampler, a track loaded as a drum type, or a sampler whose sample is a drum type. */
+/**
+ * A sampler track playing a drum hit: the type of the sample it plays now decides, else the type the track was loaded as. Not `oneShot`:
+ * every new sampler starts as one-shot (SAMPLER_PRESET), bass and lead samplers too.
+ */
 function drumSampler(t: Track, sampleType?: (sampleId: string) => SampleType | undefined): boolean {
   if (t.synth?.wave !== 'sample') return false;
-  if (t.synth.oneShot) return true;
-  const type = t.sampleType ?? (t.synth.sampleId ? sampleType?.(t.synth.sampleId) : undefined);
+  const type = (t.synth.sampleId ? sampleType?.(t.synth.sampleId) : undefined) ?? t.sampleType;
   return !!type && DRUM_SHOTS.has(type);
 }
 
@@ -49,5 +51,6 @@ export function matchKey(
     moved++;
     return { ...t, clips: t.clips.map((c) => (c.notes ? { ...c, notes: transposeNotes(c.notes, shift) } : c)) };
   });
-  return { project: { ...project, key, tracks }, key, shift, moved };
+  // The scale follows the new key (like a key change in the TopBar): a scale kept from a major key would make the generators play major.
+  return { project: { ...project, key, scale: undefined, tracks }, key, shift, moved };
 }

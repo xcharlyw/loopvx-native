@@ -89,6 +89,8 @@ async function deleteLocally(del: () => Promise<void>) {
   }
 }
 let running: Promise<void> | null = null;
+// Bumped by resetSync (sign-out): a sync that started before must not store the old account's memory afterwards.
+let generation = 0;
 let again = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -139,7 +141,7 @@ async function syncProjects(dir: string, memory: StoredMemory): Promise<string[]
 
 const MULTIPART_LIMIT = 4_500_000;
 
-async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced: string[]; failed: string[] }> {
+async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced: string[]; failed: string[]; driveSizes: Map<string, number> }> {
   const local = await db.getSamples();
   const remote = remoteEntries(await childrenOf(dir), 'sid');
   const plan = planSync(local.map((s) => ({ id: s.id, updatedAt: s.updatedAt ?? s.addedAt })), remote, asPlanMemory(memory, 'samples'));
@@ -193,7 +195,9 @@ async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced:
   }
   // Audio that this device lacks (another device's sample, a trimmed cache, cleared site data) is not downloaded here: it is fetched from Drive when played.
   if (plan.download.length || plan.deleteLocal.length) setSamples(await db.getSamples());
-  return { synced: [...synced], failed };
+  // What Drive holds and how big, for the cache trim (a file uploaded in this sync is listed, with its size, next time).
+  const driveSizes = new Map(remote.map((r) => [r.id, Number(r.file.size ?? -1)]));
+  return { synced: [...synced], failed, driveSizes };
 }
 
 async function runSync(manual: boolean) {
@@ -202,6 +206,7 @@ async function runSync(manual: boolean) {
     return;
   }
   const startedAt = Date.now();
+  const gen = generation;
   setState((st) => ({ sync: { ...st.sync, state: 'syncing', error: undefined, needsSignIn: false } }));
   applying = true;
   deletedMidSync.clear();
@@ -211,6 +216,9 @@ async function runSync(manual: boolean) {
     const [projectsDir, samplesDir] = await Promise.all([folder('projects', 'Projekte', root), folder('samples', 'Samples', root)]);
     const projects = await syncProjects(projectsDir, memory);
     const samples = await syncSamples(samplesDir, memory);
+    // Signed out while this sync ran: its lists belong to the old account. Stored, they would make every local
+    // project and sample look deleted in the next account's Drive (and the sync would delete them here).
+    if (gen !== generation) return;
     // Deletions made while this sync ran stay for the next one.
     await updateMemory((latest) => {
       const pending = (kind: 'projects' | 'samples') => latest[kind].deleted.filter((id) => !memory[kind].deleted.includes(id));
@@ -221,7 +229,7 @@ async function runSync(manual: boolean) {
       };
     });
     setState({ sync: { state: 'idle', lastSyncAt: Date.now() } });
-    await trimAudioCache(new Set(samples.synced)).catch((e) => console.warn('could not trim the audio cache', e));
+    await trimAudioCache(samples.driveSizes).catch((e) => console.warn('could not trim the audio cache', e));
     if (samples.failed.length) toast(`Nicht synchronisiert: ${samples.failed.slice(0, 3).join(', ')}${samples.failed.length > 3 ? ' …' : ''}`, 'error');
   } catch (e) {
     const needsSignIn = e instanceof DriveAuthError;
@@ -274,8 +282,10 @@ export async function fetchSampleAudio(sample: Sample): Promise<Sample | undefin
   const fileId = (await remoteSampleFiles()).get(sample.id) ?? sample.driveId;
   if (!fileId) return undefined;
   const data = await download(fileId);
-  // The metadata as it is now: a rename or a move made while a big file downloaded must not be written back over.
-  const latest = (await db.getSamples()).find((x) => x.id === sample.id) ?? sample;
+  // The metadata as it is now: a rename or a move made while a big file downloaded must not be written back over,
+  // and a sample deleted meanwhile stays deleted (storing it would bring it back, on every device after the next sync).
+  const latest = (await db.getSamples()).find((x) => x.id === sample.id);
+  if (!latest) return undefined;
   const stored = await storeSampleAudio({ ...latest, uri: undefined }, data, extOf(latest.name));
   setSamples(await db.getSamples());
   return stored;
@@ -308,13 +318,13 @@ export function pinAudio(ids: Iterable<string>): () => void {
 }
 
 /** Keep the audio on this device under `CACHE_LIMIT`: only samples that are safe in Drive, never one the open project plays. */
-async function trimAudioCache(safeInDrive: ReadonlySet<string>) {
+async function trimAudioCache(driveSizes: ReadonlyMap<string, number>) {
   const samples = await db.getSamples();
   const bytes = await audioBytes(samples);
   const used = { ...(await db.getKv<Record<string, number>>(USED_KEY)), ...Object.fromEntries(usedNow) };
   const entries = [...bytes].map(([id, b]) => ({ id, bytes: b, usedAt: used[id] ?? 0 }));
   const keep = new Set([...usedSampleIds([getState().project]), ...pinned.keys()]);
-  const evict = planEviction(entries, safeInDrive, keep, CACHE_LIMIT);
+  const evict = planEviction(entries, driveSizes, keep, CACHE_LIMIT);
   if (!evict.length) return;
   const byId = new Map(samples.map((x) => [x.id, x]));
   for (const id of evict) {
@@ -435,8 +445,12 @@ function rememberDeleted(kind: 'projects' | 'samples', id: string): Promise<void
 export async function resetSync() {
   if (timer) clearTimeout(timer);
   timer = null;
+  generation++;
   forgetDriveToken();
-  await db.setKv(MEMORY_KEY, emptyMemory());
+  // After the running sync (it now discards its result) and through the memory queue, so nothing written later
+  // can bring the old account's lists back.
+  await running?.catch(() => {});
+  await updateMemory(() => emptyMemory());
   setState({ sync: { state: 'off' } });
 }
 

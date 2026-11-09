@@ -22,6 +22,17 @@ export function trimTake(samples: Float32Array, sampleRate: number, trimSec: num
   return out;
 }
 
+/** The take with silence after it up to the next whole beat at `bpm` (unchanged when it already ends on one). */
+export function padToBeat(samples: Float32Array, sampleRate: number, bpm: number): Float32Array {
+  const beat = (60 / bpm) * sampleRate;
+  const target = Math.ceil(samples.length / beat - 1e-6) * beat;
+  const length = Math.max(samples.length, Math.ceil(target));
+  if (length === samples.length) return samples;
+  const out = new Float32Array(length);
+  out.set(samples);
+  return out;
+}
+
 const overlaps = (a: Pick<Clip, 'start' | 'length'>, b: Pick<Clip, 'start' | 'length'>) => a.start < b.start + b.length - 1e-9 && b.start < a.start + a.length - 1e-9;
 
 /** "Vocals Take 2" belongs to "Vocals": the base name and take number of a take track name. */

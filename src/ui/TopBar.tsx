@@ -162,6 +162,7 @@ export function TopBar() {
         <TextInput
           style={[s.bpmInput, small && { width: 34 }]}
           inputMode="decimal"
+          accessibilityLabel="Tempo (BPM)"
           value={bpmText ?? String(project.bpm)}
           onFocus={() => setBpmText(String(project.bpm))}
           onChangeText={setBpmText}

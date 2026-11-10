@@ -921,8 +921,7 @@ Checked in Chromium with a fake `requestMIDIAccess`: 32 sixteenths on a 100 ms g
 offset -20 ms = -19.99, external-only track peak 0 vs 0.216 with "Spielt mit". **Not tried with the real FM-1** (its port name, whether it reacts on channel 1 by default, its latency).
 **iPhone**: no browser on iOS has Web MIDI (WebKit), so the web app there can never send MIDI; the UI says so. For the native build there is the local Expo module `modules/loopvx-midi` (iOS only, autolinked from
 `modules/`; `ios/LoopvxMidiModule.swift`, CoreMIDI: `outputs()`, `send(outputId, bytes, delayMs)` with a host-time stamp, `showBluetooth()` = Apple's `CABTMIDICentralViewController` for BLE MIDI, event `onChange`;
-`NSBluetoothAlwaysUsageDescription` in app.json). Native MIDI **input** is not built (the Controller / Regler sections are hidden natively). **The Swift code has never been compiled** (no Xcode in the sandbox; there is no
-EAS / iOS build yet): if the first iOS build fails in `LoopvxMidi`, look there. Not done: MIDI clock / start / stop, program change, CC automation to the synth, Android native, recording the synth's audio back in one step.
+`NSBluetoothAlwaysUsageDescription` in app.json). Native MIDI **input** is not built (the Controller / Regler sections are hidden natively). The Swift code **compiles** (simulator build in GitHub Actions, see "iPhone app build") but has **never run on a device**: sending to a real synth and the Bluetooth picker are untried. Not done: MIDI clock / start / stop, program change, CC automation to the synth, Android native, recording the synth's audio back in one step.
 
 ## Recording and Library ordering
 
@@ -941,7 +940,7 @@ Set up, **no build has been made or installed yet**. `app.json`: `ios.bundleIden
 the `react-native-audio-api` config plugin (background audio mode, microphone text, Android foreground service). `eas.json` profiles: `simulator` (no Apple account needed, only proves it compiles), `preview` (internal / ad hoc:
 the iPhone's UDID must be registered) and `production` (TestFlight / App Store, build number counted by EAS: `appVersionSource: remote`, `autoIncrement`). `ios/` and `android/` are generated (`npx expo prebuild`, git-ignored).
 `.github/workflows/ios-compile.yml` compiles the app for the simulator on a macOS runner without signing (by hand, or when `modules/**`, `app.json` or the workflow change): the only place the Swift of `modules/loopvx-midi`
-is compiled from the sandbox. The repo is private, so each run costs macOS Actions minutes (10x): keep the path filter. Karl's steps (his accounts, cannot be done from the sandbox: api.expo.dev is not reachable and the
+is compiled from the sandbox. First run (2026-11-10): BUILD SUCCEEDED in about 9 minutes, the whole app with the MIDI module, nothing to fix. The repo is private, so each run costs macOS Actions minutes (10x): keep the path filter. Karl's steps (his accounts, cannot be done from the sandbox: api.expo.dev is not reachable and the
 credentials are his): an Expo account, the Apple Developer Program (99 $/year), then on the PC `npx eas-cli@latest login`, `npx eas-cli@latest init` (writes `extra.eas.projectId` into app.json: commit it),
 `npx eas-cli@latest build --platform ios --profile production` (EAS asks for the Apple login and makes the certificates) and `npx eas-cli@latest submit --platform ios --latest` (TestFlight). Before the first sign-in works in the
 app: add `loopvxnative://auth-callback` to the Supabase project's Auth → URL Configuration → Redirect URLs (`signIn` in supabase.ts uses it natively). Web-only parts stay off natively: video calls, push, Splice, the live scope.

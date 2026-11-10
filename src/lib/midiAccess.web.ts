@@ -1,8 +1,8 @@
-import type { MidiHandle } from './midiAccess';
+import type { MidiHandle, MidiPort } from './midiAccess';
 
 // Web MIDI (Chrome, Edge, Opera on desktop and Android; not Safari or any browser on iOS). The browser asks for permission.
 
-export type { MidiHandle };
+export type { MidiHandle, MidiPort };
 
 interface WebMidiInput {
   id: string;
@@ -10,8 +10,16 @@ interface WebMidiInput {
   state?: string;
   onmidimessage: ((e: { data: Uint8Array }) => void) | null;
 }
+interface WebMidiOutput {
+  id: string;
+  name?: string | null;
+  state?: string;
+  /** `timestamp` is on the `performance.now()` clock; without it the message goes out at once. */
+  send(data: number[] | Uint8Array, timestamp?: number): void;
+}
 interface WebMidiAccess {
   inputs: Map<string, WebMidiInput>;
+  outputs: Map<string, WebMidiOutput>;
   onstatechange: (() => void) | null;
 }
 
@@ -19,7 +27,14 @@ const request = () => (typeof navigator !== 'undefined' ? (navigator as unknown 
 
 export const midiSupported = () => !!request();
 
-/** Listen to every connected input (and the ones plugged in later). `onChange` fires when a device appears or goes. */
+/** Bluetooth MIDI devices are paired in the operating system on a computer; there is no picker in the browser. */
+export const midiBluetooth = () => false;
+export async function showBluetoothMidi(): Promise<void> {}
+
+/**
+ * Listen to every connected input (and the ones plugged in later) and list the outputs. `onChange` fires when a device
+ * appears or goes.
+ */
 export async function openMidi(onMessage: (data: Uint8Array) => void, onChange: () => void): Promise<MidiHandle> {
   const ask = request();
   if (!ask) throw new Error('Dieser Browser kann kein Web MIDI. Nimm Chrome am PC oder Android.');
@@ -39,6 +54,12 @@ export async function openMidi(onMessage: (data: Uint8Array) => void, onChange: 
   };
   return {
     inputs: () => [...access.inputs.values()].filter((i) => i.state !== 'disconnected').map((i) => i.name || 'MIDI-Eingang'),
+    outputs: () => [...(access.outputs?.values() ?? [])].filter((o) => o.state !== 'disconnected').map((o): MidiPort => ({ id: o.id, name: o.name || 'MIDI-Ausgang' })),
+    send(outputId, bytes, delayMs) {
+      const out = access.outputs?.get(outputId);
+      if (!out || out.state === 'disconnected') return;
+      out.send(bytes, delayMs > 0 ? performance.now() + delayMs : undefined);
+    },
     close() {
       access.onstatechange = null;
       for (const input of access.inputs.values()) input.onmidimessage = null;

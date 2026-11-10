@@ -3,13 +3,15 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { DEVICE_DEFS } from '../audio/devices';
 import { paramDef } from '../lib/automation';
 import { sidechainSources } from '../lib/sidechain';
+import { clampChannel } from '../audio/midiOutMath';
+import { enableMidi, setTrackMidiOut, testMidiOutput } from '../lib/midiControl';
 import { djFilter, fxIsDefault, trackFx } from '../audio/fx';
 import { INSTRUMENT_KINDS, instrumentKind, presetById, withInstrumentKind } from '../audio/presets';
 import { C, font } from '../constants/theme';
 import { createMidiClipOnTrack, deleteSelectedTrack, duplicateSelectedTrack, freezeSelectedTrack, importMidiToTrack, unfreezeSelectedTrack } from '../lib/actions';
 import { MAX_TRACK_NAME, TRACK_COLORS, groupMembers, groupOf, groupTracks, mapTrack, moveTrack, renameTrack, setTrackGroup, setTrackKind, trackKind, trackSynth, ungroup } from '../lib/project';
 import { getState, setState, toast, updateProject, useStore } from '../lib/store';
-import type { TrackFx } from '../types';
+import type { Track, TrackFx } from '../types';
 import { confirmDestructive } from './confirm';
 import { Trash } from './icons';
 import { Btn, Chip, Section, Txt } from './kit';
@@ -143,6 +145,8 @@ export function TrackPanel() {
         </Section>
       )}
 
+      {kind === 'midi' && <MidiOutSection track={track} />}
+
       <Section title="Effekte">
         <Param
           label="Filter"
@@ -249,6 +253,75 @@ export function TrackPanel() {
   );
 }
 
+/**
+ * External instrument: the track's notes (after arpeggiator / sequencer) go to a hardware synth on the MIDI output, in time
+ * with the song. The synth's sound comes out of the synth itself, not out of LOOPVX.
+ */
+function MidiOutSection({ track }: { track: Track }) {
+  const midi = useStore((st) => st.midi);
+  const on = !!track.midiOut?.on;
+  const channel = clampChannel(track.midiOut?.channel ?? 1);
+  const internal = !!track.midiOut?.internal;
+  return (
+    <Section title="Externes Gerät (MIDI Out)">
+      <View style={s.buttons}>
+        <Chip variant={!on ? 'on' : 'ghost'} accessibilityLabel="Externes Gerät aus" onPress={() => setTrackMidiOut(track.id, { on: false })}>
+          Aus
+        </Chip>
+        <Chip variant={on ? 'on' : 'ghost'} accessibilityLabel="Externes Gerät an" onPress={() => setTrackMidiOut(track.id, { on: true })}>
+          An
+        </Chip>
+      </View>
+      {on && (
+        <>
+          <View style={[s.buttons, { marginTop: 10, alignItems: 'center' }]}>
+            <Btn small disabled={channel <= 1} accessibilityLabel="MIDI-Kanal tiefer" onPress={() => setTrackMidiOut(track.id, { channel: channel - 1 })}>
+              −
+            </Btn>
+            <Txt style={s.channel}>{`Kanal ${channel}`}</Txt>
+            <Btn small disabled={channel >= 16} accessibilityLabel="MIDI-Kanal höher" onPress={() => setTrackMidiOut(track.id, { channel: channel + 1 })}>
+              ＋
+            </Btn>
+            <Btn small accessibilityLabel="Testton an das externe Gerät" onPress={() => testMidiOutput(channel)}>
+              Testton
+            </Btn>
+          </View>
+          <View style={[s.buttons, { marginTop: 10, alignItems: 'center' }]}>
+            <Txt style={s.note}>Sound der Spur:</Txt>
+            <Chip variant={!internal ? 'on' : 'ghost'} textStyle={{ fontSize: 12 }} accessibilityLabel="Nur das externe Gerät spielt" onPress={() => setTrackMidiOut(track.id, { internal: false })}>
+              Stumm
+            </Chip>
+            <Chip variant={internal ? 'on' : 'ghost'} textStyle={{ fontSize: 12 }} accessibilityLabel="Sound der Spur spielt mit" onPress={() => setTrackMidiOut(track.id, { internal: true })}>
+              Spielt mit
+            </Chip>
+          </View>
+          {!midi.supported ? (
+            <Txt style={[s.note, { color: C.danger }]}>Hier kann LOOPVX kein MIDI senden: Browser auf dem iPhone dürfen das nicht. Es geht in Chrome am PC oder auf Android und in der installierten iPhone-App.</Txt>
+          ) : !midi.enabled ? (
+            <View style={[s.buttons, { marginTop: 10 }]}>
+              <Btn small kind="primary" accessibilityLabel="MIDI einschalten" onPress={() => void enableMidi()}>
+                MIDI einschalten
+              </Btn>
+            </View>
+          ) : (
+            <Txt style={[s.note, !midi.out && { color: C.danger }]}>
+              {midi.out ? `Sendet an „${midi.out.name}“.` : 'Kein MIDI-Ausgang gefunden. Stecke das Gerät per USB an oder verbinde es per Bluetooth.'}
+            </Txt>
+          )}
+          <View style={[s.buttons, { marginTop: 10 }]}>
+            <Btn small accessibilityLabel="MIDI-Einstellungen öffnen" onPress={() => setState({ panel: 'midi' })}>
+              MIDI-Einstellungen …
+            </Btn>
+          </View>
+        </>
+      )}
+      <Txt style={s.note}>
+        Die Noten der Spur (mit Arpeggiator / Sequencer) gehen im Takt an einen Hardware-Synth, z. B. den M-VAVE FM-1. Sein Klang kommt aus dem Gerät selbst; im Export ist er nur, wenn du ihn als Audio aufnimmst.
+      </Txt>
+    </Section>
+  );
+}
+
 /** A big tap target for one of the track's main views: title, one line of what is there now. */
 function Tile({ title, sub, label, primary, onPress }: { title: string; sub: string; label: string; primary?: boolean; onPress: () => void }) {
   return (
@@ -325,6 +398,7 @@ function GroupSection({ trackId }: { trackId: string }) {
 
 const s = StyleSheet.create({
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  channel: { minWidth: 70, textAlign: 'center', fontSize: 14 },
   swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   swatch: { width: 30, height: 30, borderRadius: 15, borderWidth: 2, borderColor: 'transparent' },
   swatchOn: { borderColor: '#fff' },

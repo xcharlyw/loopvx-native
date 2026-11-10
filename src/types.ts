@@ -286,6 +286,15 @@ export interface FrozenTrack {
   bars: number;
 }
 
+/** A MIDI track that plays an external instrument (a hardware synth on a MIDI output), like Live's External Instrument. */
+export interface MidiOutSettings {
+  on: boolean;
+  /** MIDI channel 1..16. */
+  channel: number;
+  /** Also play the track's own instrument. Default off: only the external device sounds (live and in exports). */
+  internal?: boolean;
+}
+
 export interface Track {
   id: string;
   name: string;
@@ -320,6 +329,8 @@ export interface Track {
   /** Arpeggiator and step sequencer: MIDI effects that rewrite the track's notes while they play (the clips stay as drawn). */
   arp?: ArpSettings;
   seq?: SeqSettings;
+  /** Send the track's notes (after the MIDI effects) to an external instrument on the MIDI output. */
+  midiOut?: MidiOutSettings;
   /** Parameter curves over the arrangement (filter sweeps, reverb throws, fades); at most one lane per parameter. */
   automation?: AutomationLane[];
   /** Session grid: one slot per scene. */

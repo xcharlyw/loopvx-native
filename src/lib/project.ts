@@ -318,7 +318,7 @@ export function invalidateFrozen(before: Project, after: Project): { project: Pr
   const tracks = after.tracks.map((t) => {
     if (!t.frozen) return t;
     const was = before.tracks.find((x) => x.id === t.id);
-    const same = !!was && !tempo && was.clips === t.clips && was.synth === t.synth && was.devices === t.devices && was.arp === t.arp && was.seq === t.seq && was.automation === t.automation && was.kind === t.kind && sameFx(was.fx, t.fx);
+    const same = !!was && !tempo && was.clips === t.clips && was.synth === t.synth && was.devices === t.devices && was.arp === t.arp && was.seq === t.seq && was.midiOut === t.midiOut && was.automation === t.automation && was.kind === t.kind && sameFx(was.fx, t.fx);
     if (same) return t;
     thawed.push(t.name);
     const { frozen: _gone, ...rest } = t;

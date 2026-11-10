@@ -10,7 +10,8 @@
     "ios": {
       "icon": "./assets/images/icon.png",
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "LOOPVX nimmt mit dem Mikrofon auf, wenn du in der Library auf „Aufnehmen“ tippst."
+        "NSMicrophoneUsageDescription": "LOOPVX nimmt mit dem Mikrofon auf, wenn du in der Library auf „Aufnehmen“ tippst.",
+        "NSBluetoothAlwaysUsageDescription": "LOOPVX verbindet sich per Bluetooth mit MIDI-Geräten (z. B. einem Synthesizer), wenn du unter MIDI „Bluetooth-Gerät verbinden“ wählst."
       }
     },
     "android": {

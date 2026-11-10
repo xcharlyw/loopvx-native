@@ -1,0 +1,55 @@
+# Compiles the iPhone app for the simulator (no signing, no upload): the check that the native code, including the local
+# MIDI module in modules/loopvx-midi, builds. Runs by hand, and when native configuration changes.
+name: iOS compile check
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'modules/**'
+      - 'app.json'
+      - '.github/workflows/ios-compile.yml'
+
+concurrency:
+  group: ios-compile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Newest Xcode on the runner
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Generate the native project
+        run: npx expo prebuild --platform ios --no-install
+
+      - name: Install pods
+        working-directory: ios
+        run: pod install
+
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace LOOPVX.xcworkspace -scheme LOOPVX -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*LoopvxMidi|BUILD (SUCCEEDED|FAILED)|\*\* " || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Errors
+        if: failure()
+        working-directory: ios
+        run: grep -n -B2 -A12 "error:" build.log | head -300 || tail -100 build.log

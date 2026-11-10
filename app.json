@@ -11,8 +11,11 @@
       "icon": "./assets/images/icon.png",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "LOOPVX nimmt mit dem Mikrofon auf, wenn du in der Library auf „Aufnehmen“ tippst.",
-        "NSBluetoothAlwaysUsageDescription": "LOOPVX verbindet sich per Bluetooth mit MIDI-Geräten (z. B. einem Synthesizer), wenn du unter MIDI „Bluetooth-Gerät verbinden“ wählst."
-      }
+        "NSBluetoothAlwaysUsageDescription": "LOOPVX verbindet sich per Bluetooth mit MIDI-Geräten (z. B. einem Synthesizer), wenn du unter MIDI „Bluetooth-Gerät verbinden“ wählst.",
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "bundleIdentifier": "com.loopvx.app",
+      "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
@@ -24,7 +27,8 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.RECORD_AUDIO"
-      ]
+      ],
+      "package": "com.loopvx.app"
     },
     "web": {
       "output": "static",
@@ -38,6 +42,23 @@
           "backgroundColor": "#0d0d0f",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 120
+        }
+      ],
+      [
+        "react-native-audio-api",
+        {
+          "iosBackgroundMode": true,
+          "iosMicrophonePermission": "LOOPVX nimmt mit dem Mikrofon auf, wenn du in der Library auf „Aufnehmen“ tippst.",
+          "androidPermissions": [
+            "android.permission.RECORD_AUDIO",
+            "android.permission.MODIFY_AUDIO_SETTINGS",
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+          ],
+          "androidForegroundService": true,
+          "androidFSTypes": [
+            "mediaPlayback"
+          ]
         }
       ]
     ],

@@ -1,0 +1,101 @@
+# Builds the iPhone app on EAS and, when asked, sends it to TestFlight. Started by hand (Actions → "iOS release").
+# Runs on a Linux runner: the build itself happens in Expo's cloud. Needs these repository secrets:
+#   EXPO_TOKEN      an Expo access token (expo.dev → Account settings → Access tokens)
+#   ASC_KEY_P8      the contents of the App Store Connect API key file (AuthKey_XXXX.p8), a team key with role App Manager
+#   ASC_KEY_ID      its Key ID
+#   ASC_ISSUER_ID   the Issuer ID shown above the key list
+#   APPLE_TEAM_ID   the Apple Developer team id (developer.apple.com → Membership)
+# Optional repository variable APPLE_TEAM_TYPE: INDIVIDUAL (default), COMPANY_OR_ORGANIZATION or IN_HOUSE.
+name: iOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: 'Build a new version on EAS'
+        type: boolean
+        default: true
+      submit:
+        description: 'Send the newest build to TestFlight (needs the App Store Connect app id)'
+        type: boolean
+        default: false
+      asc_app_id:
+        description: 'App Store Connect app id (the number under App Information → Apple ID)'
+        type: string
+        default: ''
+
+concurrency:
+  group: ios-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      EXPO_APPLE_TEAM_TYPE: ${{ vars.APPLE_TEAM_TYPE || 'INDIVIDUAL' }}
+      ASC_APP_ID: ${{ inputs.asc_app_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check the secrets
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          missing=""
+          [ -n "$EXPO_TOKEN" ] || missing="$missing EXPO_TOKEN"
+          [ -n "$ASC_KEY_P8" ] || missing="$missing ASC_KEY_P8"
+          [ -n "$EXPO_ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID"
+          [ -n "$EXPO_ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID"
+          [ -n "$EXPO_APPLE_TEAM_ID" ] || missing="$missing APPLE_TEAM_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing"
+            exit 1
+          fi
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+          grep -q "BEGIN PRIVATE KEY" "$RUNNER_TEMP/asc.p8" || { echo "::error::ASC_KEY_P8 is not the text of a .p8 key file (it must start with -----BEGIN PRIVATE KEY-----)"; exit 1; }
+          echo "EXPO_ASC_API_KEY_PATH=$RUNNER_TEMP/asc.p8" >> "$GITHUB_ENV"
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Expo account
+        run: npx eas-cli@latest whoami
+
+      - name: Link the EAS project
+        run: |
+          if node -e "process.exit(require('./app.json').expo.extra?.eas?.projectId ? 0 : 1)"; then
+            echo "app.json already has a project id"
+          else
+            npx eas-cli@latest init --non-interactive --force
+            echo "::notice::EAS project id (commit it into app.json → expo.extra.eas.projectId): $(node -e "console.log(require('./app.json').expo.extra.eas.projectId)")"
+          fi
+
+      - name: Build on EAS
+        if: ${{ inputs.build }}
+        run: npx eas-cli@latest build --platform ios --profile production --non-interactive --wait
+
+      - name: Send to TestFlight
+        if: ${{ inputs.submit }}
+        run: |
+          [ -n "$ASC_APP_ID" ] || { echo "::error::Give the App Store Connect app id (asc_app_id) to submit"; exit 1; }
+          node -e "
+            const fs = require('fs');
+            const eas = JSON.parse(fs.readFileSync('eas.json', 'utf8'));
+            eas.submit = eas.submit || {};
+            eas.submit.production = { ios: { ascAppId: process.env.ASC_APP_ID, ascApiKeyPath: process.env.EXPO_ASC_API_KEY_PATH, ascApiKeyId: process.env.EXPO_ASC_KEY_ID, ascApiKeyIssuerId: process.env.EXPO_ASC_ISSUER_ID } };
+            fs.writeFileSync('eas.json', JSON.stringify(eas, null, 2));
+          "
+          npx eas-cli@latest submit --platform ios --profile production --latest --non-interactive --wait
+
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc.p8"

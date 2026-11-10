@@ -935,6 +935,17 @@ puts the last take on a track. `libraryFilter.ts` (pure, tested): sort chips (Na
 "Passt zu <key>" filter (`keysFit`: same key, relative key, fifth neighbours; a sample without a key always passes). Folders are not draggable on
 purpose: a drag inside the scrolling sheet fights the scroll on a phone, so moving is "Auswählen" + "Verschieben …" or the folder ⋯ menu.
 
+## iPhone app build (EAS)
+
+Set up, **no build has been made or installed yet**. `app.json`: `ios.bundleIdentifier` / `android.package` = `com.loopvx.app` (chosen here, free to change before the first App Store upload), `ITSAppUsesNonExemptEncryption: false`,
+the `react-native-audio-api` config plugin (background audio mode, microphone text, Android foreground service). `eas.json` profiles: `simulator` (no Apple account needed, only proves it compiles), `preview` (internal / ad hoc:
+the iPhone's UDID must be registered) and `production` (TestFlight / App Store, build number counted by EAS: `appVersionSource: remote`, `autoIncrement`). `ios/` and `android/` are generated (`npx expo prebuild`, git-ignored).
+`.github/workflows/ios-compile.yml` compiles the app for the simulator on a macOS runner without signing (by hand, or when `modules/**`, `app.json` or the workflow change): the only place the Swift of `modules/loopvx-midi`
+is compiled from the sandbox. The repo is private, so each run costs macOS Actions minutes (10x): keep the path filter. Karl's steps (his accounts, cannot be done from the sandbox: api.expo.dev is not reachable and the
+credentials are his): an Expo account, the Apple Developer Program (99 $/year), then on the PC `npx eas-cli@latest login`, `npx eas-cli@latest init` (writes `extra.eas.projectId` into app.json: commit it),
+`npx eas-cli@latest build --platform ios --profile production` (EAS asks for the Apple login and makes the certificates) and `npx eas-cli@latest submit --platform ios --latest` (TestFlight). Before the first sign-in works in the
+app: add `loopvxnative://auth-callback` to the Supabase project's Auth → URL Configuration → Redirect URLs (`signIn` in supabase.ts uses it natively). Web-only parts stay off natively: video calls, push, Splice, the live scope.
+
 ## Not done yet
 
 App Store build (EAS; never tested on a real device natively; the effect graph and sample instrument

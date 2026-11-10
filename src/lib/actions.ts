@@ -29,6 +29,7 @@ import { matchKey } from './keyMatch';
 import { loadPlan } from './loadPlan';
 import { SHOT_PATTERN, sampleTypeOf, shotNotes } from './sampleType';
 import { stopTrackRecording, takeBusy } from './trackRecording';
+import { warnMidiOutMissing } from './midiControl';
 import type { Slice } from '../audio/slicing';
 import { CATEGORY_COLORS, createTrack, thawProject, addClip, mapTrack, trackKind, createMidiClip, createMidiTrack, editClip, findClip, scaleClip, removeClip, removeTrack, setSlot, splitClip, toggleClipsMuted, duplicateTrack, groupTracks, ungroup, copyProject, trackForSample, uid, updateClip } from './project';
 import { deleteSample, pickFile, storeSampleAudio } from './samples';
@@ -48,6 +49,7 @@ export async function togglePlay() {
       return;
     }
     if (view === 'arrange') {
+      warnMidiOutMissing();
       await engine.play(project, cursor);
     } else {
       const scene = project.tracks.length

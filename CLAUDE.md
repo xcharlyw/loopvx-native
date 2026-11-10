@@ -33,7 +33,7 @@ npx expo export --platform ios --output-dir <scratch>/dist-ios   # when touching
 versions from `node_modules/expo/bundledNativeModules.json` and `npm install` them.
 
 Browser checks: Playwright from `/opt/node-tools/node_modules/playwright` with
-`executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'`, iPhone via
+`executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'` (if that path is gone: plain `require('playwright')` and `chromium.launch()` use the pre-installed browser), iPhone via
 `devices['iPhone 13']`, dev server `CI=1 npx expo start --web --port 8081 --clear`.
 - **Metro serves stale bundles** after edits: restart it with `--clear` before trusting a result.
 - `pkill -f "expo start"` also matches (and kills) the shell running it: run it as its own command.
@@ -901,7 +901,28 @@ samples are held until the key goes up with a short fade, drums, one-shot sample
 (`updateProject` with `reschedule: false, merge: true`, one undo step per burst), "Lernen" on a row assigns the next CC that arrives. **Recording**: with a MIDI track selected the ● button records the played notes (`startMidiTake` in trackRecording.ts: the same count-in and
 `recording` transport as an audio take, notes before the start bar and the count-in are ignored, positions come from `engine.position()` minus the latency offset, `quantize` in `recSettings` snaps to 1/16); `placeMidiTake` makes a clip of whole bars or, when a clip starts at the same bar,
 overdubs into it. Checked in Chromium with a fake `requestMIDIAccess` keyboard: a held key sounds (peak 0.17) and is silent after the note off, CC 74/7 set filter -1 / volume 1.5, learning CC 21 for Reverb works, a take with count-in gives notes at 0.0625 and 0.5625 in a 2-bar clip.
-**Not checked with real hardware** (Push, Launchpad, a USB keyboard), no sustain pedal (CC 64), pitch bend, aftertouch, no MIDI output (pad lights), no clock sync.
+**Not checked with real hardware** (Push, Launchpad, a USB keyboard), no sustain pedal (CC 64), pitch bend, aftertouch, no pad lights, no clock sync. MIDI output to a synth: see "MIDI output" below.
+
+## MIDI output: external instruments (M-VAVE FM-1)
+
+Karl: "fix my midi generation so my external M-VAVE FM-1 gets triggered via MIDI, in Chrome and the iPhone app". Until then MIDI was input only. `Track.midiOut` = `{ on, channel 1..16, internal? }` (TrackPanel section
+"Externes Gerät (MIDI Out)": Aus/An, Kanal, Testton, "Sound der Spur: Stumm / Spielt mit"; set through `setTrackMidiOut`, which also switches MIDI on inside the tap): the track's notes, **after arpeggiator / sequencer**, go to
+a hardware synth in time with the song, like Live's External Instrument. Default `internal` off: the track's own instrument is silent **live and in every export** (`internalSilent` in `scheduleWindow`); the synth's sound comes
+out of the synth, it is only in a mixdown when recorded as audio. Pure part `audio/midiOutMath.ts` (tested): `outNotes` (the same which-note-starts-in-this-piece rule as `scheduleNotes`, cut at clip / loop end, `fresh`; muted
+clips send nothing, a frozen track still sends), `outEvents` (bars → audio clock, the note off 3 ms before the note's end so a repeated pitch retriggers), `OutQueue`, `pickOutput`. Runtime `audio/midiOut.ts` (`midiOut` bus):
+`engine.queueSegment` queues each piece's events, a 25 ms timer hands a message to the port only ~150 ms before it is due (1.6 s while the tab is hidden) **because a MIDI port cannot take a message back** (Chrome has no
+`MIDIOutput.clear()`): `stopAll` → `midiOut.stop()` drops the rest and ends exactly the notes that were started (a note on still ahead in the port gets its off 2 ms behind it). Right before sending, `engine.sendsMidi` asks
+whether the track still sends (switched off, muted, silenced by a solo, fader at 0 = nothing). Timing: `engine.msUntil(contextTime)` uses `getOutputTimestamp()` on the web (which context sample is heard at which
+`performance.now()`), else `outputLatency`; the port gets an exact timestamp. `state.midi.outOffsetMs` (kv `midiOutOffsetMs`, ±200 ms, MIDI panel "Versatz zum Ton") shifts all sent notes (reviews say the FM-1 answers late on
+every input). Output port: `state.midi.outputs` / `out` / `outPref` (kv `midiOutPort`); automatic = a name like FM-1 / M-VAVE / SINCO, else the first real device, **never a software port by itself** (Microsoft GS Wavetable
+Synth, Midi Through, IAC), those only when chosen. Also: a controller's keys are passed on to the external synth (`thru` in midiControl.ts), piano roll taps go there (`hearTrackNote`), "Alle Noten aus" (CC 123 + 120 on 16
+channels), a one-time toast at play when a sending track has no output (`warnMidiOutMissing`). Platform pair `midiAccess(.web).ts`: `MidiHandle.outputs()` / `send(outputId, bytes, delayMs)`.
+Checked in Chromium with a fake `requestMIDIAccess`: 32 sixteenths on a 100 ms grid (99.84..100.15), the first note 0.1 ms from the audio's time, a 1-bar loop wraps on the grid, stop ends the held note, mute sends nothing,
+offset -20 ms = -19.99, external-only track peak 0 vs 0.216 with "Spielt mit". **Not tried with the real FM-1** (its port name, whether it reacts on channel 1 by default, its latency).
+**iPhone**: no browser on iOS has Web MIDI (WebKit), so the web app there can never send MIDI; the UI says so. For the native build there is the local Expo module `modules/loopvx-midi` (iOS only, autolinked from
+`modules/`; `ios/LoopvxMidiModule.swift`, CoreMIDI: `outputs()`, `send(outputId, bytes, delayMs)` with a host-time stamp, `showBluetooth()` = Apple's `CABTMIDICentralViewController` for BLE MIDI, event `onChange`;
+`NSBluetoothAlwaysUsageDescription` in app.json). Native MIDI **input** is not built (the Controller / Regler sections are hidden natively). **The Swift code has never been compiled** (no Xcode in the sandbox; there is no
+EAS / iOS build yet): if the first iOS build fails in `LoopvxMidi`, look there. Not done: MIDI clock / start / stop, program change, CC automation to the synth, Android native, recording the synth's audio back in one step.
 
 ## Recording and Library ordering
 

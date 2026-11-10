@@ -9,9 +9,10 @@ import { SLICE_ROOT, isDrumWave } from '../audio/synth';
 import { C, mono } from '../constants/theme';
 import { exportMidiClip, togglePlay } from '../lib/actions';
 import { noteName } from '../lib/midi';
+import { hearTrackNote } from '../lib/midiControl';
 import { DRUM_STYLES, generatePattern, isDrumStyle, isKitStyle, KEY_NAMES, KIT_STYLES, PATTERN_GROUPS, usesScale, type PatternStyle } from '../lib/patterns';
 import { progressionLabel, SCALES, scaleOf, type ScaleName } from '../lib/melody';
-import { addNote, duplicateNote, findClip, findNote, mapTrack, noteIndexAt, parseKey, projectHarmony, quantizeNotes, trackSynth, transposeNotes, updateClip, updateNote } from '../lib/project';
+import { addNote, duplicateNote, findClip, findNote, mapTrack, noteIndexAt, parseKey, projectHarmony, quantizeNotes, transposeNotes, updateClip, updateNote } from '../lib/project';
 import { discardLastHistory, recordHistory, setState, updateProject, useStore } from '../lib/store';
 import { clampPitch, clampScroll, edgeScrollSpeed, GRIP_W, movedNote, noteHitAreas, resizedNote } from '../lib/noteDrag';
 import type { Note } from '../types';
@@ -210,7 +211,7 @@ export function PianoRollPanel() {
   const selIndex = sel ? findNote(notes, sel.pitch, sel.start) : -1;
   const selected = selIndex >= 0 ? notes[selIndex] : null;
   const setNotes = (next: Note[], opts: { merge?: boolean } = {}) => updateProject((p) => updateClip(p, clip.id, { notes: next }), opts);
-  const hear = (pitch: number) => void engine.previewNote(trackSynth(track), pitch);
+  const hear = (pitch: number) => hearTrackNote(track, pitch);
   live.current = { notes, selIndex, clipId: clip.id, clipLength: clip.length, low, high, contentWidth: steps * STEP_W, hear };
 
   const onTap = (e: Parameters<typeof tapX>[0]) => {

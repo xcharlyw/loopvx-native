@@ -8,6 +8,7 @@ import { withNameKeys } from './libraryFilter';
 import { createProject, invalidateFrozen, isProject, repairProject } from './project';
 import { clampUiScale } from './uiScale';
 import { DEFAULT_CC_MAP, cleanCcMap, type CcMap, type CcTarget } from './midiIn';
+import type { MidiPort } from '../audio/midiOutMath';
 import { DEFAULT_REC_SETTINGS, clampRecSettings, type RecSettings } from './recordingMath';
 import type { WinRect } from './windows';
 import type { BrowserCat } from './browser';
@@ -98,7 +99,21 @@ export interface AppState {
   /** Count-in bars (0 = none) and the device latency in ms the take is moved earlier by; a per-device preference. */
   recSettings: RecSettings;
   /** MIDI controller: whether the browser can do it, whether it is switched on, the connected inputs, the last thing heard and the CC being learned. */
-  midi: { supported: boolean; enabled: boolean; inputs: string[]; last: string; learn: CcTarget | null };
+  /**
+   * MIDI in and out. `outputs` are the connected output ports, `out` the one notes are sent to (the chosen one, else picked
+   * automatically), `outPref` the user's choice (kept per device), `outOffsetMs` shifts the sent notes against the audio.
+   */
+  midi: {
+    supported: boolean;
+    enabled: boolean;
+    inputs: string[];
+    last: string;
+    learn: CcTarget | null;
+    outputs: MidiPort[];
+    out: MidiPort | null;
+    outPref: MidiPort | null;
+    outOffsetMs: number;
+  };
   /** Controller knob (CC number) -> parameter of the selected track; a per-device preference. */
   ccMap: CcMap;
   /** Audition level in dB (Library / Drive browser), a per-device preference like the metronome. */
@@ -145,7 +160,7 @@ let state: AppState = {
   metronome: false,
   recording: null,
   recSettings: DEFAULT_REC_SETTINGS,
-  midi: { supported: false, enabled: false, inputs: [], last: '', learn: null },
+  midi: { supported: false, enabled: false, inputs: [], last: '', learn: null, outputs: [], out: null, outPref: null, outOffsetMs: 0 },
   ccMap: { ...DEFAULT_CC_MAP },
   previewDb: 0,
   uiScale: 1,

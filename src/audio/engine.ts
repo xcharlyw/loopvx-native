@@ -16,10 +16,12 @@ import { Platform } from 'react-native';
 import type { MeterProbe } from './devicenodes';
 import type { ArpSettings, Clip, OscWave, Project, Sample, SeqSettings, SynthSettings, Track } from '../types';
 import { applyNoteFx } from './notefx';
-import { arrangementSampleIds, playClips, playProject, trackSynth } from '../lib/project';
+import { arrangementSampleIds, audibleGains, playClips, playProject, trackSynth } from '../lib/project';
 import { sampleSource } from '../lib/samples';
 import { DECAY_FLOOR, padAt, planHit } from './drum909';
 import { createLimiter, MixGraph } from './mixgraph';
+import { midiOut, type OutClock } from './midiOut';
+import { internalSilent, midiOutOf, outEvents, outNotes } from './midiOutMath';
 import { preparePageAudio } from './pageAudio';
 import { kickLayerPlan, kickSampleIds } from './kickbuilder';
 import { adsrPoints, glideSources, glideTime, isBipolar, lowNoiseRms, kickSweep, morphRange, noiseSamples, noteHold, pitchRate, planVoice, slicePlan, voicePeak, type OscPart } from './synth';
@@ -631,9 +633,12 @@ function scheduleWindow(
   const spb = secondsPerBar(project.bpm);
   const sources: Voice[] = [];
   for (const track of project.tracks) {
+    // An external instrument plays this track's notes (MIDI out): its own instrument stays silent, live and in the export.
+    const external = internalSilent(track);
     for (const clip of playClips(track)) {
       if (clip.muted) continue; // deactivated clip: silent live and in the export
       if (clip.notes) {
+        if (external) continue;
         sources.push(...scheduleNotes(ctx, clip, trackSynth(track), { arp: track.arp, seq: track.seq }, buffers, trackDest(track), spb, time, fromBar, toBar, cutBar, fresh));
         continue;
       }
@@ -936,7 +941,45 @@ export class AudioEngine {
     this.sources.push(...created);
     this.mix?.schedulePump(project, time, fromBar, toBar);
     this.scheduleClicks(time, fromBar, toBar);
+    // Tracks that play an external instrument: the same notes, sent to the MIDI output at the moment the audio is heard.
+    if (midiOut.connected) {
+      midiOut.schedule(outEvents(outNotes(project, fromBar, toBar, this.playEnd, fresh), time, fromBar, secondsPerBar(project.bpm)), this.outClock, this.sendsMidi);
+    }
   }
+
+  /** The audio clock for the MIDI output: when a context time is heard, in ms from now. */
+  private outClock: OutClock = {
+    now: () => this.ctx?.currentTime ?? 0,
+    msUntil: (time) => this.msUntil(time),
+  };
+
+  /**
+   * Milliseconds from now until the audio scheduled at context time `time` leaves the speaker. On the web the context says which
+   * of its samples is being heard at which wall-clock moment (`getOutputTimestamp`); otherwise the output latency is added.
+   */
+  private msUntil(time: number): number {
+    const ctx = this.ctx;
+    if (!ctx) return 0;
+    type Raw = { getOutputTimestamp?: () => { contextTime?: number; performanceTime?: number }; outputLatency?: number; baseLatency?: number };
+    const raw = ((ctx as unknown as { context?: Raw }).context ?? (ctx as unknown as Raw)) as Raw;
+    if (Platform.OS === 'web' && typeof performance !== 'undefined') {
+      const stamp = raw.getOutputTimestamp?.();
+      if (stamp && stamp.contextTime && stamp.performanceTime) {
+        const ms = stamp.performanceTime + (time - stamp.contextTime) * 1000 - performance.now();
+        // A stamp that is far off (a context that just started) is not trusted.
+        if (Math.abs(ms - (time - ctx.currentTime) * 1000) < 500) return ms;
+      }
+    }
+    const latency = raw.outputLatency || raw.baseLatency || 0;
+    return (time - ctx.currentTime + (Number.isFinite(latency) ? latency : 0)) * 1000;
+  }
+
+  /** Asked right before a queued note goes out: the track still sends (not switched off, not muted, not silenced by a solo). */
+  private sendsMidi = (trackId: string): boolean => {
+    const project = this.project;
+    const track = project?.tracks.find((t) => t.id === trackId);
+    return !!project && !!midiOutOf(track) && (audibleGains(project).get(trackId) ?? 0) > 0;
+  };
 
   /** Clicks for the beats in [fromBar, toBar), starting at context time `time`. */
   private scheduleClicks(time: number, fromBar: number, toBar: number) {
@@ -1089,6 +1132,7 @@ export class AudioEngine {
     this.sessionVoices.clear();
     this.stopClicks();
     this.mix?.resetPump();
+    midiOut.stop();
     this.sessionVersion++;
   }
 

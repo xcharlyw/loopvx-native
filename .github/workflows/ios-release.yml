@@ -15,6 +15,10 @@ on:
         description: 'Build a new version on EAS'
         type: boolean
         default: true
+      setup_credentials:
+        description: 'First build only: let EAS create the signing certificate and profile (runs EAS in a pseudo-terminal that accepts the default answers)'
+        type: boolean
+        default: false
       submit:
         description: 'Send the newest build to TestFlight (needs the App Store Connect app id)'
         type: boolean
@@ -83,23 +87,21 @@ jobs:
         run: |
           git config user.name "iOS release"
           git config user.email "ios-release@users.noreply.github.com"
-          git status --short
           if [ -n "$(git status --porcelain)" ]; then git add -A && git commit -m "EAS project link (CI only, not pushed)"; fi
 
       - name: Build on EAS
-        if: ${{ inputs.build }}
-        run: |
-          set -o pipefail
-          mkdir -p "$RUNNER_TEMP/out"
-          npx eas-cli@latest build --platform ios --profile production --non-interactive --wait 2>&1 | tee "$RUNNER_TEMP/out/build.log"
+        if: ${{ inputs.build && !inputs.setup_credentials }}
+        run: npx eas-cli@latest build --platform ios --profile production --non-interactive --wait
 
-      - name: Keep the build log (the log viewer can be unavailable)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: eas-build-log
-          path: ${{ runner.temp }}/out/build.log
-          if-no-files-found: ignore
+      # EAS creates signing credentials only in an interactive session. This step gives it a pseudo-terminal and presses
+      # Enter now and then, which takes the default answer of every prompt (the App Store Connect key does the Apple login).
+      - name: Build on EAS, creating the signing credentials
+        if: ${{ inputs.build && inputs.setup_credentials }}
+        env:
+          CI: ''
+        run: |
+          feeder() { while true; do sleep 4; echo; done; }
+          script -qefc "npx eas-cli@latest build --platform ios --profile production --wait" /dev/null < <(feeder)
 
       - name: Send to TestFlight
         if: ${{ inputs.submit }}
@@ -112,17 +114,7 @@ jobs:
             eas.submit.production = { ios: { ascAppId: process.env.ASC_APP_ID, ascApiKeyPath: process.env.EXPO_ASC_API_KEY_PATH, ascApiKeyId: process.env.EXPO_ASC_KEY_ID, ascApiKeyIssuerId: process.env.EXPO_ASC_ISSUER_ID } };
             fs.writeFileSync('eas.json', JSON.stringify(eas, null, 2));
           "
-          set -o pipefail
-          mkdir -p "$RUNNER_TEMP/out"
-          npx eas-cli@latest submit --platform ios --profile production --latest --non-interactive --wait 2>&1 | tee "$RUNNER_TEMP/out/submit.log"
-
-      - name: Keep the submit log
-        if: always() && inputs.submit
-        uses: actions/upload-artifact@v4
-        with:
-          name: eas-submit-log
-          path: ${{ runner.temp }}/out/submit.log
-          if-no-files-found: ignore
+          npx eas-cli@latest submit --platform ios --profile production --latest --non-interactive --wait
 
       - name: Remove the key file
         if: always()

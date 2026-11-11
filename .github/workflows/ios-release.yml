@@ -97,11 +97,12 @@ jobs:
       # Enter now and then, which takes the default answer of every prompt (the App Store Connect key does the Apple login).
       - name: Build on EAS, creating the signing credentials
         if: ${{ inputs.build && inputs.setup_credentials }}
-        env:
-          CI: ''
         run: |
+          # CI must be unset (not empty): EAS treats CI as "no interactive prompts", and refuses an empty value.
+          unset CI
           feeder() { while true; do sleep 4; echo; done; }
-          script -qefc "npx eas-cli@latest build --platform ios --profile production --wait" /dev/null < <(feeder)
+          # the time limit keeps a stuck prompt from holding the runner for hours
+          timeout --signal=INT 50m script -qefc "npx eas-cli@latest build --platform ios --profile production --wait" /dev/null < <(feeder)
 
       - name: Send to TestFlight
         if: ${{ inputs.submit }}

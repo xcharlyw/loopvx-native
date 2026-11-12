@@ -20,6 +20,7 @@ import { arrangementSampleIds, audibleGains, playClips, playProject, trackSynth 
 import { sampleSource } from '../lib/samples';
 import { DECAY_FLOOR, padAt, planHit } from './drum909';
 import { createLimiter, MixGraph } from './mixgraph';
+import { driveCurve } from './fx';
 import { midiOut, type OutClock } from './midiOut';
 import { internalSilent, midiOutOf, outEvents, outNotes } from './midiOutMath';
 import { preparePageAudio } from './pageAudio';
@@ -728,6 +729,8 @@ export class AudioEngine {
   fetchAudio?: (sample: Sample) => Promise<Sample | undefined>;
   /** A sample's audio was just loaded from this device (the cache keeps the least recently used out of its limit). */
   onAudioUsed?: (sampleId: string) => void;
+  /** Told when clips could not be loaded for playback (the reason is shown to the user instead of silence). */
+  onLoadFailed?: (names: string[], reason: string) => void;
 
   /** Create the AudioContext (suspended until `unlock`); enough for decoding. */
   private async ensureContext(): Promise<AudioContext> {
@@ -886,7 +889,17 @@ export class AudioEngine {
     this.project = project;
     this.mode = 'arrange';
     const ids = arrangementSampleIds(project);
-    await Promise.all([...ids].map((id) => this.loadBuffer(id).catch(() => undefined)));
+    const failed: string[] = [];
+    let reason = '';
+    await Promise.all(
+      [...ids].map((id) =>
+        this.loadBuffer(id).catch((e) => {
+          failed.push(this.samples.get(id)?.name ?? id);
+          reason ||= e instanceof Error ? e.message : String(e);
+        }),
+      ),
+    );
+    if (failed.length) this.onLoadFailed?.(failed, reason);
     this.syncMixer(project);
     const ctx = this.ctx!;
     // Stretching voices need a moment to set up on web; start a little later so they come in on time.
@@ -902,6 +915,52 @@ export class AudioEngine {
     this.timer = setInterval(() => this.tick(), TICK_MS);
     this.emit();
     return start;
+  }
+
+  /**
+   * Diagnosis for the iPhone app: the same test tone through longer and longer pieces of the signal path, one step after
+   * the other. `say` announces each step; the step after the last one heard is the piece that eats the sound.
+   */
+  async soundTest(project: Project, say: (text: string) => void) {
+    const ctx = await this.unlock();
+    const master = this.master!;
+    const sr = ctx.sampleRate;
+    const make = () => {
+      const b = ctx.createBuffer(1, Math.floor(sr * 0.5), sr);
+      const d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = 0.35 * Math.sin((2 * Math.PI * 330 * i) / sr);
+      return b;
+    };
+    const steps: [string, (src: AudioNode) => AudioNode | void][] = [
+      ['1 direkt zum Master', (src) => src.connect(master)],
+      ['2 Gain', (src) => { const g = ctx.createGain(); src.connect(g); g.connect(master); }],
+      ['3 Filter hoch + tief', (src) => {
+        const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 10;
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 22000;
+        src.connect(hp); hp.connect(lp); lp.connect(master);
+      }],
+      ['4 Waveshaper', (src) => { const w = ctx.createWaveShaper(); w.curve = driveCurve(); src.connect(w); w.connect(master); }],
+      ['5 Pan', (src) => { const p = ctx.createStereoPanner(); src.connect(p); p.connect(master); }],
+      ['6 Gain mit setTargetAtTime', (src) => {
+        const g = ctx.createGain(); g.gain.value = 1; g.gain.setTargetAtTime(0.8, ctx.currentTime, 0.015);
+        src.connect(g); g.connect(master);
+      }],
+      ['7 echte Spur + Master-Bus', (src) => {
+        const track = project.tracks[0];
+        if (!track || !this.mix) return src.connect(master);
+        this.mix.apply(project, false);
+        src.connect(this.mix.input(track));
+      }],
+    ];
+    for (const [name, wire] of steps) {
+      say(`Ton-Test ${name}`);
+      const src = ctx.createBufferSource({ pitchCorrection: false });
+      src.buffer = make();
+      wire(src);
+      src.start(ctx.currentTime + 0.05);
+      await new Promise((r) => setTimeout(r, 1100));
+    }
+    say('Ton-Test fertig');
   }
 
   /** `bars` bars of clicks (accent on every bar's first beat) from context time `time`, whatever the metronome switch says. */

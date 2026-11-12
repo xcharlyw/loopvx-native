@@ -44,6 +44,11 @@ class TrackChain {
   private shaper: WaveShaperNode;
   private wet: GainNode;
   private pan: StereoPannerNode;
+  /** The strip's own filter and distortion are in the signal path only while they do something: a neutral track runs input -> devices -> pan -> fader. */
+  private post: GainNode;
+  private mid: GainNode;
+  private filterOn = false;
+  private driveOn = false;
   /** Ducking on the beat; automated by the scheduler, never by `apply`. */
   readonly pump: GainNode;
   /** After the fader and the sends' tap: where the strip's sound goes (the master bus, or a group track's input). */
@@ -58,6 +63,8 @@ class TrackChain {
   constructor(ctx: BaseAudioContext, out: AudioNode) {
     this.input = ctx.createGain();
     const afterDevices = ctx.createGain();
+    this.post = afterDevices;
+    this.mid = ctx.createGain();
     this.bay = new DeviceBay(ctx, this.input, afterDevices);
     this.hp = ctx.createBiquadFilter();
     this.hp.type = 'highpass';
@@ -80,10 +87,10 @@ class TrackChain {
     this.router = ctx.createGain();
     this.target = out;
 
-    afterDevices.connect(this.hp);
+    afterDevices.connect(this.mid);
+    this.mid.connect(this.dry);
     this.hp.connect(this.lp);
-    this.lp.connect(this.dry);
-    this.lp.connect(this.pre);
+    this.lp.connect(this.mid);
     this.pre.connect(this.shaper);
     this.shaper.connect(this.wet);
     this.dry.connect(this.pan);
@@ -92,6 +99,20 @@ class TrackChain {
     this.pump.connect(this.fader);
     this.fader.connect(this.router);
     this.router.connect(out);
+  }
+
+  /** Put the DJ filter and the drive path into the signal only when they are used (or automated). */
+  private routeStrip(filter: boolean, drive: boolean) {
+    if (filter !== this.filterOn) {
+      this.filterOn = filter;
+      this.post.disconnect(filter ? this.mid : this.hp);
+      this.post.connect(filter ? this.hp : this.mid);
+    }
+    if (drive !== this.driveOn) {
+      this.driveOn = drive;
+      if (drive) this.mid.connect(this.pre);
+      else this.mid.disconnect(this.pre);
+    }
   }
 
   /** Play into `to` instead (a group track's input, or the master bus again). Only the router moves: sends and meter stay on the fader. */
@@ -112,6 +133,7 @@ class TrackChain {
     const drive = driveGains(fx.drive);
     const set = (param: { setTargetAtTime: (v: number, t: number, c: number) => unknown; setValueAtTime: (v: number, t: number) => unknown }, v: number) =>
       smooth ? param.setTargetAtTime(v, ctx.currentTime, 0.015) : param.setValueAtTime(v, 0);
+    this.routeStrip(highpass > 10.5 || lowpass < 21999 || auto.has('filter'), fx.drive > 0 || auto.has('drive'));
     // Oversampling costs CPU: only while the distortion is on.
     if (!auto.has('drive')) oversample(this.shaper, fx.drive > 0 ? '4x' : 'none');
     if (!auto.has('filter')) {
@@ -143,12 +165,14 @@ class TrackChain {
       kind === 'set' ? p.setValueAtTime(v, t) : p.linearRampToValueAtTime(v, t);
     switch (param) {
       case 'filter': {
+        this.routeStrip(true, this.driveOn);
         const f = djFilter(value);
         to(this.lp.frequency, f.lowpass);
         to(this.hp.frequency, f.highpass);
         break;
       }
       case 'drive': {
+        this.routeStrip(this.filterOn, true);
         const d = driveGains(value);
         oversample(this.shaper, '4x');
         to(this.dry.gain, d.dry);

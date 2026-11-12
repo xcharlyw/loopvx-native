@@ -1,5 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useRef } from 'react';
+import { PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, type GestureResponderHandlers } from 'react-native';
+import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { BlurView } from 'expo-blur';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -87,10 +89,19 @@ function Tool({ mode, label, caption, icon, cmd, on, danger, disabled, text, gro
   );
 }
 
-/** A frosted-glass surface like iOS: blurred backdrop, a light edge and a faint sheen. */
-function Glass({ children, style, radius = 28 }: { children: ReactNode; style?: object; radius?: number }) {
+/** iOS 26's real liquid glass where the system has it, else a frosted blur: blurred backdrop, a light edge and a faint sheen. */
+const LIQUID = Platform.OS === 'ios' && isLiquidGlassAvailable();
+
+function Glass({ children, style, radius = 28, handlers }: { children: ReactNode; style?: object; radius?: number; handlers?: GestureResponderHandlers }) {
+  if (LIQUID) {
+    return (
+      <GlassView glassEffectStyle="regular" colorScheme="dark" isInteractive style={[{ borderRadius: radius }, style]} {...handlers}>
+        {children}
+      </GlassView>
+    );
+  }
   return (
-    <View style={[s.glass, { borderRadius: radius }, style]}>
+    <View style={[s.glass, { borderRadius: radius }, style]} {...handlers}>
       <BlurView intensity={Platform.OS === 'web' ? 30 : 55} tint="dark" style={StyleSheet.absoluteFill} />
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, s.glassSheen, { borderRadius: radius }]} />
       {children}
@@ -230,6 +241,52 @@ export function BottomBar() {
       ]
     : [];
 
+  const navItems = [
+    { label: 'Session-Grid', caption: 'Session', on: !arrange, badge: 0, icon: (c: string, z: number) => <GridIcon size={z} color={c} />, press: () => switchView('session') },
+    { label: 'Arrangement', caption: 'Arrange', on: arrange, badge: 0, icon: (c: string, z: number) => <TimelineIcon size={z} color={c} />, press: () => switchView('arrange') },
+    { label: 'Mixer', caption: 'Mixer', on: mixerOpen, badge: 0, icon: (c: string, z: number) => <Mixer size={z} color={c} />, press: () => setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' })) },
+    { label: 'AI Vocals', caption: 'AI Vocals', on: vocalsOpen, badge: 0, icon: (c: string, z: number) => <Sparkle size={z} color={c} />, press: () => setState({ vocalsOpen: !vocalsOpen }) },
+    { label: 'Community', caption: 'Chat', on: communityOpen, badge: unread, icon: (c: string, z: number) => <Users size={z} color={c} />, press: () => setState((st) => ({ panel: st.panel === 'community' ? 'none' : 'community' })) },
+  ];
+  // Swipe across the bar like on iOS' tab bar: the item under the finger lights up, lifting the finger opens it.
+  const pillRef = useRef<View>(null);
+  const pillBox = useRef({ left: 0, width: 1 });
+  const [drag, setDrag] = useState<number | null>(null);
+  const dragRef = useRef<number | null>(null);
+  const itemsRef = useRef(navItems);
+  itemsRef.current = navItems;
+  const indexAt = (x: number) => Math.max(0, Math.min(4, Math.floor(((x - pillBox.current.left) / pillBox.current.width) * 5)));
+  const swipe = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderGrant: (_e, g) => {
+        pillRef.current?.measureInWindow((x, _y, w) => {
+          pillBox.current = { left: x, width: Math.max(1, w) };
+          dragRef.current = indexAt(g.x0 + g.dx);
+          setDrag(dragRef.current);
+        });
+      },
+      onPanResponderMove: (_e, g) => {
+        const i = indexAt(g.moveX);
+        if (i !== dragRef.current) {
+          dragRef.current = i;
+          setDrag(i);
+        }
+      },
+      onPanResponderRelease: () => {
+        const i = dragRef.current;
+        dragRef.current = null;
+        setDrag(null);
+        const it = i === null ? undefined : itemsRef.current[i];
+        if (it && !it.on) it.press();
+      },
+      onPanResponderTerminate: () => {
+        dragRef.current = null;
+        setDrag(null);
+      },
+    }),
+  ).current;
+
   if (small) {
     return (
       <View pointerEvents="box-none" style={[s.phone, { paddingBottom: 6 + insets.bottom }]}>
@@ -245,13 +302,13 @@ export function BottomBar() {
             </ScrollView>
           </View>
         )}
-        <Glass style={s.pNavGlass}>
-          <NavItem label="Session-Grid" caption="Session" on={!arrange} icon={(c, z) => <GridIcon size={z} color={c} />} onPress={() => switchView('session')} />
-          <NavItem label="Arrangement" caption="Arrange" on={arrange} icon={(c, z) => <TimelineIcon size={z} color={c} />} onPress={() => switchView('arrange')} />
-          <NavItem label="Mixer" caption="Mixer" on={mixerOpen} icon={(c, z) => <Mixer size={z} color={c} />} onPress={() => setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' }))} />
-          <NavItem label="AI Vocals" caption="AI Vocals" on={vocalsOpen} icon={(c, z) => <Sparkle size={z} color={c} />} onPress={() => setState({ vocalsOpen: !vocalsOpen })} />
-          <NavItem label="Community" caption="Chat" on={communityOpen} badge={unread} icon={(c, z) => <Users size={z} color={c} />} onPress={() => setState((st) => ({ panel: st.panel === 'community' ? 'none' : 'community' }))} />
-        </Glass>
+        <View ref={pillRef} collapsable={false}>
+          <Glass style={s.pNavGlass} handlers={swipe.panHandlers}>
+            {navItems.map((it, i) => (
+              <NavItem key={it.label} label={it.label} caption={it.caption} on={drag === null ? it.on : drag === i} badge={it.badge} icon={it.icon} onPress={it.press} />
+            ))}
+          </Glass>
+        </View>
       </View>
     );
   }

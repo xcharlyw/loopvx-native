@@ -12,7 +12,7 @@ internal final class MissingViewControllerException: Exception {
 /**
  MIDI output through CoreMIDI, for external instruments (USB and Bluetooth MIDI synths, other apps):
  - `outputs()` lists the destinations as `{ id, name }` (id = CoreMIDI's unique id as a string),
- - `send(outputId, bytes, delayMs)` sends one short message, `delayMs` from now (CoreMIDI times it on the host clock),
+ - `send(outputId, bytes, delayMs)` sends one short message, `delayMs` from now (this module waits and sends it at its time),
  - `showBluetooth()` presents Apple's Bluetooth MIDI picker; a connected device then appears in `outputs()`,
  - the event `onChange` fires when devices come or go.
  Input (listening to controllers) is not implemented.
@@ -21,6 +21,8 @@ public class LoopvxMidiModule: Module {
   private var client = MIDIClientRef()
   private var port = MIDIPortRef()
   private var timebase = mach_timebase_info_data_t()
+  /// Messages leave through this queue, in order, at their due time.
+  private let sendQueue = DispatchQueue(label: "com.loopvx.midi.send", qos: .userInteractive)
 
   public func definition() -> ModuleDefinition {
     Name("LoopvxMidi")
@@ -62,23 +64,19 @@ public class LoopvxMidiModule: Module {
         return
       }
       self.setUp()
-      guard self.port != 0, let endpoint = self.destination(outputId) else {
-        return
-      }
       let data = bytes.map { UInt8(truncatingIfNeeded: $0) }
-      // Time stamp 0 means "now"; otherwise host ticks (mach_absolute_time).
-      var time: MIDITimeStamp = 0
-      if delayMs > 0 {
-        let nanos = delayMs * 1_000_000
-        let ticks = nanos * Double(self.timebase.denom) / Double(max(1, self.timebase.numer))
-        time = mach_absolute_time() + UInt64(ticks)
-      }
-      var list = MIDIPacketList()
-      let port = self.port
-      withUnsafeMutablePointer(to: &list) { pointer in
-        let first = MIDIPacketListInit(pointer)
-        _ = MIDIPacketListAdd(pointer, MemoryLayout<MIDIPacketList>.size, first, time, data.count, data)
-        MIDISend(port, endpoint, pointer)
+      if delayMs > 1 {
+        // The message waits here and goes out at its moment with the time stamp "now". Handing a future time stamp to CoreMIDI would
+        // leave the timing to the device's driver, and not every USB / Bluetooth driver keeps it (the notes then never arrive).
+        // One serial queue keeps messages with the same due time in order (a note off before the next note on).
+        let deadline = DispatchTime.now() + .nanoseconds(Int(delayMs * 1_000_000))
+        self.sendQueue.asyncAfter(deadline: deadline) { [weak self] in
+          self?.deliver(outputId, data)
+        }
+      } else {
+        self.sendQueue.async { [weak self] in
+          self?.deliver(outputId, data)
+        }
       }
     }
 
@@ -98,6 +96,20 @@ public class LoopvxMidiModule: Module {
       current.present(navigation, animated: true)
     }
     .runOnQueue(.main)
+  }
+
+  /// Sends one message to the destination now (time stamp 0).
+  private func deliver(_ outputId: String, _ data: [UInt8]) {
+    guard port != 0, let endpoint = destination(outputId) else {
+      return
+    }
+    var list = MIDIPacketList()
+    let port = self.port
+    withUnsafeMutablePointer(to: &list) { pointer in
+      let first = MIDIPacketListInit(pointer)
+      _ = MIDIPacketListAdd(pointer, MemoryLayout<MIDIPacketList>.size, first, 0, data.count, data)
+      MIDISend(port, endpoint, pointer)
+    }
   }
 
   /// The CoreMIDI client and the output port, created once.

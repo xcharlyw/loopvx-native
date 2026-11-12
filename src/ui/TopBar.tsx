@@ -119,21 +119,14 @@ export function TopBar() {
       {small && (
         <>
           <Spacer />
-          {/* With the system tab bar (iPhone) Menü and Library live there; chat stays up here. */}
-          {NATIVE_TABS ? (
-            <Pill style={sm.pill} accessibilityLabel="Community" onPress={() => setState({ panel: 'community' })}>
-              <Users size={16} />
-              {unread > 0 && <Badge n={unread} />}
+          {/* With the system tab bar (iPhone) Library and Chat live there; the menu stays up here. */}
+          <Pill style={sm.pill} accessibilityLabel="Menü" onPress={() => setState({ panel: 'menu' })}>
+            <Txt style={{ fontSize: 16, lineHeight: 18 }}>☰</Txt>
+          </Pill>
+          {!NATIVE_TABS && (
+            <Pill style={sm.pill} accessibilityLabel="Sample-Library" onPress={() => setState({ panel: 'library' })}>
+              <LibraryIcon size={18} />
             </Pill>
-          ) : (
-            <>
-              <Pill style={sm.pill} accessibilityLabel="Menü" onPress={() => setState({ panel: 'menu' })}>
-                <Txt style={{ fontSize: 16, lineHeight: 18 }}>☰</Txt>
-              </Pill>
-              <Pill style={sm.pill} accessibilityLabel="Sample-Library" onPress={() => setState({ panel: 'library' })}>
-                <LibraryIcon size={18} />
-              </Pill>
-            </>
           )}
           <Pill style={sm.pill} accessibilityLabel="Exportieren" onPress={() => setState({ panel: 'export' })}>
             <Export size={16} />

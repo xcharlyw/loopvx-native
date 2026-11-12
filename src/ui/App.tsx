@@ -42,7 +42,8 @@ import { RecordPanel } from './RecordPanel';
 import { ElevenPanel } from './ElevenPanel';
 import { MidiPanel } from './MidiPanel';
 import { bootMidi } from '../lib/midiControl';
-import { NATIVE_TABS } from '../lib/nativeTabs';
+import type { Panel } from '../lib/store';
+import { NATIVE_TABS, TAB_BAR_EXTRA, type Tab } from '../lib/nativeTabs';
 import { BarInsetContext, useAppDims, useSmall } from './hooks';
 import { browserWidth, clampScale, fullHeight, placementFor } from './sheetLayout';
 import { useDrag, web } from './drag';
@@ -62,11 +63,41 @@ import { CommunityPanel } from './CommunityPanel';
 
 const getStateBrowserW = () => getState().browserW;
 
+/** A tab page of the iPhone's system bar: full screen, no close button (the tab bar is the way out). */
+const PAGE_PLACE = { column: true, page: true, onClose: () => setState({ panel: 'none' }) };
+
 const BROWSER_PLACE = { column: true, onClose: () => setState({ browserOpen: false }) };
 
 const WINDOW_PANELS: Record<WinId, ReactNode> = { instrument: <InstrumentPanel />, devices: <DevicePanel />, notefx: <NoteFxPanel /> };
 
-export function Shell() {
+function panelBody(panel: Panel) {
+  return (
+    <>
+      {panel === 'library' && <LibraryPanel />}
+      {panel === 'mixer' && <MixerPanel />}
+      {panel === 'projects' && <ProjectsPanel />}
+      {panel === 'clip' && <ClipPanel />}
+      {panel === 'track' && <TrackPanel />}
+      {panel === 'export' && <ExportPanel />}
+      {panel === 'piano' && <PianoRollPanel />}
+      {panel === 'instrument' && <InstrumentPanel />}
+      {panel === 'devices' && <DevicePanel />}
+      {panel === 'notefx' && <NoteFxPanel />}
+      {panel === 'automation' && <AutomationPanel />}
+      {panel === 'arranger' && <ArrangerPanel />}
+      {panel === 'markers' && <MarkersPanel />}
+      {panel === 'shortcuts' && <ShortcutsPanel />}
+      {panel === 'menu' && <MenuPanel />}
+      {panel === 'slice' && <SlicePanel />}
+      {panel === 'record' && <RecordPanel />}
+      {panel === 'midi' && <MidiPanel />}
+      {panel === 'eleven' && <ElevenPanel />}
+      {panel === 'community' && <CommunityPanel />}
+    </>
+  );
+}
+
+export function Shell({ page }: { page?: Tab } = {}) {
   const view = useStore((st) => st.view);
   const panel = useStore((st) => st.panel);
   const sheetSize = useStore((st) => st.sheetSize);
@@ -78,11 +109,13 @@ export function Shell() {
   const menuBar = Platform.OS === 'web' && !small;
   const [bottomH, setBottomH] = useState(0);
   const floatBar = useSmall() && !NATIVE_TABS;
+  // iPhone system tab bar: Mixer, Library and Chat are pages of their own (nothing behind them), not sheets over the arrangement.
+  const pagePanel = page === 'mixer' || page === 'library' || page === 'community' ? page : null;
   const close = () => setState({ panel: 'none' });
   const windows = useStore((st) => st.windows);
   // Wide screens: the plugin panels float as windows instead of opening as a sheet (see the effect below).
   const floated = menuBar && isFloatPanel(panel);
-  const open = panel !== 'none' && !floated;
+  const open = panel !== 'none' && !floated && panel !== pagePanel;
   const browserOpen = useStore((st) => st.browserOpen);
   const browser = menuBar && browserOpen;
   const wantedW = useStore((st) => st.browserW);
@@ -138,7 +171,7 @@ export function Shell() {
   return (
     <View style={[s.app, { paddingTop: insets.top }]}>
       {menuBar && <MenuBar />}
-      <TopBar />
+      {(!pagePanel || pagePanel === 'mixer') && <TopBar />}
       {/* A docked panel takes its height from the arrangement, so the tracks above stay visible and scrollable. */}
       <View style={s.row}>
         {browser && (
@@ -149,15 +182,23 @@ export function Shell() {
             <View {...edge} accessibilityLabel="Browserbreite ziehen" style={[s.edge, web({ touchAction: 'none', cursor: 'ew-resize' })]} />
           </View>
         )}
-        <View style={[s.main, docked && { marginBottom: (layout.height ?? 0) + (floatBar ? bottomH : 0) }]}>
-          <BarInsetContext.Provider value={floatBar && !docked ? bottomH : 0}>{view === 'arrange' ? <ArrangeView /> : <SessionView />}</BarInsetContext.Provider>
-          <PromptBar />
-        </View>
+        {pagePanel ? (
+          <View style={[s.main, { backgroundColor: C.bg2, paddingBottom: insets.bottom + TAB_BAR_EXTRA }]}>
+            <SheetPlace.Provider value={PAGE_PLACE}>{panelBody(pagePanel)}</SheetPlace.Provider>
+          </View>
+        ) : (
+          <View style={[s.main, docked && { marginBottom: (layout.height ?? 0) + (floatBar ? bottomH : 0) }]}>
+            <BarInsetContext.Provider value={floatBar && !docked ? bottomH : 0}>{view === 'arrange' ? <ArrangeView /> : <SessionView />}</BarInsetContext.Provider>
+            <PromptBar />
+          </View>
+        )}
       </View>
       {/* On a phone the bar floats over the bottom of the content (frosted glass needs something behind it to blur). */}
-      <View onLayout={(e) => setBottomH(e.nativeEvent.layout.height)} pointerEvents="box-none" style={floatBar && bottomH > 0 ? { marginTop: -bottomH, zIndex: 5 } : undefined}>
-        <BottomBar />
-      </View>
+      {!pagePanel && (
+        <View onLayout={(e) => setBottomH(e.nativeEvent.layout.height)} pointerEvents="box-none" style={floatBar && bottomH > 0 ? { marginTop: -bottomH, zIndex: 5 } : undefined}>
+          <BottomBar />
+        </View>
+      )}
 
       {open && (
         <View style={[s.overlay, docked ? { left: layout.detail ? browserW : 0, right: 0, bottom: bottomH, height: layout.height } : { top: menuBar ? MENU_BAR_H : 0, left: 0, right: 0, bottom: 0 }]} pointerEvents="box-none">
@@ -167,7 +208,7 @@ export function Shell() {
             <View
               style={[
                 s.sheet,
-                docked ? s.sheetDocked : layout.center ? [s.dialog, { maxHeight: Math.round(height * 0.86) }] : { paddingTop: insets.top, paddingBottom: insets.bottom },
+                docked ? s.sheetDocked : layout.center ? [s.dialog, { maxHeight: Math.round(height * 0.86) }] : { paddingTop: insets.top, paddingBottom: insets.bottom + TAB_BAR_EXTRA },
                 layout.detail ? { flex: 1, borderTopLeftRadius: 0 } : { width: layout.width },
               ]}
             >
@@ -176,26 +217,7 @@ export function Shell() {
                   <View style={s.gripPill} />
                 </View>
               )}
-              {panel === 'library' && <LibraryPanel />}
-              {panel === 'mixer' && <MixerPanel />}
-              {panel === 'projects' && <ProjectsPanel />}
-              {panel === 'clip' && <ClipPanel />}
-              {panel === 'track' && <TrackPanel />}
-              {panel === 'export' && <ExportPanel />}
-              {panel === 'piano' && <PianoRollPanel />}
-              {panel === 'instrument' && <InstrumentPanel />}
-              {panel === 'devices' && <DevicePanel />}
-              {panel === 'notefx' && <NoteFxPanel />}
-              {panel === 'automation' && <AutomationPanel />}
-              {panel === 'arranger' && <ArrangerPanel />}
-              {panel === 'markers' && <MarkersPanel />}
-              {panel === 'shortcuts' && <ShortcutsPanel />}
-              {panel === 'menu' && <MenuPanel />}
-              {panel === 'slice' && <SlicePanel />}
-              {panel === 'record' && <RecordPanel />}
-              {panel === 'midi' && <MidiPanel />}
-              {panel === 'eleven' && <ElevenPanel />}
-              {panel === 'community' && <CommunityPanel />}
+              {panelBody(panel)}
             </View>
           </View>
         </View>
@@ -217,7 +239,7 @@ export function Shell() {
       </View>
       <CallDock />
       <IncomingCall top={insets.top + 8} />
-      <ExportProgressCard bottom={96 + insets.bottom} />
+      <ExportProgressCard bottom={96 + insets.bottom + TAB_BAR_EXTRA} />
       <SampleDragGhost />
       <ContextMenuHost />
       <FileDropHost />

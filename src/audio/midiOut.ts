@@ -28,6 +28,8 @@ class MidiOutBus {
   private allow: (trackId: string) => boolean = () => true;
   /** Notes played by hand that are still held: "channel:pitch". */
   private held = new Set<string>();
+  /** Note-on messages of the playing song handed to the port since the app started (the MIDI panel shows it: 0 after a play means nothing was sent). */
+  sentNotes = 0;
   /** Shift of every scheduled note against the audio in ms (negative = earlier). */
   private offsetMs = 0;
 
@@ -64,6 +66,7 @@ class MidiOutBus {
     const until = clock.now() + (hidden ? HIDDEN_HORIZON : HORIZON) + Math.max(0, -this.offsetMs) / 1000;
     for (const e of this.queue.take(until, this.allow)) {
       const delay = Math.max(0, clock.msUntil(e.time) + this.offsetMs);
+      if (e.kind === 'on') this.sentNotes++;
       this.emit(e.kind === 'on' ? noteOnBytes(e.channel, e.pitch, e.velocity) : noteOffBytes(e.channel, e.pitch), delay);
     }
     if (!this.queue.busy && this.timer) {

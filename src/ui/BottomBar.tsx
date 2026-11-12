@@ -232,7 +232,7 @@ export function BottomBar() {
 
   if (small) {
     return (
-      <View style={[s.phone, { paddingBottom: 6 + insets.bottom }]}>
+      <View pointerEvents="box-none" style={[s.phone, { paddingBottom: 6 + insets.bottom }]}>
         {arrange && (
           // The tools of the moment scroll sideways when they do not fit (the edge fade shows there is more).
           <View style={s.pToolRow}>
@@ -243,17 +243,6 @@ export function BottomBar() {
               {trackTools.length > 0 && <Gap />}
               {trackTools}
             </ScrollView>
-            <View pointerEvents="none" style={s.fade}>
-              <Svg width="100%" height="100%">
-                <Defs>
-                  <LinearGradient id="bar-fade" x1="0" y1="0" x2="1" y2="0">
-                    <Stop offset="0" stopColor={C.bg} stopOpacity={0} />
-                    <Stop offset="1" stopColor={C.bg} stopOpacity={1} />
-                  </LinearGradient>
-                </Defs>
-                <Rect width="100%" height="100%" fill="url(#bar-fade)" />
-              </Svg>
-            </View>
           </View>
         )}
         <Glass style={s.pNavGlass}>
@@ -302,7 +291,7 @@ const s = StyleSheet.create({
   off: { opacity: 0.35 },
 
   // Phone
-  phone: { paddingTop: 6, paddingHorizontal: 10, gap: 8, backgroundColor: C.bg, zIndex: 5 },
+  phone: { paddingTop: 6, paddingHorizontal: 10, gap: 8, zIndex: 5 },
   pToolRow: { minWidth: 0 },
   pScroll: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 24 },
   glass: { overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)', backgroundColor: 'rgba(40,40,46,0.55)' },

@@ -42,7 +42,7 @@ import { RecordPanel } from './RecordPanel';
 import { ElevenPanel } from './ElevenPanel';
 import { MidiPanel } from './MidiPanel';
 import { bootMidi } from '../lib/midiControl';
-import { useAppDims, useSmall } from './hooks';
+import { BarInsetContext, useAppDims, useSmall } from './hooks';
 import { browserWidth, clampScale, fullHeight, placementFor } from './sheetLayout';
 import { useDrag, web } from './drag';
 import { SheetPlace } from './Sheet';
@@ -76,6 +76,7 @@ function Shell() {
   const small = useSmall();
   const menuBar = Platform.OS === 'web' && !small;
   const [bottomH, setBottomH] = useState(0);
+  const floatBar = useSmall();
   const close = () => setState({ panel: 'none' });
   const windows = useStore((st) => st.windows);
   // Wide screens: the plugin panels float as windows instead of opening as a sheet (see the effect below).
@@ -147,12 +148,13 @@ function Shell() {
             <View {...edge} accessibilityLabel="Browserbreite ziehen" style={[s.edge, web({ touchAction: 'none', cursor: 'ew-resize' })]} />
           </View>
         )}
-        <View style={[s.main, docked && { marginBottom: layout.height }]}>
-          {view === 'arrange' ? <ArrangeView /> : <SessionView />}
+        <View style={[s.main, docked && { marginBottom: (layout.height ?? 0) + (floatBar ? bottomH : 0) }]}>
+          <BarInsetContext.Provider value={floatBar && !docked ? bottomH : 0}>{view === 'arrange' ? <ArrangeView /> : <SessionView />}</BarInsetContext.Provider>
           <PromptBar />
         </View>
       </View>
-      <View onLayout={(e) => setBottomH(e.nativeEvent.layout.height)}>
+      {/* On a phone the bar floats over the bottom of the content (frosted glass needs something behind it to blur). */}
+      <View onLayout={(e) => setBottomH(e.nativeEvent.layout.height)} pointerEvents="box-none" style={floatBar && bottomH > 0 ? { marginTop: -bottomH, zIndex: 5 } : undefined}>
         <BottomBar />
       </View>
 

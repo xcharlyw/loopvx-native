@@ -15,7 +15,7 @@ import { AUTO_ORDER, deviceAutoParams, laneOf, paramDef } from '../lib/automatio
 import type { AutoParam } from '../types';
 import { AutomationCurve } from './AutomationCurve';
 import { Fader } from './Fader';
-import { usePlayhead, useSmall } from './hooks';
+import { useBarInset, usePlayhead, useSmall } from './hooks';
 import { Plus } from './icons';
 import { Mono, MsButton, ROW_SLOP, Txt } from './kit';
 import { layoutPx, tapX } from './events';
@@ -143,7 +143,8 @@ export function ArrangeView() {
   // Open automation lanes: which parameter's curve shows under which track.
   const [lanes, setLanes] = useState<Record<string, AutoParam>>({});
   const openLanes = autoMode ? 0 : project.tracks.filter((t) => lanes[t.id]).length;
-  const bodyH = Math.max(viewportH, project.tracks.length * rowH + openLanes * LANE_H + ADD_ROW_H + BOTTOM_PAD);
+  const barInset = useBarInset();
+  const bodyH = Math.max(viewportH, project.tracks.length * rowH + openLanes * LANE_H + ADD_ROW_H + BOTTOM_PAD + barInset);
   const toggleLane = (t: Track) =>
     setLanes((m) => {
       const next = { ...m };

@@ -5,7 +5,7 @@ import { engine } from '../audio/engine';
 import { placeSample, sceneToArrangement } from '../lib/actions';
 import { setSlot, trackKind } from '../lib/project';
 import { errorText, getState, setState, toast, updateProject, useStore } from '../lib/store';
-import { useEngine, useSmall } from './hooks';
+import { useBarInset, useEngine, useSmall } from './hooks';
 import { Play, Stop, TimelineIcon } from './icons';
 import { Btn, IconBtn, Spacer, Txt } from './kit';
 
@@ -27,6 +27,7 @@ function PulseDot() {
 }
 
 export function SessionView() {
+  const barInset = useBarInset();
   const project = useStore((st) => st.project);
   const samples = useStore((st) => st.samples);
   const armedSampleId = useStore((st) => st.armedSampleId);
@@ -60,7 +61,7 @@ export function SessionView() {
   };
 
   return (
-    <ScrollView style={s.session} contentContainerStyle={{ padding: 12, paddingBottom: 76 }}>
+    <ScrollView style={s.session} contentContainerStyle={{ padding: 12, paddingBottom: 76 + barInset }}>
       <View style={[s.row, { marginBottom: 10 }]}>
         <Txt style={s.hint}>{armed ? `Tippe auf einen Slot für „${armed.name}“` : 'Clips starten immer auf den nächsten Takt.'}</Txt>
         <Spacer />

@@ -57,7 +57,9 @@ export const Export = (p: P) => (
 );
 export const LibraryIcon = (p: P) => (
   <Icon {...p}>
-    <Path d="M4 4v16M8 4v16M13 4l5 16" />
+    <Path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    <Circle cx="10.5" cy="15" r="1.3" fill="currentColor" />
+    <Path d="M11.8 15v-4l3 .8" />
   </Icon>
 );
 export const Mixer = (p: P) => (

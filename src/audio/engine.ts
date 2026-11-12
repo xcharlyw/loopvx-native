@@ -728,6 +728,8 @@ export class AudioEngine {
   fetchAudio?: (sample: Sample) => Promise<Sample | undefined>;
   /** A sample's audio was just loaded from this device (the cache keeps the least recently used out of its limit). */
   onAudioUsed?: (sampleId: string) => void;
+  /** Told when clips could not be loaded for playback (the reason is shown to the user instead of silence). */
+  onLoadFailed?: (names: string[], reason: string) => void;
 
   /** Create the AudioContext (suspended until `unlock`); enough for decoding. */
   private async ensureContext(): Promise<AudioContext> {
@@ -886,7 +888,17 @@ export class AudioEngine {
     this.project = project;
     this.mode = 'arrange';
     const ids = arrangementSampleIds(project);
-    await Promise.all([...ids].map((id) => this.loadBuffer(id).catch(() => undefined)));
+    const failed: string[] = [];
+    let reason = '';
+    await Promise.all(
+      [...ids].map((id) =>
+        this.loadBuffer(id).catch((e) => {
+          failed.push(this.samples.get(id)?.name ?? id);
+          reason ||= e instanceof Error ? e.message : String(e);
+        }),
+      ),
+    );
+    if (failed.length) this.onLoadFailed?.(failed, reason);
     this.syncMixer(project);
     const ctx = this.ctx!;
     // Stretching voices need a moment to set up on web; start a little later so they come in on time.

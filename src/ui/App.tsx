@@ -9,7 +9,7 @@ import { engine } from '../audio/engine';
 import { preparePageAudio } from '../audio/pageAudio';
 import { C } from '../constants/theme';
 import { matchesKey } from '../lib/keymap';
-import { boot, getState, setBrowserW, setState, useStore } from '../lib/store';
+import { boot, getState, setBrowserW, setState, toast, useStore } from '../lib/store';
 import { getSession, useSession } from '../lib/supabase';
 import { driveLinked } from '../lib/drive';
 import { fetchSampleAudio, noteAudioUsed, startSync, syncNow } from '../lib/sync';
@@ -294,6 +294,7 @@ export function App() {
     // back with ?code=), then Drive sync starts.
     engine.fetchAudio = fetchSampleAudio; // Drive is the master copy: missing audio is fetched from there
     engine.onAudioUsed = noteAudioUsed;
+    engine.onLoadFailed = (names, reason) => toast(`Kein Ton: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''} nicht geladen (${reason})`, 'error');
     void Promise.all([boot(), getSession()]).then(() => {
       checkLinked();
       startSync();

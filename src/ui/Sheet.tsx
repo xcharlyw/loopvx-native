@@ -19,7 +19,7 @@ export interface FloatingPlace {
   collapsed: boolean;
   onToggle: () => void;
 }
-export const SheetPlace = createContext<{ column: boolean; onClose: () => void; floating?: FloatingPlace }>({ column: false, onClose: () => setState({ panel: 'none' }) });
+export const SheetPlace = createContext<{ column: boolean; onClose: () => void; floating?: FloatingPlace; page?: boolean }>({ column: false, onClose: () => setState({ panel: 'none' }) });
 
 /** `scroll={false}`: the body is a plain box that fills the sheet, for panels that lay out their own scrolling parts (the browser). */
 export function Sheet({ title, children, compact, scroll = true }: { title: string; children: ReactNode; compact?: boolean; scroll?: boolean }) {
@@ -61,9 +61,11 @@ export function Sheet({ title, children, compact, scroll = true }: { title: stri
             <ChevronUp />
           </IconBtn>
         )}
-        <IconBtn onPress={place.onClose} accessibilityLabel={place.column ? 'Browser schließen' : 'Schließen'}>
-          <Close />
-        </IconBtn>
+        {!place.page && (
+          <IconBtn onPress={place.onClose} accessibilityLabel={place.column ? 'Browser schließen' : 'Schließen'}>
+            <Close />
+          </IconBtn>
+        )}
       </View>
       {scroll ? (
         <ScrollView style={[{ flex: 1 }, size === 'bar' && { display: 'none' }]} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">

@@ -40,7 +40,7 @@ export function TabScreen({ tab }: { tab: Tab }) {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Activity mode={focused ? 'visible' : 'hidden'}>
-        <Shell />
+        <Shell page={tab} />
       </Activity>
     </View>
   );

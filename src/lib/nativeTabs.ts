@@ -35,3 +35,6 @@ export function stateForTab(tab: Tab): Partial<Pick<AppState, 'panel' | 'view'>>
       return { panel: 'menu' };
   }
 }
+
+/** The system tab bar floats over the screen without reporting its height as a safe-area inset: screens keep this much room under their lowest controls (about the bar's height above the home indicator). */
+export const TAB_BAR_EXTRA = NATIVE_TABS ? 56 : 0;

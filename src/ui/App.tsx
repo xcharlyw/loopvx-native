@@ -42,7 +42,7 @@ import { RecordPanel } from './RecordPanel';
 import { ElevenPanel } from './ElevenPanel';
 import { MidiPanel } from './MidiPanel';
 import { bootMidi } from '../lib/midiControl';
-import { NATIVE_TABS } from '../lib/nativeTabs';
+import { NATIVE_TABS, TAB_BAR_EXTRA } from '../lib/nativeTabs';
 import { BarInsetContext, useAppDims, useSmall } from './hooks';
 import { browserWidth, clampScale, fullHeight, placementFor } from './sheetLayout';
 import { useDrag, web } from './drag';
@@ -167,7 +167,7 @@ export function Shell() {
             <View
               style={[
                 s.sheet,
-                docked ? s.sheetDocked : layout.center ? [s.dialog, { maxHeight: Math.round(height * 0.86) }] : { paddingTop: insets.top, paddingBottom: insets.bottom },
+                docked ? s.sheetDocked : layout.center ? [s.dialog, { maxHeight: Math.round(height * 0.86) }] : { paddingTop: insets.top, paddingBottom: insets.bottom + TAB_BAR_EXTRA },
                 layout.detail ? { flex: 1, borderTopLeftRadius: 0 } : { width: layout.width },
               ]}
             >
@@ -217,7 +217,7 @@ export function Shell() {
       </View>
       <CallDock />
       <IncomingCall top={insets.top + 8} />
-      <ExportProgressCard bottom={96 + insets.bottom} />
+      <ExportProgressCard bottom={96 + insets.bottom + TAB_BAR_EXTRA} />
       <SampleDragGhost />
       <ContextMenuHost />
       <FileDropHost />

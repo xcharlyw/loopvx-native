@@ -1,6 +1,8 @@
 import { Stack } from 'expo-router';
 import Head from 'expo-router/head';
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
+import * as SystemUI from 'expo-system-ui';
+import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { C } from '../constants/theme';
 import { NATIVE_TABS } from '../lib/nativeTabs';
@@ -15,6 +17,10 @@ const TABS = [
 ] as const;
 
 export default function RootLayout() {
+  // The window behind the screens is dark too: no white flash while a tab or the app opens.
+  useEffect(() => {
+    if (Platform.OS !== 'web') void SystemUI.setBackgroundColorAsync(C.bg).catch(() => undefined);
+  }, []);
   // iPhone: the system tab bar (iOS' own, liquid glass on iOS 26). The app (sign-in, boot, sync) wraps it, so the bar only exists once signed in.
   if (NATIVE_TABS) {
     return (

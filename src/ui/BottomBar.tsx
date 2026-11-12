@@ -14,6 +14,7 @@ import { MAX_ZOOM, MIN_ZOOM } from './ArrangeView';
 import { commandById, isMac } from './commands';
 import { confirmDestructive } from './confirm';
 import { AutoIcon, Check, DrawIcon, LoopIcon, Metronome, MuteIcon, Copy, GridIcon, Mixer, More, Pencil, Redo, Scissors, Sparkle, TimelineIcon, Trash, Undo, Users, ZoomIn, ZoomOut } from './icons';
+import { NATIVE_TABS } from '../lib/nativeTabs';
 import { totalUnread, useSocial } from '../lib/social';
 import { updateProject, setMetronome, getState } from '../lib/store';
 import { addMarker } from '../lib/markers';
@@ -289,7 +290,7 @@ export function BottomBar() {
 
   if (small) {
     return (
-      <View pointerEvents="box-none" style={[s.phone, { paddingBottom: 6 + insets.bottom }]}>
+      <View pointerEvents="box-none" style={[s.phone, { paddingBottom: NATIVE_TABS ? 6 : 6 + insets.bottom }]}>
         {arrange && (
           // The tools of the moment scroll sideways when they do not fit (the edge fade shows there is more).
           <View style={s.pToolRow}>
@@ -302,6 +303,7 @@ export function BottomBar() {
             </ScrollView>
           </View>
         )}
+        {!NATIVE_TABS && (
         <View ref={pillRef} collapsable={false}>
           <Glass style={s.pNavGlass} handlers={swipe.panHandlers}>
             {navItems.map((it, i) => (
@@ -309,6 +311,7 @@ export function BottomBar() {
             ))}
           </Glass>
         </View>
+        )}
       </View>
     );
   }

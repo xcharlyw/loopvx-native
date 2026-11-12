@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View }
 import { C, font, mono } from '../constants/theme';
 import { formatBarPosition } from '../audio/timing';
 import { uid } from '../lib/project';
+import { NATIVE_TABS } from '../lib/nativeTabs';
 import { errorText, setState, toast, useStore } from '../lib/store';
 import { db } from '../storage/db';
 import { GENRES, ideaText, requestLyrics, type Genre, type LyricIdea } from '../lib/lyrics';
@@ -294,6 +295,12 @@ export function PromptBar() {
         <Pressable accessibilityRole="button" accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })} style={s.fabRound}>
           <Sparkle size={18} />
         </Pressable>
+        {NATIVE_TABS && (
+          <Pressable accessibilityRole="button" accessibilityLabel="AI Vocals" onPress={() => setOpen(true)} style={[s.fabRound, s.fabMain]}>
+            <Sparkle size={16} color={C.accentInk} />
+            <Txt style={[font(700), { color: C.accentInk, fontSize: 13 }]}>Vocals</Txt>
+          </Pressable>
+        )}
       </View>
     ) : (
       <View style={[s.fab, { flexDirection: 'row', gap: 8 }]}>

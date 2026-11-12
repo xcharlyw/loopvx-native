@@ -42,6 +42,7 @@ import { RecordPanel } from './RecordPanel';
 import { ElevenPanel } from './ElevenPanel';
 import { MidiPanel } from './MidiPanel';
 import { bootMidi } from '../lib/midiControl';
+import { NATIVE_TABS } from '../lib/nativeTabs';
 import { BarInsetContext, useAppDims, useSmall } from './hooks';
 import { browserWidth, clampScale, fullHeight, placementFor } from './sheetLayout';
 import { useDrag, web } from './drag';
@@ -65,7 +66,7 @@ const BROWSER_PLACE = { column: true, onClose: () => setState({ browserOpen: fal
 
 const WINDOW_PANELS: Record<WinId, ReactNode> = { instrument: <InstrumentPanel />, devices: <DevicePanel />, notefx: <NoteFxPanel /> };
 
-function Shell() {
+export function Shell() {
   const view = useStore((st) => st.view);
   const panel = useStore((st) => st.panel);
   const sheetSize = useStore((st) => st.sheetSize);
@@ -76,7 +77,7 @@ function Shell() {
   const small = useSmall();
   const menuBar = Platform.OS === 'web' && !small;
   const [bottomH, setBottomH] = useState(0);
-  const floatBar = useSmall();
+  const floatBar = useSmall() && !NATIVE_TABS;
   const close = () => setState({ panel: 'none' });
   const windows = useStore((st) => st.windows);
   // Wide screens: the plugin panels float as windows instead of opening as a sheet (see the effect below).
@@ -271,7 +272,8 @@ function ZoomBox({ children }: { children: ReactNode }) {
   return <View style={zoomed}>{children}</View>;
 }
 
-export function App() {
+/** `signedIn` replaces the usual single screen once Drive is linked (the iPhone's system tab bar puts its tabs there). */
+export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
   const ready = useStore((st) => st.ready);
   const [fontsLoaded] = useFonts({
     Inter_400Regular,
@@ -321,9 +323,11 @@ export function App() {
       {ready && fontsLoaded && linked === false ? (
         <SignInGate onDone={() => { checkLinked(); void syncNow(); }} />
       ) : ready && fontsLoaded && linked ? (
-        <ZoomBox>
-          <Shell />
-        </ZoomBox>
+        signedIn ?? (
+          <ZoomBox>
+            <Shell />
+          </ZoomBox>
+        )
       ) : (
         <View style={s.app} />
       )}

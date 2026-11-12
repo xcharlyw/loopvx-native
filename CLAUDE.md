@@ -950,6 +950,15 @@ credentials are his): an Expo account, the Apple Developer Program (99 $/year), 
 first build registers) and its number is the `asc_app_id`. Before the first sign-in works in the
 app: add `loopvxnative://auth-callback` to the Supabase project's Auth → URL Configuration → Redirect URLs (`signIn` in supabase.ts uses it natively). Web-only parts stay off natively: video calls, push, Splice, the live scope.
 
+## iPhone: the system tab bar (NativeTabs)
+
+Karl: "the original iOS menu". On an iPhone (`NATIVE_TABS` in `lib/nativeTabs.ts`: iOS and not iPad) the root layout (`src/app/_layout.tsx`) renders expo-router's `NativeTabs` (UITabBarController, liquid glass on iOS 26)
+with five tabs: **Arrange** (`index`), **Session**, **Mixer**, **Library**, **Menü** (routes `session`, `mixer`, `library`, `menu`; on other platforms those routes redirect to `/`). `App` takes the tabs as `signedIn`, so
+sign-in, boot and sync wrap the bar and it only exists once signed in. The app stays one `Shell` driven by the store: `TabScreen` renders it only in the focused tab, a tab press sets the state (`stateForTab`: view or panel),
+and a state change that belongs to another tab (a sheet closed, a command opening the mixer) moves the bar (`tabOfState`, null while some other sheet is open so the tab stays). The in-app glass pill (`BottomBar`, with swipe across it and
+`expo-glass-effect`) is only used where there is no system bar (web, Android, iPad); with the system bar the BottomBar is just the tool row, AI Vocals is the round pill bottom right again and Chat is the top-right pill.
+**Never run on a device** (no iOS in the sandbox): the tab bar's inset (does content sit above it or under it?), the remount of `Shell` on every tab switch (scroll position of the arrangement is lost) and the SF symbols are untried.
+
 ## Not done yet
 
 App Store build (EAS; never tested on a real device natively; the effect graph and sample instrument

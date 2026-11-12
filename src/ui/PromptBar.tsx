@@ -295,12 +295,10 @@ export function PromptBar() {
         <Pressable accessibilityRole="button" accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })} style={s.fabRound}>
           <Sparkle size={18} />
         </Pressable>
-        {NATIVE_TABS && (
-          <Pressable accessibilityRole="button" accessibilityLabel="AI Vocals" onPress={() => setOpen(true)} style={[s.fabRound, s.fabMain]}>
-            <Sparkle size={16} color={C.accentInk} />
-            <Txt style={[font(700), { color: C.accentInk, fontSize: 13 }]}>Vocals</Txt>
-          </Pressable>
-        )}
+        <Pressable accessibilityRole="button" accessibilityLabel="AI Vocals" onPress={() => setOpen(true)} style={[s.fabRound, s.fabMain]}>
+          <Sparkle size={16} color={C.accentInk} />
+          <Txt style={[font(700), { color: C.accentInk, fontSize: 13 }]}>Vocals</Txt>
+        </Pressable>
       </View>
     ) : (
       <View style={[s.fab, { flexDirection: 'row', gap: 8 }]}>

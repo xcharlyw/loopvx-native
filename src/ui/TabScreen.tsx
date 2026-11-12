@@ -2,9 +2,9 @@ import { Activity, useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { router, useIsFocused, usePathname } from 'expo-router';
 import { C } from '../constants/theme';
-import { stateForTab, tabOfPath, tabOfState, tabPath, type Tab } from '../lib/nativeTabs';
-import { engine } from '../audio/engine';
-import { getState, setState, useStore } from '../lib/store';
+import { tabOfPath, tabOfState, tabPath, type Tab } from '../lib/nativeTabs';
+import { applyTab } from '../lib/tabActions';
+import { getState, useStore } from '../lib/store';
 import { Shell } from './App';
 
 /**
@@ -22,12 +22,7 @@ export function TabScreen({ tab }: { tab: Tab }) {
   // Tab pressed: make the state agree with it (a no-op when it already does).
   useEffect(() => {
     if (!focused || tabOfState(getState()) === tab) return;
-    const next = stateForTab(tab);
-    if (next.view && next.view !== getState().view) {
-      engine.stop();
-      setState({ armedSampleId: null });
-    }
-    setState(next);
+    applyTab(tab);
   }, [focused, tab]);
 
   // The state moved to another tab's view or panel: move the tab bar. Only a change of the state counts (reading focus and path from the

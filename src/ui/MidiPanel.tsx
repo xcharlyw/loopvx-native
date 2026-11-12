@@ -4,6 +4,8 @@ import { midiBluetooth, showBluetoothMidi } from '../lib/midiAccess';
 import { chooseMidiOutput, disableMidi, enableMidi, midiPanic, setMidiOutOffset, startLearn, testMidiOutput } from '../lib/midiControl';
 import { CC_TARGETS, DEFAULT_CC_MAP, ccOf } from '../lib/midiIn';
 import { midiOutOf } from '../audio/midiOutMath';
+import { midiOut } from '../audio/midiOut';
+import { useEngine } from './hooks';
 import { trackKind } from '../lib/project';
 import { errorText, setCcMap, toast, useStore } from '../lib/store';
 import { Btn, Chip, Section, Txt } from './kit';
@@ -20,6 +22,7 @@ export function MidiPanel() {
   const ccMap = useStore((st) => st.ccMap);
   const track = useStore((st) => st.project.tracks.find((t) => t.id === st.selectedTrackId));
   const sending = useStore((st) => st.project.tracks.filter((t) => midiOutOf(t)).map((t) => `${t.name} (Kanal ${midiOutOf(t)!.channel})`).join(', '));
+  const sentNotes = useEngine(() => midiOut.sentNotes);
   const playsTrack = track && trackKind(track) === 'midi' ? track.name : null;
   const native = Platform.OS !== 'web';
   const testChannel = midiOutOf(track)?.channel ?? 1;
@@ -107,6 +110,7 @@ export function MidiPanel() {
                     +5
                   </Btn>
                 </View>
+                <Txt style={s.note}>{`Vom Song gesendet: ${sentNotes} Noten (seit dem App-Start). Bleibt die Zahl nach „Play“ gleich, kommt von der Spur nichts an: Spur → „Externes Gerät“ an, Spur nicht stumm, MIDI-Clip mit Noten.`}</Txt>
                 <Txt style={s.note}>Klingt der Synth hinter dem Beat, stelle „früher“ ein (Hardware und Bluetooth antworten etwas verzögert), klingt er zu früh, „später“.</Txt>
               </>
             )}

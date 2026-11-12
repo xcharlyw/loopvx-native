@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { C } from '../constants/theme';
 import { NATIVE_TABS } from '../lib/nativeTabs';
+import { totalUnread, useSocial } from '../lib/social';
 import { App } from '../ui/App';
 
 const TABS = [
@@ -13,10 +14,11 @@ const TABS = [
   { name: 'session', label: 'Session', sf: 'square.grid.2x2' },
   { name: 'mixer', label: 'Mixer', sf: 'slider.vertical.3' },
   { name: 'library', label: 'Library', sf: 'folder' },
-  { name: 'menu', label: 'Menü', sf: 'line.3.horizontal' },
+  { name: 'community', label: 'Chat', sf: 'bubble.left.and.bubble.right' },
 ] as const;
 
 export default function RootLayout() {
+  const unread = useSocial((st) => totalUnread(st));
   // The window behind the screens is dark too: no white flash while a tab or the app opens.
   useEffect(() => {
     if (Platform.OS !== 'web') void SystemUI.setBackgroundColorAsync(C.bg).catch(() => undefined);
@@ -31,6 +33,7 @@ export default function RootLayout() {
               <NativeTabs.Trigger key={t.name} name={t.name}>
                 <NativeTabs.Trigger.Icon sf={t.sf} />
                 <NativeTabs.Trigger.Label>{t.label}</NativeTabs.Trigger.Label>
+                {t.name === 'community' && <NativeTabs.Trigger.Badge hidden={unread <= 0}>{unread > 9 ? '9+' : String(unread)}</NativeTabs.Trigger.Badge>}
               </NativeTabs.Trigger>
             ))}
             <NativeTabs.Trigger name="splice-callback" hidden />

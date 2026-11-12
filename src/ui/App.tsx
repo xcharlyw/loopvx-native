@@ -109,8 +109,8 @@ export function Shell({ page }: { page?: Tab } = {}) {
   const menuBar = Platform.OS === 'web' && !small;
   const [bottomH, setBottomH] = useState(0);
   const floatBar = useSmall() && !NATIVE_TABS;
-  // iPhone system tab bar: Mixer, Library and Menü are pages of their own (nothing behind them), not sheets over the arrangement.
-  const pagePanel = page === 'mixer' || page === 'library' || page === 'menu' ? page : null;
+  // iPhone system tab bar: Mixer, Library and Chat are pages of their own (nothing behind them), not sheets over the arrangement.
+  const pagePanel = page === 'mixer' || page === 'library' || page === 'community' ? page : null;
   const close = () => setState({ panel: 'none' });
   const windows = useStore((st) => st.windows);
   // Wide screens: the plugin panels float as windows instead of opening as a sheet (see the effect below).
@@ -171,7 +171,7 @@ export function Shell({ page }: { page?: Tab } = {}) {
   return (
     <View style={[s.app, { paddingTop: insets.top }]}>
       {menuBar && <MenuBar />}
-      {!pagePanel && <TopBar />}
+      {(!pagePanel || pagePanel === 'mixer') && <TopBar />}
       {/* A docked panel takes its height from the arrangement, so the tracks above stay visible and scrollable. */}
       <View style={s.row}>
         {browser && (

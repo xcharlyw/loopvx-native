@@ -4,8 +4,8 @@ import type { AppState } from './store';
 /** iPhones use the system tab bar (UITabBarController, liquid glass); web, Android and iPad keep the in-app layout. */
 export const NATIVE_TABS = Platform.OS === 'ios' && !(Platform as { isPad?: boolean }).isPad;
 
-export type Tab = 'arrange' | 'session' | 'mixer' | 'library' | 'menu';
-export const TABS: Tab[] = ['arrange', 'session', 'mixer', 'library', 'menu'];
+export type Tab = 'arrange' | 'session' | 'mixer' | 'library' | 'community';
+export const TABS: Tab[] = ['arrange', 'session', 'mixer', 'library', 'community'];
 
 /** The route of a tab (arrange is the index route). */
 export const tabPath = (tab: Tab): string => (tab === 'arrange' ? '/' : `/${tab}`);
@@ -15,7 +15,7 @@ export const tabOfPath = (path: string): Tab => (TABS.find((t) => t !== 'arrange
 export function tabOfState(st: Pick<AppState, 'panel' | 'view'>): Tab | null {
   if (st.panel === 'mixer') return 'mixer';
   if (st.panel === 'library') return 'library';
-  if (st.panel === 'menu') return 'menu';
+  if (st.panel === 'community') return 'community';
   if (st.panel !== 'none') return null;
   return st.view === 'session' ? 'session' : 'arrange';
 }
@@ -31,8 +31,8 @@ export function stateForTab(tab: Tab): Partial<Pick<AppState, 'panel' | 'view'>>
       return { panel: 'mixer' };
     case 'library':
       return { panel: 'library' };
-    case 'menu':
-      return { panel: 'menu' };
+    case 'community':
+      return { panel: 'community' };
   }
 }
 

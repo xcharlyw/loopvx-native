@@ -44,7 +44,8 @@ export function PromptBar() {
   const { width, height } = useAppDims();
   const small = useSmall();
   const panelOpen = useStore((st) => st.panel !== 'none');
-  const [open, setOpen] = useState(false);
+  const open = useStore((st) => st.vocalsOpen);
+  const setOpen = (v: boolean) => setState({ vocalsOpen: v });
   // One extra section at a time below the essentials (prompt, text, length, preset): a phone sees no chip wall.
   const [section, setSection] = useState<Section | null>(null);
   const [prompt, setPrompt] = useState('');
@@ -292,10 +293,6 @@ export function PromptBar() {
       <View style={[s.fab, s.fabSm]}>
         <Pressable accessibilityRole="button" accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })} style={s.fabRound}>
           <Sparkle size={18} />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="AI Vocals" onPress={() => setOpen(true)} style={[s.fabRound, s.fabMain]}>
-          <Sparkle size={16} color={C.accentInk} />
-          <Txt style={[font(700), { color: C.accentInk, fontSize: 13 }]}>Vocals</Txt>
         </Pressable>
       </View>
     ) : (

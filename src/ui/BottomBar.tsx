@@ -11,7 +11,10 @@ import { redo, selectedClipIds, setClipSelection, setState, undo, useStore } fro
 import { MAX_ZOOM, MIN_ZOOM } from './ArrangeView';
 import { commandById, isMac } from './commands';
 import { confirmDestructive } from './confirm';
-import { AutoIcon, Check, DrawIcon, MuteIcon, Copy, GridIcon, Mixer, More, Pencil, Redo, Scissors, TimelineIcon, Trash, Undo, ZoomIn, ZoomOut } from './icons';
+import { AutoIcon, Check, DrawIcon, LoopIcon, Metronome, MuteIcon, Copy, GridIcon, Mixer, More, Pencil, Redo, Scissors, Sparkle, TimelineIcon, Trash, Undo, Users, ZoomIn, ZoomOut } from './icons';
+import { totalUnread, useSocial } from '../lib/social';
+import { updateProject, setMetronome, getState } from '../lib/store';
+import { addMarker } from '../lib/markers';
 import { useAppDims, useSmall } from './hooks';
 import { Txt } from './kit';
 
@@ -96,11 +99,18 @@ function Glass({ children, style, radius = 28 }: { children: ReactNode; style?: 
 }
 
 /** One icon of the glass tab bar: the open one sits in a lit pill, like iOS' tab bar. */
-function NavItem({ label, caption, icon, on, disabled, onPress }: { label: string; caption: string; icon: (color: string, size: number) => ReactNode; on?: boolean; disabled?: boolean; onPress: () => void }) {
+function NavItem({ label, caption, icon, on, disabled, badge, onPress }: { label: string; caption: string; badge?: number; icon: (color: string, size: number) => ReactNode; on?: boolean; disabled?: boolean; onPress: () => void }) {
   const color = on ? C.accent : C.text;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!on, disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.nav, on && s.navOn, pressed && { opacity: 0.7 }, disabled && s.off]}>
-      {icon(color, 24)}
+      <View>
+        {icon(color, 24)}
+        {badge ? (
+          <View style={s.navBadge}>
+            <Txt style={s.navBadgeText}>{badge > 9 ? '9+' : badge}</Txt>
+          </View>
+        ) : null}
+      </View>
       <Txt numberOfLines={1} style={[s.navCap, { color: on ? C.accent : C.muted }]}>
         {caption}
       </Txt>
@@ -156,7 +166,9 @@ export function BottomBar() {
   const wide = useAppDims().width >= 1000;
   const selection = useSelectionText();
   const [hint, setHint] = useState<string | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const vocalsOpen = useStore((st) => st.vocalsOpen);
+  const communityOpen = useStore((st) => st.panel === 'community');
+  const unread = useSocial((st) => totalUnread(st));
   const mode: Mode = small ? 'phone' : 'desk';
   const arrange = view === 'arrange';
 
@@ -191,6 +203,16 @@ export function BottomBar() {
     t({ label: 'Automations-Modus', caption: 'Automation', cmd: 'autoMode', on: autoMode, icon: (c, z) => <AutoIcon size={z} color={c} />, onPress: () => setState({ autoMode: !autoMode }) }),
     t({ label: 'Zeichenmodus', caption: 'Zeichnen', cmd: 'drawMode', on: drawMode, icon: (c, z) => <DrawIcon size={z} color={c} />, onPress: () => setState({ drawMode: !drawMode }) }),
   ];
+  // Phone, arrangement: the everyday tools (the selection / automation / draw modes live in the menu and on the desktop bar).
+  const loopOn = useStore((st) => st.project.loop.enabled);
+  const metroOn = useStore((st) => st.metronome);
+  const general = [
+    t({ label: 'Rückgängig', caption: 'Zurück', disabled: !canUndo, icon: (c, z) => <Undo size={z} color={c} />, onPress: undo }),
+    t({ label: 'Wiederholen', caption: 'Vor', disabled: !canRedo, icon: (c, z) => <Redo size={z} color={c} />, onPress: redo }),
+    t({ label: 'Loop an / aus', caption: 'Loop', cmd: 'loop', on: loopOn, icon: (c, z) => <LoopIcon size={z} color={c} />, onPress: () => updateProject((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } })) }),
+    t({ label: 'Metronom', caption: 'Metronom', cmd: 'metronome', on: metroOn, icon: (c, z) => <Metronome size={z} color={c} />, onPress: () => setMetronome(!getState().metronome) }),
+    t({ label: 'Marker hinzufügen', caption: 'Marker', cmd: 'marker', icon: (c, z) => <Pencil size={z} color={c} />, onPress: () => updateProject((p) => addMarker(p, getState().cursor), { reschedule: false }) }),
+  ];
   const clipTools = arrange && selectedClipId
     ? [
         t({ label: clipMuted ? 'Clip einschalten' : 'Clip stummschalten', caption: 'Stumm', cmd: 'muteClip', on: clipMuted, icon: (c, z) => <MuteIcon size={z} color={c} />, onPress: toggleMuteSelectedClips }),
@@ -215,7 +237,7 @@ export function BottomBar() {
           // The tools of the moment scroll sideways when they do not fit (the edge fade shows there is more).
           <View style={s.pToolRow}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.pScroll}>
-              {modes}
+              {general}
               {clipTools.length > 0 && <Gap />}
               {clipTools}
               {trackTools.length > 0 && <Gap />}
@@ -234,30 +256,12 @@ export function BottomBar() {
             </View>
           </View>
         )}
-        {moreOpen && (
-          <Glass radius={20} style={[s.moreCard, { bottom: 78 + insets.bottom }]}>
-            {[
-              { label: 'Wiederholen', caption: 'Vor', icon: (c: string, z: number) => <Redo size={z} color={c} />, disabled: !canRedo, onPress: redo },
-              ...(arrange
-                ? [
-                    { label: 'Herauszoomen', caption: 'Zoom −', icon: (c: string, z: number) => <ZoomOut size={z} color={c} />, disabled: false, onPress: () => zoomBy(1 / 1.4) },
-                    { label: 'Hineinzoomen', caption: 'Zoom +', icon: (c: string, z: number) => <ZoomIn size={z} color={c} />, disabled: false, onPress: () => zoomBy(1.4) },
-                  ]
-                : []),
-            ].map((it) => (
-              <Pressable key={it.label} accessibilityRole="button" accessibilityLabel={it.label} disabled={it.disabled} onPress={it.onPress} style={({ pressed }) => [s.moreRow, pressed && { backgroundColor: 'rgba(255,255,255,0.1)' }, it.disabled && s.off]}>
-                {it.icon(C.text, 20)}
-                <Txt style={s.moreText}>{it.caption}</Txt>
-              </Pressable>
-            ))}
-          </Glass>
-        )}
         <Glass style={s.pNavGlass}>
-          <NavItem label="Mixer" caption="Mixer" on={mixerOpen} icon={(c, z) => <Mixer size={z} color={c} />} onPress={() => { setMoreOpen(false); setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' })); }} />
-          <NavItem label="Arrangement" caption="Arrange" on={arrange} icon={(c, z) => <TimelineIcon size={z} color={c} />} onPress={() => { setMoreOpen(false); switchView('arrange'); }} />
-          <NavItem label="Session-Grid" caption="Session" on={!arrange} icon={(c, z) => <GridIcon size={z} color={c} />} onPress={() => { setMoreOpen(false); switchView('session'); }} />
-          <NavItem label="Rückgängig" caption="Zurück" disabled={!canUndo} icon={(c, z) => <Undo size={z} color={c} />} onPress={undo} />
-          <NavItem label="Mehr" caption="Mehr" on={moreOpen} icon={(c, z) => <More size={z} color={c} />} onPress={() => setMoreOpen((v) => !v)} />
+          <NavItem label="Session-Grid" caption="Session" on={!arrange} icon={(c, z) => <GridIcon size={z} color={c} />} onPress={() => switchView('session')} />
+          <NavItem label="Arrangement" caption="Arrange" on={arrange} icon={(c, z) => <TimelineIcon size={z} color={c} />} onPress={() => switchView('arrange')} />
+          <NavItem label="Mixer" caption="Mixer" on={mixerOpen} icon={(c, z) => <Mixer size={z} color={c} />} onPress={() => setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' }))} />
+          <NavItem label="AI Vocals" caption="AI Vocals" on={vocalsOpen} icon={(c, z) => <Sparkle size={z} color={c} />} onPress={() => setState({ vocalsOpen: !vocalsOpen })} />
+          <NavItem label="Community" caption="Chat" on={communityOpen} badge={unread} icon={(c, z) => <Users size={z} color={c} />} onPress={() => setState((st) => ({ panel: st.panel === 'community' ? 'none' : 'community' }))} />
         </Glass>
       </View>
     );
@@ -306,10 +310,9 @@ const s = StyleSheet.create({
   pNavGlass: { flexDirection: 'row', alignItems: 'center', padding: 6, gap: 2 },
   nav: { flex: 1, minWidth: 0, height: 56, borderRadius: 24, alignItems: 'center', justifyContent: 'center', gap: 3 },
   navOn: { backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+  navBadge: { position: 'absolute', top: -5, right: -9, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+  navBadgeText: { ...font(700), fontSize: 10, color: C.accentInk },
   navCap: { ...font(600), fontSize: 10.5 },
-  moreCard: { position: 'absolute', right: 10, bottom: 86, padding: 6, minWidth: 150, zIndex: 10 },
-  moreRow: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 46, paddingHorizontal: 14, borderRadius: 14 },
-  moreText: { ...font(600), color: C.text, fontSize: 15 },
   pTool: { width: 62, height: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 3, backgroundColor: 'rgba(255,255,255,0.07)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.13)' },
   pGrow: { flex: 1, width: undefined, minWidth: 0 },
   pOn: { backgroundColor: 'rgba(198,255,61,0.13)', borderColor: 'rgba(198,255,61,0.45)' },

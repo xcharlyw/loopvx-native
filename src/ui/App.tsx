@@ -108,9 +108,11 @@ export function Shell({ page }: { page?: Tab } = {}) {
   const small = useSmall();
   const menuBar = Platform.OS === 'web' && !small;
   const [bottomH, setBottomH] = useState(0);
-  const floatBar = useSmall() && !NATIVE_TABS;
+  const floatBar = useSmall() && !NATIVE_TABS && !(panel === 'mixer' || panel === 'library' || panel === 'community');
   // iPhone system tab bar: Mixer, Library and Chat are pages of their own (nothing behind them), not sheets over the arrangement.
-  const pagePanel = page === 'mixer' || page === 'library' || page === 'community' ? page : null;
+  // Without the system bar the phone gets the same layout from the in-app bar: the page follows the state.
+  const inAppTabs = small && !NATIVE_TABS;
+  const pagePanel = page === 'mixer' || page === 'library' || page === 'community' ? page : inAppTabs && (panel === 'mixer' || panel === 'library' || panel === 'community') ? panel : null;
   const close = () => setState({ panel: 'none' });
   const windows = useStore((st) => st.windows);
   // Wide screens: the plugin panels float as windows instead of opening as a sheet (see the effect below).
@@ -194,9 +196,9 @@ export function Shell({ page }: { page?: Tab } = {}) {
         )}
       </View>
       {/* On a phone the bar floats over the bottom of the content (frosted glass needs something behind it to blur). */}
-      {!pagePanel && (
+      {(!pagePanel || inAppTabs) && (
         <View onLayout={(e) => setBottomH(e.nativeEvent.layout.height)} pointerEvents="box-none" style={floatBar && bottomH > 0 ? { marginTop: -bottomH, zIndex: 5 } : undefined}>
-          <BottomBar />
+          <BottomBar pillOnly={!!pagePanel} />
         </View>
       )}
 

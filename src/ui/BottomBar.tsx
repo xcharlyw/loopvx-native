@@ -13,8 +13,9 @@ import { redo, selectedClipIds, setClipSelection, setState, undo, useStore } fro
 import { MAX_ZOOM, MIN_ZOOM } from './ArrangeView';
 import { commandById, isMac } from './commands';
 import { confirmDestructive } from './confirm';
-import { AutoIcon, Check, DrawIcon, LoopIcon, Metronome, MuteIcon, Copy, GridIcon, Mixer, More, Pencil, Redo, Scissors, Sparkle, TimelineIcon, Trash, Undo, Users, ZoomIn, ZoomOut } from './icons';
-import { NATIVE_TABS, TAB_BAR_EXTRA } from '../lib/nativeTabs';
+import { AutoIcon, Check, DrawIcon, LibraryIcon, LoopIcon, Metronome, MuteIcon, Copy, GridIcon, Mixer, More, Pencil, Redo, Scissors, Sparkle, TimelineIcon, Trash, Undo, Users, ZoomIn, ZoomOut } from './icons';
+import { NATIVE_TABS, TAB_BAR_EXTRA, tabOfState, type Tab } from '../lib/nativeTabs';
+import { applyTab } from '../lib/tabActions';
 import { totalUnread, useSocial } from '../lib/social';
 import { updateProject, setMetronome, getState } from '../lib/store';
 import { addMarker } from '../lib/markers';
@@ -156,7 +157,7 @@ function useSelectionText(): string {
   });
 }
 
-export function BottomBar() {
+export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const view = useStore((s) => s.view);
   const mixerOpen = useStore((s) => s.panel === 'mixer');
   const zoom = useStore((s) => s.zoom);
@@ -242,12 +243,19 @@ export function BottomBar() {
       ]
     : [];
 
+  // The same five tabs as the iPhone's system bar: Arrange, Session, Mixer, Library, Chat (Mixer, Library and Chat are pages of their own).
+  const activeTab: Tab = useStore((st) => tabOfState(st) ?? (st.view === 'session' ? 'session' : 'arrange'));
+  const choose = (tab: Tab) => {
+    // The open page's own tab again goes back to the arrangement or the session grid.
+    if (tab === activeTab && (tab === 'mixer' || tab === 'library' || tab === 'community')) applyTab(getState().view === 'session' ? 'session' : 'arrange');
+    else applyTab(tab);
+  };
   const navItems = [
-    { label: 'Session-Grid', caption: 'Session', on: !arrange, badge: 0, icon: (c: string, z: number) => <GridIcon size={z} color={c} />, press: () => switchView('session') },
-    { label: 'Arrangement', caption: 'Arrange', on: arrange, badge: 0, icon: (c: string, z: number) => <TimelineIcon size={z} color={c} />, press: () => switchView('arrange') },
-    { label: 'Mixer', caption: 'Mixer', on: mixerOpen, badge: 0, icon: (c: string, z: number) => <Mixer size={z} color={c} />, press: () => setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' })) },
-    { label: 'AI Vocals', caption: 'AI Vocals', on: vocalsOpen, badge: 0, icon: (c: string, z: number) => <Sparkle size={z} color={c} />, press: () => setState({ vocalsOpen: !vocalsOpen }) },
-    { label: 'Community', caption: 'Chat', on: communityOpen, badge: unread, icon: (c: string, z: number) => <Users size={z} color={c} />, press: () => setState((st) => ({ panel: st.panel === 'community' ? 'none' : 'community' })) },
+    { label: 'Arrangement', caption: 'Arrange', on: activeTab === 'arrange', badge: 0, icon: (c: string, z: number) => <TimelineIcon size={z} color={c} />, press: () => choose('arrange') },
+    { label: 'Session-Grid', caption: 'Session', on: activeTab === 'session', badge: 0, icon: (c: string, z: number) => <GridIcon size={z} color={c} />, press: () => choose('session') },
+    { label: 'Mixer', caption: 'Mixer', on: activeTab === 'mixer', badge: 0, icon: (c: string, z: number) => <Mixer size={z} color={c} />, press: () => choose('mixer') },
+    { label: 'Sample-Library', caption: 'Library', on: activeTab === 'library', badge: 0, icon: (c: string, z: number) => <LibraryIcon size={z} color={c} />, press: () => choose('library') },
+    { label: 'Community', caption: 'Chat', on: activeTab === 'community', badge: unread, icon: (c: string, z: number) => <Users size={z} color={c} />, press: () => choose('community') },
   ];
   // Swipe across the bar like on iOS' tab bar: the item under the finger lights up, lifting the finger opens it.
   const pillRef = useRef<View>(null);
@@ -291,7 +299,7 @@ export function BottomBar() {
   if (small) {
     return (
       <View pointerEvents="box-none" style={[s.phone, { paddingBottom: 6 + insets.bottom + TAB_BAR_EXTRA }]}>
-        {arrange && (
+        {arrange && !pillOnly && (
           // The tools of the moment scroll sideways when they do not fit (the edge fade shows there is more).
           <View style={s.pToolRow}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.pScroll}>

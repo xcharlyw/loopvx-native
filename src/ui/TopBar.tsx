@@ -10,6 +10,7 @@ import { KEYS } from '../lib/project';
 import { setMetronome, setState, updateProject, useStore } from '../lib/store';
 import { toggleBrowser } from './commands';
 import { useEngine, usePlayhead, useSmall } from './hooks';
+import { NATIVE_TABS } from '../lib/nativeTabs';
 import { totalUnread, useSocial } from '../lib/social';
 import { Export, LibraryIcon, LoopIcon, Metronome, More, Play, Rewind, SelectArrow, Stop, Users } from './icons';
 import { Badge, IconBtn, Mono, Pill, PillGroup, Spacer, Txt, iconColor } from './kit';
@@ -118,13 +119,22 @@ export function TopBar() {
       {small && (
         <>
           <Spacer />
-          <Pill style={sm.pill} accessibilityLabel="Menü" onPress={() => setState({ panel: 'menu' })}>
-            <Txt style={{ fontSize: 16, lineHeight: 18 }}>☰</Txt>
-          </Pill>
-          {/* Icon only: on a wide phone the first row then still fits. Chat lives in the bottom bar. */}
-          <Pill style={sm.pill} accessibilityLabel="Sample-Library" onPress={() => setState({ panel: 'library' })}>
-            <LibraryIcon size={18} />
-          </Pill>
+          {/* With the system tab bar (iPhone) Menü and Library live there; chat stays up here. */}
+          {NATIVE_TABS ? (
+            <Pill style={sm.pill} accessibilityLabel="Community" onPress={() => setState({ panel: 'community' })}>
+              <Users size={16} />
+              {unread > 0 && <Badge n={unread} />}
+            </Pill>
+          ) : (
+            <>
+              <Pill style={sm.pill} accessibilityLabel="Menü" onPress={() => setState({ panel: 'menu' })}>
+                <Txt style={{ fontSize: 16, lineHeight: 18 }}>☰</Txt>
+              </Pill>
+              <Pill style={sm.pill} accessibilityLabel="Sample-Library" onPress={() => setState({ panel: 'library' })}>
+                <LibraryIcon size={18} />
+              </Pill>
+            </>
+          )}
           <Pill style={sm.pill} accessibilityLabel="Exportieren" onPress={() => setState({ panel: 'export' })}>
             <Export size={16} />
           </Pill>

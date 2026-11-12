@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { Platform, useWindowDimensions } from 'react-native';
 import { scaledSize } from '../lib/uiScale';
 import { engine } from '../audio/engine';
@@ -38,3 +38,7 @@ export function useAppDims(): { width: number; height: number } {
   const scale = useStore((st) => (Platform.OS === 'web' ? st.uiScale : 1));
   return scaledSize(win, scale);
 }
+
+/** Height of the phone's floating bottom bar: scrolling views leave this much room under their content so nothing ends up behind it. */
+export const BarInsetContext = createContext(0);
+export const useBarInset = () => useContext(BarInsetContext);

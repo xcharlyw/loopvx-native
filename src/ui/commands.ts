@@ -31,7 +31,7 @@ import { UI_SCALES, UI_SCALE_LABEL } from '../lib/uiScale';
 import { closeWindow } from '../lib/windowActions';
 import type { WinId } from '../lib/windows';
 import { createMidiTrack, createProject, createTrack, findClip, quantizeNotes, trackKind, updateClip } from '../lib/project';
-import { flushSave, getState, openProject, redo, setMetronome, setState, setUiScale, toast, undo, updateProject, type AppState, type Panel } from '../lib/store';
+import { errorText, flushSave, getState, openProject, redo, setMetronome, setState, setUiScale, toast, undo, updateProject, type AppState, type Panel } from '../lib/store';
 import { db } from '../storage/db';
 import { MAX_ZOOM, MIN_ZOOM } from './ArrangeView';
 import { confirmDestructive } from './confirm';
@@ -201,6 +201,7 @@ export const COMMANDS: Command[] = [
   { id: 'midiSettings', label: 'MIDI: Controller & externe Geräte …', group: 'Optionen', keys: [], run: () => setState({ panel: 'midi' }) },
   { id: 'elevenAccount', label: 'ElevenLabs-Account …', group: 'Optionen', keys: [], run: () => setState({ panel: 'eleven' }) },
   { id: 'recordSettings', label: 'Aufnahme-Einstellungen …', group: 'Optionen', keys: [], run: () => setState({ panel: 'record' }) },
+  { id: 'soundTest', label: 'Ton-Test (Diagnose) …', group: 'Optionen', keys: [], run: () => void engine.soundTest(getState().project, (t) => toast(t)).catch((e) => toast(errorText(e), 'error')) },
   { id: 'play', label: 'Play / Stop', group: 'Optionen', keys: [{ keys: [' '] }], run: () => void togglePlay() },
   { id: 'home', label: 'Zum Anfang', group: 'Optionen', keys: [{ keys: ['Home'] }], run: () => setCursor(0) },
   { id: 'loop', label: 'Loop an / aus', group: 'Optionen', keys: [{ letter: 'l', mod: true, shift: true }], run: () => updateProject((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } })) },

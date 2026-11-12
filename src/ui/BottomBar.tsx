@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { BlurView } from 'expo-blur';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, font, mono } from '../constants/theme';
@@ -83,6 +84,30 @@ function Tool({ mode, label, caption, icon, cmd, on, danger, disabled, text, gro
   );
 }
 
+/** A frosted-glass surface like iOS: blurred backdrop, a light edge and a faint sheen. */
+function Glass({ children, style, radius = 28 }: { children: ReactNode; style?: object; radius?: number }) {
+  return (
+    <View style={[s.glass, { borderRadius: radius }, style]}>
+      <BlurView intensity={Platform.OS === 'web' ? 30 : 55} tint="dark" style={StyleSheet.absoluteFill} />
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, s.glassSheen, { borderRadius: radius }]} />
+      {children}
+    </View>
+  );
+}
+
+/** One icon of the glass tab bar: the open one sits in a lit pill, like iOS' tab bar. */
+function NavItem({ label, caption, icon, on, disabled, onPress }: { label: string; caption: string; icon: (color: string, size: number) => ReactNode; on?: boolean; disabled?: boolean; onPress: () => void }) {
+  const color = on ? C.accent : C.text;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!on, disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.nav, on && s.navOn, pressed && { opacity: 0.7 }, disabled && s.off]}>
+      {icon(color, 24)}
+      <Txt numberOfLines={1} style={[s.navCap, { color: on ? C.accent : C.muted }]}>
+        {caption}
+      </Txt>
+    </Pressable>
+  );
+}
+
 /** Desktop: buttons that belong together in one framed segment, Live style. */
 function Seg({ children }: { children: ReactNode }) {
   return <View style={s.seg}>{children}</View>;
@@ -131,6 +156,7 @@ export function BottomBar() {
   const wide = useAppDims().width >= 1000;
   const selection = useSelectionText();
   const [hint, setHint] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const mode: Mode = small ? 'phone' : 'desk';
   const arrange = view === 'arrange';
 
@@ -208,15 +234,31 @@ export function BottomBar() {
             </View>
           </View>
         )}
-        <View style={s.pNavRow}>
-          {mixer}
-          {arrBtn}
-          {sesBtn}
-          {undoBtn}
-          {redoBtn}
-          {arrange && zoomOut}
-          {arrange && zoomIn}
-        </View>
+        {moreOpen && (
+          <Glass radius={20} style={[s.moreCard, { bottom: 78 + insets.bottom }]}>
+            {[
+              { label: 'Wiederholen', caption: 'Vor', icon: (c: string, z: number) => <Redo size={z} color={c} />, disabled: !canRedo, onPress: redo },
+              ...(arrange
+                ? [
+                    { label: 'Herauszoomen', caption: 'Zoom −', icon: (c: string, z: number) => <ZoomOut size={z} color={c} />, disabled: false, onPress: () => zoomBy(1 / 1.4) },
+                    { label: 'Hineinzoomen', caption: 'Zoom +', icon: (c: string, z: number) => <ZoomIn size={z} color={c} />, disabled: false, onPress: () => zoomBy(1.4) },
+                  ]
+                : []),
+            ].map((it) => (
+              <Pressable key={it.label} accessibilityRole="button" accessibilityLabel={it.label} disabled={it.disabled} onPress={it.onPress} style={({ pressed }) => [s.moreRow, pressed && { backgroundColor: 'rgba(255,255,255,0.1)' }, it.disabled && s.off]}>
+                {it.icon(C.text, 20)}
+                <Txt style={s.moreText}>{it.caption}</Txt>
+              </Pressable>
+            ))}
+          </Glass>
+        )}
+        <Glass style={s.pNavGlass}>
+          <NavItem label="Mixer" caption="Mixer" on={mixerOpen} icon={(c, z) => <Mixer size={z} color={c} />} onPress={() => { setMoreOpen(false); setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' })); }} />
+          <NavItem label="Arrangement" caption="Arrange" on={arrange} icon={(c, z) => <TimelineIcon size={z} color={c} />} onPress={() => { setMoreOpen(false); switchView('arrange'); }} />
+          <NavItem label="Session-Grid" caption="Session" on={!arrange} icon={(c, z) => <GridIcon size={z} color={c} />} onPress={() => { setMoreOpen(false); switchView('session'); }} />
+          <NavItem label="Rückgängig" caption="Zurück" disabled={!canUndo} icon={(c, z) => <Undo size={z} color={c} />} onPress={undo} />
+          <NavItem label="Mehr" caption="Mehr" on={moreOpen} icon={(c, z) => <More size={z} color={c} />} onPress={() => setMoreOpen((v) => !v)} />
+        </Glass>
       </View>
     );
   }
@@ -256,11 +298,19 @@ const s = StyleSheet.create({
   off: { opacity: 0.35 },
 
   // Phone
-  phone: { paddingTop: 6, paddingHorizontal: 6, gap: 4, borderTopWidth: 1, borderTopColor: C.lineSoft, backgroundColor: C.bg, zIndex: 5 },
+  phone: { paddingTop: 6, paddingHorizontal: 10, gap: 8, backgroundColor: C.bg, zIndex: 5 },
   pToolRow: { minWidth: 0 },
   pScroll: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 24 },
-  pNavRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  pTool: { width: 62, height: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 3, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line },
+  glass: { overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)', backgroundColor: 'rgba(40,40,46,0.55)' },
+  glassSheen: { backgroundColor: 'rgba(255,255,255,0.04)', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.12)' },
+  pNavGlass: { flexDirection: 'row', alignItems: 'center', padding: 6, gap: 2 },
+  nav: { flex: 1, minWidth: 0, height: 56, borderRadius: 24, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  navOn: { backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+  navCap: { ...font(600), fontSize: 10.5 },
+  moreCard: { position: 'absolute', right: 10, bottom: 86, padding: 6, minWidth: 150, zIndex: 10 },
+  moreRow: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 46, paddingHorizontal: 14, borderRadius: 14 },
+  moreText: { ...font(600), color: C.text, fontSize: 15 },
+  pTool: { width: 62, height: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 3, backgroundColor: 'rgba(255,255,255,0.07)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.13)' },
   pGrow: { flex: 1, width: undefined, minWidth: 0 },
   pOn: { backgroundColor: 'rgba(198,255,61,0.13)', borderColor: 'rgba(198,255,61,0.45)' },
   pPressed: { backgroundColor: C.panel2 },

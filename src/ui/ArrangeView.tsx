@@ -16,6 +16,8 @@ import type { AutoParam } from '../types';
 import { AutomationCurve } from './AutomationCurve';
 import { Fader } from './Fader';
 import { useBarInset, usePlayhead, useSmall } from './hooks';
+import { getCollab, sendCursor, useCollab } from '../lib/collab';
+import { rowAt as rowUnder } from '../lib/collabMath';
 import { Plus } from './icons';
 import { Mono, MsButton, ROW_SLOP, Txt } from './kit';
 import { layoutPx, tapX } from './events';
@@ -99,6 +101,9 @@ export function ArrangeView() {
   const multiSelect = useStore((st) => st.multiSelect);
   const autoMode = useStore((st) => st.autoMode);
   const armedSampleId = useStore((st) => st.armedSampleId);
+  const flashes = useCollab((st) => st.flashes);
+  const cursors = useCollab((st) => st.cursors);
+  const collabLive = useCollab((st) => st.status === 'live' && st.projectId === project.id);
   const small = useSmall();
   const { headerW, rowH } = layout(small);
   const [viewportH, setViewportH] = useState(0);
@@ -164,6 +169,14 @@ export function ArrangeView() {
   // Reordering tracks: the grip in a header drags the whole header; `to` is the slot it would take.
   const [reorder, setReorder] = useState<{ id: string; to: number; dy: number } | null>(null);
   const blockHeights = project.tracks.map((t) => rowH + (!autoMode && lanes[t.id] ? LANE_H : 0));
+  // Live collaboration: tell the others where my pointer / finger is (bar and track).
+  const pointAt = (pageX: number, pageY: number) => {
+    if (getCollab().status !== 'live') return;
+    contentRef.current?.measureInWindow((x, y) => {
+      const r = rowUnder(blockHeights, pageY - y);
+      sendCursor(Math.max(0, (pageX - x) / zoom), r ? (project.tracks[r.index]?.id ?? null) : null, r?.within ?? 0);
+    });
+  };
   const dragTrack = (id: string, dy: number, phase: DragPhase) => {
     const from = project.tracks.findIndex((t) => t.id === id);
     const to = reorderTarget(blockHeights, from, dy);
@@ -520,7 +533,14 @@ export function ArrangeView() {
             scrollEventThrottle={16}
             onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: Platform.OS !== 'web' })}
           >
-            <View ref={contentRef} {...bandHandlers} style={{ width, height: bodyH }}>
+            <View
+              ref={contentRef}
+              {...bandHandlers}
+              style={{ width, height: bodyH }}
+              onPointerMove={collabLive ? (e) => pointAt(e.nativeEvent.pageX, e.nativeEvent.pageY) : undefined}
+              onTouchMove={collabLive ? (e) => e.nativeEvent.touches.length === 1 && pointAt(e.nativeEvent.touches[0].pageX, e.nativeEvent.touches[0].pageY) : undefined}
+              onTouchStart={collabLive ? (e) => e.nativeEvent.touches.length === 1 && pointAt(e.nativeEvent.touches[0].pageX, e.nativeEvent.touches[0].pageY) : undefined}
+            >
               <Grid zoom={zoom} totalBars={totalBars} height={bodyH} />
               {band && (
                 <View
@@ -556,6 +576,7 @@ export function ArrangeView() {
                         projectBpm={project.bpm}
                         sampleBpm={sample?.bpm}
                         selected={selection.includes(clip.id)}
+                        flash={flashes[clip.id]}
                         dragging={!!dragging}
                         liftY={dragging?.mode === 'move' && preview ? preview.shift * rowH : 0}
                         onTap={(e) => onClipTap(clip, track, e)}
@@ -568,6 +589,7 @@ export function ArrangeView() {
                 {lanes[track.id] && !autoMode && <LaneRow track={track} param={lanes[track.id]} zoom={zoom} width={width} totalBars={totalBars} />}
                 </Fragment>
               ))}
+              {collabLive && <CollabCursors cursors={cursors} tracks={project.tracks} heights={blockHeights} rowH={rowH} zoom={zoom} />}
               {isEmpty && (
                 <View pointerEvents="none" style={[s.emptyHint, { left: 0.4 * (headerW + width) - 140, top: 0.45 * (bodyH + RULER_H) - RULER_H - 42 }]}>
                   <Txt style={s.emptyText}>
@@ -698,11 +720,39 @@ interface ClipViewProps {
   dragging: boolean;
   /** Vertical offset while dragging the clip to another track. */
   liftY: number;
+  /** Someone else in the live session just changed this clip: a frame in their colour. */
+  flash?: string;
   onTap: (e: GestureResponderEvent) => void;
   onDrag: (mode: ClipEdit, dx: number, dy: number, phase: DragPhase, at?: DragPoint) => void;
 }
 
-function ClipView({ clip, color, name, zoom, height, projectBpm, sampleBpm, selected, dragging, liftY, onTap, onDrag }: ClipViewProps) {
+/** The pointers of the others in a live session, each in its person's colour with the name. */
+function CollabCursors({ cursors, tracks, heights, rowH, zoom }: { cursors: ReturnType<typeof getCollab>['cursors']; tracks: { id: string }[]; heights: number[]; rowH: number; zoom: number }) {
+  const now = Date.now();
+  return (
+    <>
+      {Object.values(cursors)
+        .filter((c) => now - c.at < 20_000)
+        .map((c) => {
+          const index = c.trackId ? tracks.findIndex((t) => t.id === c.trackId) : -1;
+          if (index < 0) return null;
+          const top = heights.slice(0, index).reduce((a, b) => a + b, 0) + c.y * rowH;
+          return (
+            <View key={c.from} pointerEvents="none" style={[s.cursor, { left: c.bar * zoom, top }]}>
+              <Svg width={16} height={18}>
+                <Path d="M1 1 L1 15 L5 11 L8 17 L10.5 16 L7.5 10 L13 10 Z" fill={c.color} stroke="#0d0d0f" strokeWidth={1.2} />
+              </Svg>
+              <Txt numberOfLines={1} style={[s.cursorName, { backgroundColor: c.color }]}>
+                {c.name}
+              </Txt>
+            </View>
+          );
+        })}
+    </>
+  );
+}
+
+function ClipView({ clip, color, name, zoom, height, projectBpm, sampleBpm, selected, dragging, liftY, flash, onTap, onDrag }: ClipViewProps) {
   const w = Math.max(6, clip.length * zoom);
   const fades = clipFades(clip);
   const editable = selected || FINE_POINTER;
@@ -757,6 +807,7 @@ function ClipView({ clip, color, name, zoom, height, projectBpm, sampleBpm, sele
         <View pointerEvents="none" style={s.clipResize} />
       </View>
       {selected && <View pointerEvents="none" style={s.clipSelected} />}
+      {flash && <View pointerEvents="none" style={[s.clipFlash, { borderColor: flash }]} />}
     </View>
   );
 }
@@ -859,6 +910,9 @@ const s = StyleSheet.create({
   clipEdge: { position: 'absolute', top: 0, bottom: 0, width: 14 },
   clipDragging: { opacity: 0.85, zIndex: 3 },
   clipSelected: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderWidth: 2, borderColor: '#fff', borderRadius: 7 },
+  clipFlash: { position: 'absolute', top: -2, left: -2, right: -2, bottom: -2, borderWidth: 3, borderRadius: 9 },
+  cursor: { position: 'absolute', zIndex: 40, alignItems: 'flex-start' },
+  cursorName: { ...font(700), fontSize: 10, color: '#0d0d0f', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, marginLeft: 10, marginTop: -2, overflow: 'hidden' },
   playheadClip: { position: 'absolute', top: 0, bottom: 0, right: 0, overflow: 'hidden', zIndex: 2 },
   playhead: { position: 'absolute', top: 0, bottom: 0, width: 2, backgroundColor: C.accent },
   emptyHint: { position: 'absolute', width: 280 },

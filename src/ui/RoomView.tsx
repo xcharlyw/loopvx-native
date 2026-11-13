@@ -16,6 +16,7 @@ import { Btn, Chip, IconBtn, Section, Txt, iconColor } from './kit';
 import { SamplePicker } from './SamplePicker';
 import { Avatar } from './Avatar';
 import { VideoTile } from './VideoTile';
+import { getCollab, joinCollab, startCollab, stopCollab, useCollab } from '../lib/collab';
 
 /**
  * Join the room's call; whoever is alone in it after the presence sync started it, so the room gets a
@@ -137,6 +138,7 @@ export function RoomView({ roomId }: { roomId: string }) {
       )}
 
       <CallSection roomId={roomId} />
+      <CollabSection roomId={roomId} />
 
       <ScrollView
         ref={scroll}
@@ -223,6 +225,59 @@ export function RoomView({ roomId }: { roomId: string }) {
         </Btn>
       </View>
     </>
+  );
+}
+
+/** Live collaboration: share the open project in this room, or join the one someone shares; everyone edits it at the same time. */
+function CollabSection({ roomId }: { roomId: string }) {
+  const status = useCollab((st) => st.status);
+  const room = useCollab((st) => st.room);
+  const host = useCollab((st) => st.host);
+  const members = useCollab((st) => st.members);
+  const name = useCollab((st) => st.projectName);
+  const note = useCollab((st) => st.note);
+  const projectName = useStore((st) => st.project.name);
+  const here = status !== 'idle' && room === roomId;
+
+  if (!here) {
+    const elsewhere = status !== 'idle';
+    const share = async () => {
+      await startCollab(roomId);
+      if (getCollab().status === 'live') void sendMessage(roomId, `🎛 teilt das Projekt „${projectName}“ live: tippe auf „Mitmachen“`).catch(() => undefined);
+    };
+    return (
+      <View style={[s.row, { marginBottom: 10, flexWrap: 'wrap' }]}>
+        <Btn small disabled={elsewhere} onPress={() => void share()}>
+          {`„${projectName}“ teilen`}
+        </Btn>
+        <Btn small disabled={elsewhere} onPress={() => void joinCollab(roomId)}>
+          Mitmachen
+        </Btn>
+        <Txt style={[s.note, { fontSize: 12, flex: 1, minWidth: 160 }]}>
+          {elsewhere ? 'Du bist gerade in einem anderen gemeinsamen Projekt' : 'Gemeinsam an einem Projekt arbeiten: jeder sieht die Zeiger und Änderungen der anderen in ihrer Farbe.'}
+        </Txt>
+      </View>
+    );
+  }
+
+  return (
+    <Section title={status === 'starting' ? (host ? 'Teile das Projekt …' : 'Warte auf das Projekt …') : `Gemeinsames Projekt · ${name}`}>
+      <View style={[s.row, { flexWrap: 'wrap', marginBottom: 8 }]}>
+        {members.map((m) => (
+          <View key={m.id} style={[s.row, { gap: 6, marginRight: 10 }]}>
+            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: m.color }} />
+            <Txt style={{ fontSize: 13 }}>{`${m.name}${m.host ? ' (teilt)' : ''}`}</Txt>
+          </View>
+        ))}
+        <View style={{ flex: 1 }} />
+        <Btn small kind="danger" onPress={() => void stopCollab()}>
+          Verlassen
+        </Btn>
+      </View>
+      <Txt style={[s.note, { fontSize: 12 }]}>
+        {note ?? (status === 'starting' ? 'Der Gastgeber muss das Projekt im Raum teilen.' : 'Öffne Arrange: dort siehst du die Zeiger der anderen, und Clips, die jemand ändert, leuchten kurz in seiner Farbe.')}
+      </Txt>
+    </Section>
   );
 }
 

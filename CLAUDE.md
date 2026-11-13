@@ -1018,6 +1018,20 @@ between ☰ and Export, so a wide iPhone keeps one row; also ☰ → Ansicht →
   tabs and fake media in the original web app (same code); not yet tried on a phone or with real accounts.
 
 
+## Live collaboration (one project, several people)
+
+Karl: "see who does what: everyone has their own mouse in the call with their own colour". Chat room (`RoomView` → `CollabSection`): "„<Projekt>“ teilen" (`startCollab`) shares the open project, "Mitmachen" (`joinCollab`)
+opens the shared one (it is saved as a project with the host's id on the guest's device), "Verlassen" (`stopCollab`). Transport: Supabase Realtime channel `loopvx-collab-<room id>` (presence = members with
+`host` flag; broadcast `hello` = a guest asks, the host answers with a `snapshot`; `chunk` = JSON messages split into 90 k pieces, `ChunkCollector`; `cursor`). Pure part `lib/collabMath.ts` (tested): `diffProject`
+(tracks by object identity, removed tracks, order, `META_KEYS` settings), `makePatch` / `applyPatch` = **last writer wins per track and per setting** with a `Rev` {at, by} (`nextRev` is later than every rev seen;
+equal times go to the larger user id), so every device ends with the same project whatever order messages arrive in; `colorFor(userId)` (same colour everywhere), `rowAt`. Runtime `lib/collab.ts`: the store is watched
+(`subscribeStore`), own edits are sent 120 ms later as a patch (a pending one goes out before a remote patch is merged), remote patches go in through `applyRemoteProject` (saved and heard, **no undo step**; undo of
+your own edit after someone else's can overwrite theirs). **Samples**: everything the project plays is uploaded once as a **private community sample** plus a chat message in the room (that message is what lets room members
+download a private sample, `can_see_sample`), and arrives on the other devices under the same sample id in "Geteilt/<name>" (`driveId` stripped). Arrangement (`ArrangeView`): pointer / finger positions are sent as
+bar + track + height in the row (`sendCursor`, ≤ 20/s), the others' pointers are drawn in their colour with the name (`CollabCursors`, gone after 20 s idle), clips someone else changed get a frame in their colour for
+1.8 s (`flashes`). Only the arrangement shows pointers (not session, mixer, piano roll). **Never run with two real accounts** (no Supabase login in the sandbox): check sharing, joining, a sample brought in by a guest,
+and two people editing the same track at once.
+
 ## Kick kinds (finished kick vs. punch, rumble, bass)
 
 Karl: "tell Kick Loop/Shot (finished, with bass or rumble) from Kick Punch, Rumble, Bass; a new project says only Kick, not Kick + Bass; the auto arranger takes only finished kick loops or shots."

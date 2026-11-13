@@ -1,0 +1,105 @@
+# Builds the iPhone app on a GitHub macOS runner (eas build --local) and sends it to TestFlight. The same app as "iOS release",
+# for when Expo's cloud builds are used up (the Free plan has a monthly limit); a local build does not count against it.
+# Costs GitHub Actions minutes instead (a macOS minute counts ten times on a private repository). Same secrets as "iOS release".
+name: iOS release (GitHub Mac)
+
+on:
+  workflow_dispatch:
+    inputs:
+      submit:
+        description: 'Send the build to TestFlight'
+        type: boolean
+        default: true
+      asc_app_id:
+        description: 'App Store Connect app id (the number under App Information → Apple ID)'
+        type: string
+        default: '6833693895'
+
+concurrency:
+  group: ios-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      EXPO_APPLE_TEAM_TYPE: ${{ vars.APPLE_TEAM_TYPE || 'INDIVIDUAL' }}
+      ASC_APP_ID: ${{ inputs.asc_app_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Newest Xcode on the runner
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Check the secrets
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          missing=""
+          [ -n "$EXPO_TOKEN" ] || missing="$missing EXPO_TOKEN"
+          [ -n "$ASC_KEY_P8" ] || missing="$missing ASC_KEY_P8"
+          [ -n "$EXPO_ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID"
+          [ -n "$EXPO_ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID"
+          [ -n "$EXPO_APPLE_TEAM_ID" ] || missing="$missing APPLE_TEAM_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing"
+            exit 1
+          fi
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+          grep -q "BEGIN PRIVATE KEY" "$RUNNER_TEMP/asc.p8" || { echo "::error::ASC_KEY_P8 is not the text of a .p8 key file"; exit 1; }
+          echo "EXPO_ASC_API_KEY_PATH=$RUNNER_TEMP/asc.p8" >> "$GITHUB_ENV"
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Tools for the local build (fastlane, CocoaPods)
+        run: |
+          command -v fastlane >/dev/null || brew install fastlane
+          command -v pod >/dev/null || sudo gem install cocoapods
+          fastlane --version | tail -1
+          pod --version
+
+      - name: Expo account
+        run: npx eas-cli@latest whoami
+
+      - name: Build on this Mac
+        run: |
+          git config user.name "iOS release"
+          git config user.email "ios-release@users.noreply.github.com"
+          if [ -n "$(git status --porcelain)" ]; then git add -A && git commit -m "CI only, not pushed"; fi
+          npx eas-cli@latest build --platform ios --profile production --local --non-interactive --output "$RUNNER_TEMP/LOOPVX.ipa"
+          ls -la "$RUNNER_TEMP/LOOPVX.ipa"
+
+      - name: Send to TestFlight
+        if: ${{ inputs.submit }}
+        run: |
+          [ -n "$ASC_APP_ID" ] || { echo "::error::Give the App Store Connect app id (asc_app_id) to submit"; exit 1; }
+          node -e "
+            const fs = require('fs');
+            const eas = JSON.parse(fs.readFileSync('eas.json', 'utf8'));
+            eas.submit = eas.submit || {};
+            eas.submit.production = { ios: { ascAppId: process.env.ASC_APP_ID, ascApiKeyPath: process.env.EXPO_ASC_API_KEY_PATH, ascApiKeyId: process.env.EXPO_ASC_KEY_ID, ascApiKeyIssuerId: process.env.EXPO_ASC_ISSUER_ID } };
+            fs.writeFileSync('eas.json', JSON.stringify(eas, null, 2));
+          "
+          npx eas-cli@latest submit --platform ios --profile production --path "$RUNNER_TEMP/LOOPVX.ipa" --non-interactive --wait
+
+      - name: Errors of the Xcode build
+        if: failure()
+        run: |
+          f=$(ls -t "$HOME"/Library/Logs/gym/*.log 2>/dev/null | head -1)
+          [ -n "$f" ] && grep -n -B2 -A10 "error:" "$f" | head -200 || echo "no Xcode log found"
+
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc.p8"

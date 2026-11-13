@@ -33,7 +33,7 @@ export default function RootLayout() {
               <NativeTabs.Trigger key={t.name} name={t.name}>
                 <NativeTabs.Trigger.Icon sf={t.sf} />
                 <NativeTabs.Trigger.Label>{t.label}</NativeTabs.Trigger.Label>
-                {t.name === 'community' && <NativeTabs.Trigger.Badge hidden={unread <= 0}>{unread > 9 ? '9+' : String(unread)}</NativeTabs.Trigger.Badge>}
+                {t.name === 'community' && unread > 0 ? <NativeTabs.Trigger.Badge>{unread > 9 ? '9+' : String(unread)}</NativeTabs.Trigger.Badge> : null}
               </NativeTabs.Trigger>
             ))}
             <NativeTabs.Trigger name="splice-callback" hidden />

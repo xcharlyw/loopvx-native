@@ -208,7 +208,8 @@ async function openMedia(wantVideo: boolean, wantAudio: boolean): Promise<{ stre
   if (!navigator.mediaDevices?.getUserMedia) return { stream: null, note: Platform.OS === 'web' ? 'Kamera wird von diesem Browser nicht unterstützt (HTTPS nötig)' : 'Kamera nicht verfügbar' };
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: wantVideo ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } } : false,
+      // react-native-webrtc takes plain numbers, not the browser's { ideal } objects.
+      video: wantVideo ? (Platform.OS === 'web' ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } } : { facingMode: 'user', width: 640, height: 480, frameRate: 24 }) : false,
       audio: wantAudio ? { echoCancellation: true, noiseSuppression: true } : false,
     });
     return { stream };

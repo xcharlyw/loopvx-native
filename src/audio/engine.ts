@@ -20,6 +20,7 @@ import { arrangementSampleIds, audibleGains, playClips, playProject, trackSynth 
 import { sampleSource } from '../lib/samples';
 import { DECAY_FLOOR, padAt, planHit } from './drum909';
 import { createLimiter, MixGraph } from './mixgraph';
+import { keepPulled } from './pull';
 import { driveCurve } from './fx';
 import { midiOut, type OutClock } from './midiOut';
 import { internalSilent, midiOutOf, outEvents, outNotes } from './midiOutMath';
@@ -1317,6 +1318,7 @@ export class AudioEngine {
       this.noteTap = ctx.createAnalyser();
       this.noteTap.fftSize = 1024;
       this.noteBus.connect(this.noteTap);
+      keepPulled(ctx, this.noteTap);
     }
     return this.noteBus;
   }

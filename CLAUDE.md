@@ -1014,8 +1014,7 @@ between ☰ and Export, so a wide iPhone keeps one row; also ☰ → Ansicht →
   `/?room=` opens the panel and is removed from the URL. **Not checked**: delivery through a real push service (Apple/Google) and on an iPhone.
 - **Video calls** (`lib/call.ts`, pure `callMath.ts`): WebRTC mesh, max 4, inside a room; signaling over the Realtime channel
   `loopvx-call-<room id>` (presence + broadcast), STUN built in, optional TURN via `EXPO_PUBLIC_TURN_URL/_USERNAME/_CREDENTIAL`.
-  **Web only** (`callsSupported`): native would need `react-native-webrtc` in a dev build; `VideoTile.tsx` (native) only shows the
-  initial, `VideoTile.web.tsx` renders a DOM `<video>`. `CallDock` keeps the call visible while producing. Checked with two Chromium
+  Web and the **iPhone app** (`callsSupported`): natively `react-native-webrtc` (155, Expo config plugin `@config-plugins/react-native-webrtc` with the camera/microphone texts in app.json) is loaded only when a call starts (`loadWebrtc` in the `webrtcGlobals(.web).ts` pair: `registerGlobals()` gives RTCPeerConnection / MediaStream / navigator.mediaDevices, so call.ts is the same code); `VideoTile.tsx` (native) renders `RTCView` (own preview mirrored), `VideoTile.web.tsx` a DOM `<video>`. **The native call has never run on a device**: check the camera prompt, a call between the iPhone and a browser, and whether the app's own audio (react-native-audio-api's session) still plays during and after a call (WebRTC switches the iOS audio session to play-and-record). `CallDock` keeps the call visible while producing. Checked with two Chromium
   tabs and fake media in the original web app (same code); not yet tried on a phone or with real accounts.
 
 

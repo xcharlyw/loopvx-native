@@ -6,10 +6,11 @@ import { Platform } from 'react-native';
 import { TURN } from '../config';
 import { isRoomFull, isSignal, shouldInitiate, type Peer, type Signal } from './callMath';
 import { supabase } from './supabase';
+import { loadWebrtc } from './webrtcGlobals';
 
-/** Calls use the browser's WebRTC; the native app would need react-native-webrtc (a custom dev build), so they are web only for now. */
+/** Calls use the browser's WebRTC on the web and react-native-webrtc in the iPhone app (loaded when a call starts, `loadWebrtc`). */
 export const callsSupported = (): boolean =>
-  Platform.OS === 'web' && typeof RTCPeerConnection !== 'undefined' && !!globalThis.navigator?.mediaDevices?.getUserMedia;
+  Platform.OS === 'ios' || (Platform.OS === 'web' && typeof RTCPeerConnection !== 'undefined' && !!globalThis.navigator?.mediaDevices?.getUserMedia);
 
 export interface SignalingHandlers {
   onPeers(peers: Peer[]): void;
@@ -204,7 +205,7 @@ function handlePeers(present: Peer[]) {
 
 async function openMedia(wantVideo: boolean, wantAudio: boolean): Promise<{ stream: MediaStream | null; note?: string }> {
   if (!wantVideo && !wantAudio) return { stream: null };
-  if (!navigator.mediaDevices?.getUserMedia) return { stream: null, note: 'Kamera wird von diesem Browser nicht unterstützt (HTTPS nötig)' };
+  if (!navigator.mediaDevices?.getUserMedia) return { stream: null, note: Platform.OS === 'web' ? 'Kamera wird von diesem Browser nicht unterstützt (HTTPS nötig)' : 'Kamera nicht verfügbar' };
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: wantVideo ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } } : false,
@@ -231,6 +232,14 @@ export async function joinChat(opts: JoinOptions): Promise<void> {
   if (!opts.signaling && !callsSupported()) {
     setChat({ error: 'Video-Calls gehen bisher nur in der Web-App (Browser)' });
     return;
+  }
+  if (!opts.signaling) {
+    try {
+      loadWebrtc();
+    } catch (e) {
+      setChat({ error: `Video-Call nicht verfügbar: ${e instanceof Error ? e.message : String(e)}` });
+      return;
+    }
   }
   setChat({ ...IDLE, status: 'joining', room: opts.room });
   const media = await openMedia(opts.video, opts.audio);

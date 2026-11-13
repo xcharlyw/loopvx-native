@@ -10,7 +10,7 @@
     "ios": {
       "icon": "./assets/images/icon.png",
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "LOOPVX nimmt mit dem Mikrofon auf, wenn du in der Library auf „Aufnehmen“ tippst.",
+        "NSMicrophoneUsageDescription": "LOOPVX nimmt mit dem Mikrofon auf, wenn du auf „Aufnehmen“ tippst, und überträgt deine Stimme in Video-Calls.",
         "NSBluetoothAlwaysUsageDescription": "LOOPVX verbindet sich per Bluetooth mit MIDI-Geräten (z. B. einem Synthesizer), wenn du unter MIDI „Bluetooth-Gerät verbinden“ wählst.",
         "ITSAppUsesNonExemptEncryption": false
       },
@@ -48,7 +48,7 @@
         "react-native-audio-api",
         {
           "iosBackgroundMode": true,
-          "iosMicrophonePermission": "LOOPVX nimmt mit dem Mikrofon auf, wenn du in der Library auf „Aufnehmen“ tippst.",
+          "iosMicrophonePermission": "LOOPVX nimmt mit dem Mikrofon auf, wenn du auf „Aufnehmen“ tippst, und überträgt deine Stimme in Video-Calls.",
           "androidPermissions": [
             "android.permission.RECORD_AUDIO",
             "android.permission.MODIFY_AUDIO_SETTINGS",
@@ -59,6 +59,13 @@
           "androidFSTypes": [
             "mediaPlayback"
           ]
+        }
+      ],
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "LOOPVX nutzt die Kamera für Video-Calls mit deinen Freunden im Chat.",
+          "microphonePermission": "LOOPVX nimmt mit dem Mikrofon auf, wenn du auf „Aufnehmen“ tippst, und überträgt deine Stimme in Video-Calls."
         }
       ]
     ],

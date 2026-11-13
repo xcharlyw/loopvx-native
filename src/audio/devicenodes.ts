@@ -1,3 +1,4 @@
+import { keepPulled } from './pull';
 import type { AnalyserNode, AudioNode, AudioParam, BaseAudioContext, ConvolverNode, DelayNode, GainNode, OscillatorNode, WaveShaperNode } from 'react-native-audio-api';
 import type { DeviceType } from '../types';
 import {
@@ -582,6 +583,7 @@ const buildMeter: Builder = (k) => {
   io.connect(shelf);
   shelf.connect(hp);
   hp.connect(weighted);
+  k.nodes.push(keepPulled(k.ctx, spectrum), keepPulled(k.ctx, weighted));
   return { input: io, output: io, update() {}, probe: { spectrum, weighted, sampleRate: k.ctx.sampleRate } };
 };
 

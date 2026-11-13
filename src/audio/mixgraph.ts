@@ -1,3 +1,4 @@
+import { keepPulled } from './pull';
 import type { AnalyserNode, AudioNode, BaseAudioContext, BiquadFilterNode, DelayNode, GainNode, StereoPannerNode, WaveShaperNode } from 'react-native-audio-api';
 import { knobValue, laneValue, parseDeviceParam, sampleLane } from '../lib/automation';
 import { audibleGains, groupOf } from '../lib/project';
@@ -273,6 +274,7 @@ export class MixGraph {
       m = this.ctx.createAnalyser();
       m.fftSize = 512;
       chain.fader.connect(m);
+      keepPulled(this.ctx, m);
       this.meters.set(trackId, m);
     }
     return m;

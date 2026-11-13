@@ -193,6 +193,12 @@ export function setState(patch: Partial<AppState> | ((s: AppState) => Partial<Ap
   listeners.forEach((l) => l());
 }
 
+/** Called after every state change (the live collaboration watches the project with it). */
+export function subscribeStore(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
 export function useStore<T>(selector: (s: AppState) => T): T {
   return useSyncExternalStore(
     (cb) => {
@@ -232,6 +238,14 @@ function commit(project: Project, reschedule: boolean) {
   }
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => void persist(getState().project), 800);
+}
+
+/**
+ * Take someone else's change of the shared project (live collaboration): saved and heard like an edit, but no undo step of its own
+ * (undo stays for your own edits).
+ */
+export function applyRemoteProject(project: Project) {
+  commit(project, true);
 }
 
 /** Remember the current state as an undo step. Call before changing something that is not a project update. */

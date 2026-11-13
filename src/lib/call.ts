@@ -106,6 +106,11 @@ interface Connection {
 let signaling: Signaling | null = null;
 let self: Peer | null = null;
 const connections = new Map<string, Connection>();
+/**
+ * Remote streams by peer id, kept apart from the peer list: an offer (and with it the other side's camera) can arrive before the
+ * presence sync lists that peer, and a stream set only on the list was then lost ("kein Stream" on the iPhone while the PC saw it).
+ */
+const remoteStreams = new Map<string, MediaStream>();
 
 function iceServers(): RTCIceServer[] {
   const servers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
@@ -125,6 +130,7 @@ function closeConnection(id: string) {
   conn.pc.onconnectionstatechange = null;
   conn.pc.close();
   connections.delete(id);
+  remoteStreams.delete(id);
 }
 
 function ensureConnection(remoteId: string): Connection {
@@ -145,7 +151,13 @@ function ensureConnection(remoteId: string): Connection {
     if (e.candidate && self) signaling?.sendSignal({ from: self.id, to: remoteId, kind: 'ice', data: e.candidate.toJSON() });
   };
   pc.ontrack = (e) => {
-    const stream = e.streams[0] ?? new MediaStream([e.track]);
+    let stream: MediaStream | undefined = e.streams?.[0];
+    if (!stream) {
+      // A track without a stream: collect it into one stream per peer.
+      stream = remoteStreams.get(remoteId) ?? new MediaStream();
+      stream.addTrack(e.track);
+    }
+    remoteStreams.set(remoteId, stream);
     updatePeer(remoteId, { stream });
   };
   pc.onconnectionstatechange = () => updatePeer(remoteId, { state: pc.connectionState });
@@ -193,7 +205,7 @@ function handlePeers(present: Peer[]) {
   const others = present.filter((p) => p.id !== self!.id);
   const known = new Map(state.peers.map((p) => [p.id, p]));
   setChat({
-    peers: others.map((p) => ({ ...p, stream: known.get(p.id)?.stream ?? null, state: known.get(p.id)?.state ?? 'new' })),
+    peers: others.map((p) => ({ ...p, stream: remoteStreams.get(p.id) ?? known.get(p.id)?.stream ?? null, state: connections.get(p.id)?.pc.connectionState ?? known.get(p.id)?.state ?? 'new' })),
   });
   for (const id of [...connections.keys()]) {
     if (!others.some((p) => p.id === id)) closeConnection(id);
@@ -274,6 +286,7 @@ export async function joinChat(opts: JoinOptions): Promise<void> {
 
 export async function leaveChat(error: string | null = null): Promise<void> {
   for (const id of [...connections.keys()]) closeConnection(id);
+  remoteStreams.clear();
   state.local?.getTracks().forEach((t) => t.stop());
   const transport = signaling;
   signaling = null;

@@ -179,6 +179,8 @@ export interface MidiPort {
 /** Ports that are software inside the computer, not a synth on a cable: never picked automatically. */
 const INTERNAL_PORT = /microsoft gs wavetable|midi through|^iac |iac-treiber|iac driver|network session|netzwerk-session/i;
 const HARDWARE_HINT = /fm-?1|m-?vave|sinco/i;
+/** Ports that are a remote-control device (a Deskimon robot, an ESP32, "LOOPVX Remote"): they get the remote feedback, never song notes by themselves. */
+export const isRemotePort = (name: string) => /deskimon|esp32|loopvx.?remote/i.test(name);
 
 /**
  * The output to send to: the one the user chose (by id, else by name: ids can change between sessions), else the first that
@@ -191,7 +193,7 @@ export function pickOutput(ports: MidiPort[], wanted?: { id?: string; name?: str
     const chosen = ports.find((p) => p.id === wanted.id) ?? ports.find((p) => !!wanted.name && p.name === wanted.name);
     if (chosen) return chosen;
   }
-  return ports.find((p) => HARDWARE_HINT.test(p.name)) ?? ports.find((p) => !INTERNAL_PORT.test(p.name)) ?? null;
+  return ports.find((p) => HARDWARE_HINT.test(p.name)) ?? ports.find((p) => !INTERNAL_PORT.test(p.name) && !isRemotePort(p.name)) ?? null;
 }
 
 /** "Kanal 3" style line for the track sheet and the header. */

@@ -41,7 +41,7 @@ import { SlicePanel } from './SlicePanel';
 import { RecordPanel } from './RecordPanel';
 import { ElevenPanel } from './ElevenPanel';
 import { MidiPanel } from './MidiPanel';
-import { bootMidi } from '../lib/midiControl';
+import { bootMidi, setRemoteRunner } from '../lib/midiControl';
 import type { Panel } from '../lib/store';
 import { NATIVE_TABS, TAB_BAR_EXTRA, type Tab } from '../lib/nativeTabs';
 import { BarInsetContext, useAppDims, useSmall } from './hooks';
@@ -265,6 +265,14 @@ function useAudioUnlock() {
     return () => events.forEach((ev) => window.removeEventListener(ev, onGesture, true));
   }, []);
 }
+
+// MIDI remote control (channel 16 notes) runs the same commands as the keys and menus.
+setRemoteRunner((id) => {
+  const cmd = COMMANDS.find((c) => c.id === id);
+  if (!cmd || (cmd.enabled && !cmd.enabled())) return false;
+  cmd.run();
+  return true;
+});
 
 /** Keyboard shortcuts (web): Ableton Live's, from the command table in `commands.ts`. */
 function useShortcuts() {

@@ -10,16 +10,21 @@ internal final class MissingViewControllerException: Exception {
 }
 
 /**
- MIDI output through CoreMIDI, for external instruments (USB and Bluetooth MIDI synths, other apps):
+ MIDI through CoreMIDI. Output, for external instruments (USB and Bluetooth MIDI synths, other apps):
  - `outputs()` lists the destinations as `{ id, name }` (id = CoreMIDI's unique id as a string),
  - `send(outputId, bytes, delayMs)` sends one short message, `delayMs` from now (this module waits and sends it at its time),
  - `showBluetooth()` presents Apple's Bluetooth MIDI picker; a connected device then appears in `outputs()`,
  - the event `onChange` fires when devices come or go.
- Input (listening to controllers) is not implemented.
+ Input, for controllers and remote devices (a keyboard, a Deskimon robot over Bluetooth MIDI):
+ - every source is listened to (also ones connected later), `inputs()` lists their names,
+ - the event `onMessage` carries the raw bytes of each packet (`{ bytes: [Int] }`; the app splits them into messages).
  */
 public class LoopvxMidiModule: Module {
   private var client = MIDIClientRef()
   private var port = MIDIPortRef()
+  private var inPort = MIDIPortRef()
+  /// Sources already connected to the input port (by CoreMIDI's unique id), so a source is never connected twice.
+  private var listening = Set<MIDIUniqueID>()
   private var timebase = mach_timebase_info_data_t()
   /// Messages leave through this queue, in order, at their due time.
   private let sendQueue = DispatchQueue(label: "com.loopvx.midi.send", qos: .userInteractive)
@@ -27,7 +32,7 @@ public class LoopvxMidiModule: Module {
   public func definition() -> ModuleDefinition {
     Name("LoopvxMidi")
 
-    Events("onChange")
+    Events("onChange", "onMessage")
 
     OnCreate {
       mach_timebase_info(&self.timebase)
@@ -35,6 +40,10 @@ public class LoopvxMidiModule: Module {
     }
 
     OnDestroy {
+      if self.inPort != 0 {
+        MIDIPortDispose(self.inPort)
+        self.inPort = 0
+      }
       if self.port != 0 {
         MIDIPortDispose(self.port)
         self.port = 0
@@ -54,6 +63,18 @@ public class LoopvxMidiModule: Module {
           continue
         }
         list.append(["id": self.uniqueId(endpoint), "name": self.name(endpoint)])
+      }
+      return list
+    }
+
+    Function("inputs") { () -> [String] in
+      self.setUp()
+      var list: [String] = []
+      for index in 0..<MIDIGetNumberOfSources() {
+        let endpoint = MIDIGetSource(index)
+        if endpoint != 0 {
+          list.append(self.name(endpoint))
+        }
       }
       return list
     }
@@ -118,12 +139,67 @@ public class LoopvxMidiModule: Module {
       MIDIClientCreateWithBlock("LOOPVX" as CFString, &client) { [weak self] notification in
         // One "setup changed" follows every added, removed or renamed device.
         if notification.pointee.messageID == .msgSetupChanged {
+          self?.sendQueue.async {
+            self?.connectSources()
+          }
           self?.sendEvent("onChange", [:])
         }
       }
     }
     if client != 0 && port == 0 {
       MIDIOutputPortCreate(client, "LOOPVX Out" as CFString, &port)
+    }
+    if client != 0 && inPort == 0 {
+      MIDIInputPortCreateWithBlock(client, "LOOPVX In" as CFString, &inPort) { [weak self] list, _ in
+        self?.received(list)
+      }
+      sendQueue.async { [weak self] in
+        self?.connectSources()
+      }
+    }
+  }
+
+  /// Listen to every source that is not connected yet (devices plugged in or paired later come through "setup changed").
+  private func connectSources() {
+    guard inPort != 0 else {
+      return
+    }
+    var present = Set<MIDIUniqueID>()
+    for index in 0..<MIDIGetNumberOfSources() {
+      let endpoint = MIDIGetSource(index)
+      if endpoint == 0 {
+        continue
+      }
+      var id: MIDIUniqueID = 0
+      MIDIObjectGetIntegerProperty(endpoint, kMIDIPropertyUniqueID, &id)
+      present.insert(id)
+      if !listening.contains(id) && MIDIPortConnectSource(inPort, endpoint, nil) == noErr {
+        listening.insert(id)
+      }
+    }
+    // A device that went away is connected again when it comes back.
+    listening.formIntersection(present)
+  }
+
+  /// The bytes of every packet of an incoming list, handed to the app as they are.
+  private func received(_ list: UnsafePointer<MIDIPacketList>) {
+    let count = Int(list.pointee.numPackets)
+    guard count > 0 else {
+      return
+    }
+    let packetOffset = MemoryLayout<MIDIPacketList>.offset(of: \MIDIPacketList.packet) ?? 4
+    let dataOffset = MemoryLayout<MIDIPacket>.offset(of: \MIDIPacket.data) ?? 10
+    var packet = UnsafeRawPointer(list).advanced(by: packetOffset).assumingMemoryBound(to: MIDIPacket.self)
+    for index in 0..<count {
+      let length = Int(packet.pointee.length)
+      if length > 0 {
+        let data = UnsafeRawPointer(packet).advanced(by: dataOffset).assumingMemoryBound(to: UInt8.self)
+        let bytes = UnsafeBufferPointer(start: data, count: length).map { Int($0) }
+        sendEvent("onMessage", ["bytes": bytes])
+      }
+      if index < count - 1 {
+        packet = UnsafePointer(MIDIPacketNext(packet))
+      }
     }
   }
 

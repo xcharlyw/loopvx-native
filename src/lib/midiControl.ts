@@ -1,11 +1,13 @@
 import { engine } from '../audio/engine';
 import { midiOut } from '../audio/midiOut';
-import { clampChannel, clampOffset, midiOutOf, pickOutput, type MidiPort } from '../audio/midiOutMath';
-import { CC_TARGETS, NoteRecorder, applyCc, learnCc, parseMidiMessage, type CcTarget } from './midiIn';
+import { clampChannel, clampOffset, isRemotePort, midiOutOf, pickOutput, type MidiPort } from '../audio/midiOutMath';
+import { CC_TARGETS, NoteRecorder, applyCc, learnCc, parseMidiMessage, type CcTarget, type MidiMessage } from './midiIn';
+import { splitMidi as splitMidiBytes, channelTrack, isRemoteChannel, remoteAction, remoteFeedback, REMOTE_NOTES, type RemoteAction } from './remote';
+import { togglePlay } from './actions';
 import { midiSupported, openMidi, type MidiHandle } from './midiAccess';
 import { mapTrack, trackKind, trackSynth } from './project';
 import { db } from '../storage/db';
-import { errorText, getState, setCcMap, setState, toast, updateProject } from './store';
+import { errorText, getState, setCcMap, setState, subscribeStore, toast, updateProject } from './store';
 import type { MidiOutSettings, Track } from '../types';
 
 let handle: MidiHandle | null = null;
@@ -13,8 +15,10 @@ let handle: MidiHandle | null = null;
 /** A take being played in: where it began on the timeline, the audio-clock time of that bar line, and how much earlier to place notes. */
 let take: { rec: NoteRecorder; trackId: string; startBar: number; barStart: number; latencyBars: number } | null = null;
 
-/** Keys held on the controller that play the external instrument: note -> the channel its note on went to. */
-const thru = new Map<number, number>();
+/** Keys held on the controller that play the external instrument: "<track>:<note>" -> the channel its note on went to. */
+const thru = new Map<string, number>();
+/** The track each held key plays ("<channel>:<note>" -> track id), so its note off reaches the same track even if the selection changed. */
+const heldOn = new Map<string, string>();
 
 const setMidi = (patch: Partial<ReturnType<typeof getState>['midi']>) => setState({ midi: { ...getState().midi, ...patch } });
 
@@ -34,10 +38,89 @@ function playTrack() {
   return track && trackKind(track) === 'midi' ? track : undefined;
 }
 
+// ---------------------------------------------------------------- remote control (channel 16, Deskimon)
+
+/** Runs a command of `COMMANDS` by id; set by the app at start (the command table lives in the UI layer). */
+let runCommand: ((id: string) => boolean) | null = null;
+export function setRemoteRunner(fn: (id: string) => boolean) {
+  runCommand = fn;
+}
+
+function runRemote(a: RemoteAction) {
+  const state = getState();
+  if (a.kind === 'start') {
+    if (!engine.playing && !state.recording) void togglePlay();
+    setMidi({ last: 'Fernsteuerung: Start' });
+  } else if (a.kind === 'stop') {
+    if (engine.playing || state.recording) void togglePlay();
+    setMidi({ last: 'Fernsteuerung: Stop' });
+  } else if (a.kind === 'tempo') {
+    if (state.project.bpm !== a.bpm) updateProject((p) => ({ ...p, bpm: a.bpm }), { merge: true });
+    setMidi({ last: `Fernsteuerung: Tempo ${a.bpm} BPM` });
+  } else if (a.kind === 'track') {
+    const track = state.project.tracks[a.index];
+    if (track) setState({ selectedTrackId: track.id });
+    setMidi({ last: track ? `Fernsteuerung: Spur „${track.name}“` : `Fernsteuerung: keine Spur ${a.index + 1}` });
+  } else {
+    const label = REMOTE_NOTES.find((n) => n.id === a.id)?.label ?? a.id;
+    const ran = runCommand?.(a.id) ?? false;
+    setMidi({ last: `Fernsteuerung: ${label}${ran ? '' : ' (gerade nicht möglich)'}` });
+  }
+}
+
+/** Remote control on or off (MIDI channel 16 steers the app, channels 2..15 play the MIDI tracks). */
+export function setRemote(on: boolean) {
+  setMidi({ remote: on, last: on ? 'Fernsteuerung an: Kanal 16 steuert die App.' : '' });
+  void db.setKv('midiRemote', on);
+  lastFeedback = '';
+  if (on) sendFeedback();
+}
+
+let lastFeedback = '';
+let unwatch: (() => void) | null = null;
+
+/** Tell the remote device (ports named like Deskimon / ESP32) when the transport, the tempo or the selected track changes. */
+function sendFeedback() {
+  const h = handle;
+  const state = getState();
+  if (!h || !state.midi.remote) return;
+  const index = state.project.tracks.findIndex((t) => t.id === state.selectedTrackId);
+  const key = `${engine.playing}|${state.project.bpm}|${index}|${state.midi.outputs.length}`;
+  if (key === lastFeedback) return;
+  lastFeedback = key;
+  const ports = state.midi.outputs.filter((p) => isRemotePort(p.name));
+  for (const port of ports) for (const msg of remoteFeedback(engine.playing, state.project.bpm, index)) h.send(port.id, msg, 0);
+}
+
+function watchFeedback() {
+  unwatch?.();
+  const offEngine = engine.subscribe(sendFeedback);
+  const offStore = subscribeStore(sendFeedback);
+  unwatch = () => {
+    offEngine();
+    offStore();
+  };
+}
+
 function onMessage(data: Uint8Array) {
-  const m = parseMidiMessage(data);
+  for (const bytes of splitIncoming(data)) handleMessage(parseMidiMessage(bytes));
+}
+
+/** Web MIDI hands over one message at a time; a native packet can hold several (running status, BLE MIDI). */
+function splitIncoming(data: Uint8Array): ArrayLike<number>[] {
+  return data.length <= 3 && (data[0] ?? 0) >= 0x80 ? [data] : splitMidiBytes(data);
+}
+
+function handleMessage(m: MidiMessage) {
   if (m.type === 'other') return;
   const state = getState();
+  if (state.midi.remote) {
+    const action = remoteAction(m);
+    if (action) return runRemote(action);
+    // Other notes on the control channel are not played (a robot's spare buttons should not make a sound).
+    if (m.type !== 'cc' && isRemoteChannel(m)) return;
+  }
+  if (m.type === 'start' || m.type === 'continue' || m.type === 'stop' || m.type === 'program') return;
   if (m.type === 'cc') {
     if (state.midi.learn) {
       const target = state.midi.learn;
@@ -51,28 +134,36 @@ function onMessage(data: Uint8Array) {
     updateProject((p) => applyCc(p, track.id, target, m.value), { reschedule: false, merge: true });
     return;
   }
-  const track = playTrack();
+  const held = `${m.channel}:${m.note}`;
+  // With remote control on, channels 2..15 play the MIDI tracks in order; channel 1 (and every channel without it) the selected one.
+  const track =
+    m.type === 'noteOff'
+      ? state.project.tracks.find((t) => t.id === heldOn.get(held))
+      : (state.midi.remote ? channelTrack(state.project, m.channel) : undefined) ?? playTrack();
   if (!track) {
     if (m.type === 'noteOn') setMidi({ last: 'Wähle eine MIDI-Spur aus, dann spielt das Keyboard sie.' });
     return;
   }
   // A track that plays an external instrument passes the keys on to it (and only also plays its own sound when that is on).
   const out = midiOutOf(track);
+  const key = `${track.id}:${m.note}`;
   if (m.type === 'noteOn') {
+    heldOn.set(held, track.id);
     setMidi({ last: `Note ${m.note} auf „${track.name}“` });
     if (out && midiOut.connected) {
-      thru.set(m.note, out.channel);
+      thru.set(key, out.channel);
       midiOut.noteOn(out.channel, m.note, m.velocity);
     }
     if (!out || out.internal) void engine.liveNoteOn(state.project, track, m.note, m.velocity);
     if (take && take.trackId === track.id && engine.contextTime() >= take.barStart - 0.02) take.rec.noteOn(m.note, m.velocity, engine.position() - take.latencyBars);
   } else {
-    const channel = thru.get(m.note);
+    heldOn.delete(held);
+    const channel = thru.get(key);
     if (channel !== undefined) {
-      thru.delete(m.note);
+      thru.delete(key);
       midiOut.noteOff(channel, m.note);
     }
-    engine.liveNoteOff(m.note);
+    engine.liveNoteOff(m.note, track.id);
     if (take && take.trackId === track.id) take.rec.noteOff(m.note, engine.position() - take.latencyBars);
   }
 }
@@ -86,6 +177,9 @@ export async function enableMidi() {
     handle = await openMidi(onMessage, refreshPorts);
     setMidi({ enabled: true, last: '' });
     refreshPorts();
+    watchFeedback();
+    lastFeedback = '';
+    sendFeedback();
     void db.setKv('midiEnabled', true);
   } catch (e) {
     handle = null;
@@ -99,6 +193,9 @@ export function disableMidi() {
   midiOut.releaseHeld();
   midiOut.setSender(null);
   thru.clear();
+  heldOn.clear();
+  unwatch?.();
+  unwatch = null;
   handle?.close();
   handle = null;
   engine.liveAllOff();
@@ -109,10 +206,10 @@ export function disableMidi() {
 /** At start: note whether this build can do MIDI and reconnect when it was on last time. */
 export async function bootMidi() {
   const supported = midiSupported();
-  const [pref, offset] = await Promise.all([db.getKv<MidiPort | null>('midiOutPort'), db.getKv<number>('midiOutOffsetMs')]);
+  const [pref, offset, remote] = await Promise.all([db.getKv<MidiPort | null>('midiOutPort'), db.getKv<number>('midiOutOffsetMs'), db.getKv<boolean>('midiRemote')]);
   const outOffsetMs = clampOffset(typeof offset === 'number' ? offset : 0);
   midiOut.setOffset(outOffsetMs);
-  setMidi({ supported, outOffsetMs, outPref: pref && typeof pref.id === 'string' && typeof pref.name === 'string' ? { id: pref.id, name: pref.name } : null });
+  setMidi({ supported, outOffsetMs, remote: remote === true, outPref: pref && typeof pref.id === 'string' && typeof pref.name === 'string' ? { id: pref.id, name: pref.name } : null });
   if (supported && (await db.getKv<boolean>('midiEnabled'))) await enableMidi();
 }
 
@@ -149,6 +246,8 @@ export function testMidiOutput(channel = 1) {
 /** Every note off on all channels: for a note that hangs. */
 export function midiPanic() {
   thru.clear();
+  heldOn.clear();
+  engine.liveAllOff();
   midiOut.panic();
 }
 

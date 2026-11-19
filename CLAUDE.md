@@ -921,7 +921,21 @@ Checked in Chromium with a fake `requestMIDIAccess`: 32 sixteenths on a 100 ms g
 offset -20 ms = -19.99, external-only track peak 0 vs 0.216 with "Spielt mit". **Not tried with the real FM-1** (its port name, whether it reacts on channel 1 by default, its latency).
 **iPhone**: no browser on iOS has Web MIDI (WebKit), so the web app there can never send MIDI; the UI says so. For the native build there is the local Expo module `modules/loopvx-midi` (iOS only, autolinked from
 `modules/`; `ios/LoopvxMidiModule.swift`, CoreMIDI: `outputs()`, `send(outputId, bytes, delayMs)` with a host-time stamp, `showBluetooth()` = Apple's `CABTMIDICentralViewController` for BLE MIDI, event `onChange`;
-`NSBluetoothAlwaysUsageDescription` in app.json). Native MIDI **input** is not built (the Controller / Regler sections are hidden natively). The Swift code **compiles** (simulator build in GitHub Actions, see "iPhone app build") but has **never run on a device**: sending to a real synth and the Bluetooth picker are untried. Not done: MIDI clock / start / stop, program change, CC automation to the synth, Android native, recording the synth's audio back in one step.
+`NSBluetoothAlwaysUsageDescription` in app.json). Native MIDI input: see "MIDI remote control (Deskimon)". The Swift code **compiles** (simulator build in GitHub Actions, see "iPhone app build") but has **never run on a device**: sending to a real synth and the Bluetooth picker are untried. Not done: MIDI clock / start / stop, program change, CC automation to the synth, Android native, recording the synth's audio back in one step.
+
+## MIDI remote control (Deskimon)
+
+Karl: "prepare my app so my Deskimon (an ESP32-S3 desk robot) makes music with it, plays MIDI and controls the app". MIDI panel → "Fernsteuerung (Deskimon)" (`setRemote`, `state.midi.remote`, kv `midiRemote`).
+Pure part `lib/remote.ts` (tested): **channel 16** is the control channel: notes 0..15 run `COMMANDS` (`REMOTE_NOTES`: play, record, home, loop, metronome, undo, redo, trackUp/Down, midiClip, marker, view, mixer,
+duplicate, muteClip, split), notes 16/17 = start/stop without toggling, CC 20 = tempo (100 + value BPM, 100..220), CC 21 / program change = select track by index, MIDI real-time Start/Continue/Stop = transport;
+other notes on channel 16 are swallowed. With it on, notes on **channels 2..15 play the MIDI tracks in order** (`channelTrack`: channel 2 = first MIDI track), channel 1 the selected track as before. The app runs the
+commands through `setRemoteRunner` (set in App.tsx: the same `COMMANDS` table, `enabled` respected). **Feedback** (`remoteFeedback`): to output ports named Deskimon / ESP32 / "LOOPVX Remote" (`isRemotePort`, in
+midiOutMath.ts; `pickOutput` never picks such a port by itself) the app sends Start (FA) / Stop (FC), CC 20 tempo − 100 and CC 21 the selected track index on channel 16 whenever one changes (engine + store
+subscription in midiControl.ts). Live controller voices are now keyed per track (`engine.liveNoteOn/Off(pitch, trackId)`), so two tracks played at once keep their own notes. `splitMidi` cuts packets into messages
+(running status, real-time bytes, sysex skipped). **Native MIDI input** now exists: `modules/loopvx-midi` listens to every CoreMIDI source (`MIDIInputPortCreateWithBlock`, sources connected again on "setup
+changed"), `inputs()` lists them and `onMessage` carries each packet's bytes; the MIDI panel shows "Noten spielen" and "Regler" in the app too. The Swift is compiled by `ios-compile.yml`, never run on a device.
+**Protocol doc** for Karl's own firmware (he has it; no sketch in the repo): `docs/deskimon-midi.md` (German). Checked in Chromium with a fake Web MIDI "Deskimon": CC 20 → 158 BPM, note 0 → play with feedback FA, Stop → FC, CC 21 → track 1.
+**Not tried on a real Deskimon** (its touch pin is a guess), not over real BLE-MIDI, no MIDI clock (the robot keeps time itself from Start + tempo).
 
 ## Recording and Library ordering
 

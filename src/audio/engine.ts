@@ -1261,7 +1261,8 @@ export class AudioEngine {
   // ---------------- live playing (MIDI controller) ----------------
 
   /** Keys held on a controller: pitch -> the voice playing. */
-  private live = new Map<number, Voice>();
+  /** Held controller notes by track and pitch ("<trackId>:<pitch>"), so two tracks played at once keep their own voices. */
+  private live = new Map<string, { pitch: number; voice: Voice }>();
 
   /**
    * A key pressed on a controller: plays the track's instrument through the track's effect strip, as long as the key is held
@@ -1279,24 +1280,26 @@ export class AudioEngine {
     const synth = trackSynth(track);
     await this.loadInstrumentSamples(synth);
     if (!this.playing || this.project?.id !== project.id) this.syncMixer(project);
-    this.liveNoteOff(pitch);
+    this.liveNoteOff(pitch, track.id);
     const sustains = isOscWave(synth.wave) || (synth.wave === 'sample' && !synth.oneShot);
-    // legato on the keyboard: a key pressed while another is held glides from the newest held one
-    const held = [...this.live.keys()].pop();
+    // legato on the keyboard: a key pressed while another is held on the same track glides from the newest held one
+    const held = [...this.live.entries()].filter(([k]) => k.startsWith(`${track.id}:`)).pop()?.[1].pitch;
     const voice = startSynthVoice(ctx, synth, pitch, voicePeak(synth, velocity), ctx.currentTime + 0.005, sustains ? 60 : 0.3, this.trackGain(track), this.buffers, project.bpm, held);
-    if (voice && sustains) this.live.set(pitch, voice);
+    if (voice && sustains) this.live.set(`${track.id}:${pitch}`, { pitch, voice });
   }
 
   /** The key was released: the held voice ends (with a short fade). Notes that play out on their own are left alone. */
-  liveNoteOff(pitch: number) {
-    const voice = this.live.get(pitch);
-    if (!voice || !this.ctx) return;
-    this.live.delete(pitch);
-    voice.stop(this.ctx.currentTime);
+  liveNoteOff(pitch: number, trackId: string) {
+    const key = `${trackId}:${pitch}`;
+    const held = this.live.get(key);
+    if (!held || !this.ctx) return;
+    this.live.delete(key);
+    held.voice.stop(this.ctx.currentTime);
   }
 
   liveAllOff() {
-    for (const pitch of [...this.live.keys()]) this.liveNoteOff(pitch);
+    if (this.ctx) for (const { voice } of this.live.values()) voice.stop(this.ctx.currentTime);
+    this.live.clear();
   }
 
   // ---------------- preview ----------------

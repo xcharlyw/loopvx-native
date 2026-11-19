@@ -934,9 +934,7 @@ midiOutMath.ts; `pickOutput` never picks such a port by itself) the app sends St
 subscription in midiControl.ts). Live controller voices are now keyed per track (`engine.liveNoteOn/Off(pitch, trackId)`), so two tracks played at once keep their own notes. `splitMidi` cuts packets into messages
 (running status, real-time bytes, sysex skipped). **Native MIDI input** now exists: `modules/loopvx-midi` listens to every CoreMIDI source (`MIDIInputPortCreateWithBlock`, sources connected again on "setup
 changed"), `inputs()` lists them and `onMessage` carries each packet's bytes; the MIDI panel shows "Noten spielen" and "Regler" in the app too. The Swift is compiled by `ios-compile.yml`, never run on a device.
-**Firmware**: `hardware/deskimon/LoopvxRemote/LoopvxRemote.ino` (BLE-MIDI device "Deskimon" over the core's classic BLE library, which needs esp32 core 2.0.17 (core 4.0 has neither it nor a NimBLE 1.4 that builds): tap = play/stop, hold = record, double tap = the robot jams a rolling riff on channel 2 synced to the app's Start and
-tempo, mutating every 4 bars; hooks `onPlaying`/`onTempo`/`onTrack`/`onBeat` for its face) and a German README with the protocol; `.github/workflows/deskimon-compile.yml` compiles it with arduino-cli for the
-ESP32-S3 (the sandbox cannot reach the PlatformIO/Arduino registries). Checked in Chromium with a fake Web MIDI "Deskimon": CC 20 → 158 BPM, note 0 → play with feedback FA, Stop → FC, CC 21 → track 1.
+**Protocol doc** for Karl's own firmware (he has it; no sketch in the repo): `docs/deskimon-midi.md` (German). Checked in Chromium with a fake Web MIDI "Deskimon": CC 20 → 158 BPM, note 0 → play with feedback FA, Stop → FC, CC 21 → track 1.
 **Not tried on a real Deskimon** (its touch pin is a guess), not over real BLE-MIDI, no MIDI clock (the robot keeps time itself from Start + tempo).
 
 ## Recording and Library ordering

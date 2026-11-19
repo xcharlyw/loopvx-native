@@ -1,31 +1,12 @@
-# Deskimon als LOOPVX-Fernsteuerung
+# LOOPVX-Fernsteuerung per MIDI (Deskimon)
 
-Der Deskimon (ESP32-S3) meldet sich mit diesem Sketch als Bluetooth-MIDI-Gerät **„Deskimon“**. LOOPVX hört auf ihn, wenn unter
-**Optionen → MIDI** die **Fernsteuerung** an ist.
-
-## Aufspielen
-
-1. Arduino IDE, Boardverwalter: **esp32** von Espressif in **Version 2.0.17** installieren (neuere Versionen haben die Bluetooth-Bibliothek nicht mehr, die BLE-MIDI braucht), Board **ESP32S3 Dev Module**.
-2. Bibliotheken: **MIDI Library** (FortySevenEffects), **BLE-MIDI** (lathoub).
-3. In `LoopvxRemote.ino` `TOUCH_PIN` auf den Touch-Pin deines Deskimon stellen (und `ROOT` auf den Grundton deines Projekts).
-4. Hochladen. Die GitHub-Action „Deskimon sketch“ prüft bei jeder Änderung, dass der Sketch kompiliert.
+Jedes MIDI-Gerät (z. B. ein Deskimon per Bluetooth-MIDI oder USB) steuert LOOPVX, wenn unter **Optionen → MIDI** die **Fernsteuerung** an ist.
 
 ## Verbinden
 
 - **iPhone-App**: Optionen → MIDI → MIDI einschalten → „Bluetooth-Gerät verbinden …“ → „Deskimon“. Dann „Fernsteuerung an“.
 - **PC (Chrome)**: den Deskimon zuerst im Betriebssystem koppeln (Mac: Audio-MIDI-Setup → Bluetooth; Windows braucht ein
   Zusatzprogramm wie MIDIberry/loopMIDI für BLE-MIDI) oder per USB-MIDI anschließen, dann in LOOPVX MIDI einschalten.
-
-## Was der Deskimon kann
-
-| Am Deskimon | In LOOPVX |
-| --- | --- |
-| antippen | Play / Stop |
-| 0,7 s halten | Aufnehmen |
-| zweimal antippen | er jammt mit: eine rollende Hard-Techno-Figur auf der **ersten MIDI-Spur**, im Takt, alle 4 Takte leicht verändert |
-
-Er bekommt von der App Start/Stop, das Tempo und die gewählte Spur zurück (Funktionen `onPlaying`, `onTempo`, `onTrack`,
-`onBeat` im Sketch: dort kann sein Gesicht / Ton reagieren, z. B. im Beat nicken).
 
 ## Das Protokoll (für eigene Ideen)
 
@@ -58,4 +39,4 @@ Die Regler (CC 7 Lautstärke, 10 Pan, 74 Filter …) wirken wie bei jedem Contro
 Die App antwortet auf Kanal 16 an Geräte, die „Deskimon“, „ESP32“ oder „LOOPVX Remote“ heißen: Start (FA) / Stop (FC),
 CC 20 = Tempo − 100, CC 21 = Index der gewählten Spur.
 
-Nicht auf einem echten Deskimon ausprobiert.
+Rückmeldung bekommt nur ein Ausgang, dessen Name „Deskimon“, „ESP32“ oder „LOOPVX Remote“ enthält. Nicht mit einem echten Deskimon ausprobiert.

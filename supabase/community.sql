@@ -157,7 +157,10 @@ $$;
 alter table public.community_samples enable row level security;
 drop policy if exists "read community samples" on public.community_samples;
 drop policy if exists "see visible samples" on public.community_samples;
-create policy "see visible samples" on public.community_samples for select to authenticated using (public.can_see_sample(id));
+-- The owner check is on the row itself: insert ... returning (shareSample) checks this policy on the new row, and the security definer
+-- function's snapshot does not see a row inserted by the same statement yet ("new row violates row-level security policy").
+create policy "see visible samples" on public.community_samples for select to authenticated
+  using ((select auth.uid()) = user_id or public.can_see_sample(id));
 drop policy if exists "share own samples" on public.community_samples;
 create policy "share own samples" on public.community_samples for insert to authenticated
   with check ((select auth.uid()) = user_id and split_part(storage_path, '/', 1) = (select auth.uid())::text);

@@ -23,6 +23,8 @@ interface Body {
   inspiration?: string[];
   /** Titles already shown, so "more ideas" are new ones. */
   avoid?: string[];
+  /** The vocal style the app learned from the user's favourite tunes (described, never words to copy). */
+  learned?: string;
 }
 
 export interface LyricIdea {
@@ -74,6 +76,7 @@ export function buildUserText(b: Body): string {
     parts.push('STYLE INSPIRATION (study only how these texts are written: rhyme scheme, rhythm and line length, vocabulary, imagery, attitude. Write completely NEW and original lyrics in that style. Never copy lines, phrases or titles from them):');
     refs.forEach((r, i) => parts.push(`--- inspiration ${i + 1} ---\n${r}`));
   }
+  if (typeof b.learned === 'string' && b.learned.trim()) parts.push(`${b.learned.replace(/[\u0000-\u0008]/g, '').slice(0, 1200)}\nMatch that delivery and kind of words in the new ideas and their style prompts, with completely new lyrics.`);
   const avoid = (b.avoid ?? []).filter((t) => typeof t === 'string').slice(0, 40).map((t) => t.replace(/["\n]/g, ' ').slice(0, 60));
   if (avoid.length) parts.push(`Do NOT repeat these titles or their ideas: ${avoid.join(', ')}.`);
   return parts.join('\n');

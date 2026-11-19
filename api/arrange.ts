@@ -23,6 +23,8 @@ interface Body {
   build?: { minutes?: number; low?: string; synth?: string; vocal?: string; loudness?: string; genre?: string; bars?: number };
   /** Reference tunes the user builds from, measured by the app: their structure bar by bar. */
   references?: { name?: string; bpm?: number; bars?: number; structure?: string }[];
+  /** The style the app learned from the user's favourite tunes (src/lib/styleProfile.ts `profileText`). */
+  style?: string;
 }
 
 /** Synth presets the model may pick for a built tune's melody (mirrors BUILD_SOUNDS in src/lib/trackBuild.ts). */
@@ -125,6 +127,7 @@ export function buildUserText(b: Body): string {
     ...(names ? [`Library sample names (for "sample" in fx, effect-like first): ${names}.`] : []),
     ...(b.build ? [buildText(b.build, Number(b.bpm) || 150)] : []),
     ...referencesText(b.references),
+    ...(typeof b.style === 'string' && b.style.trim() ? [b.style.replace(/[\u0000-\u0008]/g, '').slice(0, 1800)] : []),
     `Request: ${String(b.prompt ?? '').trim().slice(0, 1500) || (b.build ? 'Build a peak-time hard techno tune.' : 'A classic peak-time hard techno arrangement.')}`,
     'Answer "summary" and "notes" in German.',
   ].join('\n');

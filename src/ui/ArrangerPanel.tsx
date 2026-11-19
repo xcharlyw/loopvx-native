@@ -18,6 +18,7 @@ import { errorText, getState, setState, toast, updateProject, useStore } from '.
 import { confirmDestructive } from './confirm';
 import { Btn, Chip, Section, Txt } from './kit';
 import { ReferenceRebuild } from './ReferenceRebuild';
+import { StyleBrain } from './StyleBrain';
 import { Sheet } from './Sheet';
 import { BuildReportView, TrackBuilder, currentRefs, runBuildFlow, type BuildReport } from './TrackBuilder';
 
@@ -293,6 +294,7 @@ export function ArrangerPanel() {
           {plan.model ? <Txt style={[s.note, { color: C.dim }]}>{`Geplant mit ${plan.model}${/lite/i.test(plan.model) ? ' (Leichtmodell, weil das große gerade ausgelastet war: nochmal „Ausführen“ versucht es erneut)' : ''}.`}</Txt> : null}
         </Section>
       )}
+      <StyleBrain />
       <ReferenceRebuild />
     </Sheet>
   );

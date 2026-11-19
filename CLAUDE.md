@@ -587,6 +587,18 @@ drag with the distance scrolled so far, so the note stays under the finger even 
 offset is tracked in a ref (`onScroll` is ignored mid-drag). react-native-web logs the dev-only warning
 "ScrollView doesn't take rejection well" during drags; it is harmless (the responder refuses to hand over).
 
+## Piano roll ideas and MIDI tools (Ableton 12 MIDI Tools style)
+
+Karl: "upgrade the piano roll and MIDI generation to get better MIDIs and ideas". Pure `lib/noteTools.ts` (tested): scale helpers (`degreeOf`/`degreeToPitch`, `scaleStep`,
+`nearestInScale`, `fitToScale`), transformations on the whole clip (`variation` = a share of notes a scale step up/down, a 16th later or repeated, downbeats kept as anchors,
+seeded; `answer` = bars 2/4 answer 1/3 a scale step lower ending on the root; `fillEnding` = 16th burst on the last beat of every 4th bar; `reverseNotes`, `invertNotes` (mirror
+in scale steps around the first note), `doubleTime`/`halfTime`, `grooveVelocity`, `legato`/`staccato`, `addOctave`, `chordify` (third + fifth in key)), and generators (`euclid`,
+`euclidRiff`: root/octave/fifth cycles on a Euclid rhythm with a fill). Everything goes through `tidy` (inside the clip, no doubles). Piano roll (`PianoRollPanel`): toolbar
+"✦ 4 Ideen" (the chosen style, four seeds), "✦ Varianten" (variations of the clip), "✦ Euclid" (melodic tracks): four idea cards with a note sketch (`sketch`); a tap puts the
+idea on the clip (one undo step) and plays, "Original" restores the notes from before the first try, "Behalten"/"Schließen" closes. Section "MIDI-Werkzeuge" (pitch tools only on
+melodic tracks, not on samplers/909). Melodic tracks show the project key in the grid like Live's scale mode (root row lit lime, out-of-key rows darker). Checked in Chromium
+(1440 × 900): ideas, Spiegeln, Fill, Akkorde (48 → 147 notes), Euclid. **Not heard**.
+
 ## Automation
 
 `Track.automation` holds at most one curve (`AutomationLane`: `param` filter / drive / reverb / delay / pan / volume, `points` of `{bar, value}` in the parameter's own

@@ -1,0 +1,31 @@
+# Compiles the Deskimon remote sketch (hardware/deskimon) for the ESP32-S3 with arduino-cli, so it is known to build before it is
+# flashed. A Linux runner (cheap minutes); runs when the sketch or this file changes, or by hand.
+name: Deskimon sketch
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'hardware/deskimon/**'
+      - '.github/workflows/deskimon-compile.yml'
+  pull_request:
+    paths:
+      - 'hardware/deskimon/**'
+      - '.github/workflows/deskimon-compile.yml'
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: ESP32 core and libraries
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install "MIDI Library" "BLE-MIDI" "NimBLE-Arduino@1.4.3"
+      - name: Compile for the ESP32-S3
+        run: arduino-cli compile --fqbn esp32:esp32:esp32s3 --warnings default hardware/deskimon/LoopvxRemote

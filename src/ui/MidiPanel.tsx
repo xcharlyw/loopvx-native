@@ -1,7 +1,8 @@
 import { Platform, StyleSheet, View } from 'react-native';
 import { C, mono } from '../constants/theme';
 import { midiBluetooth, showBluetoothMidi } from '../lib/midiAccess';
-import { chooseMidiOutput, disableMidi, enableMidi, midiPanic, setMidiOutOffset, startLearn, testMidiOutput } from '../lib/midiControl';
+import { chooseMidiOutput, disableMidi, enableMidi, midiPanic, setMidiOutOffset, setRemote, startLearn, testMidiOutput } from '../lib/midiControl';
+import { REMOTE_NOTES, TEMPO_CC, TRACK_CC, isRemotePort } from '../lib/remote';
 import { CC_TARGETS, DEFAULT_CC_MAP, ccOf } from '../lib/midiIn';
 import { midiOutOf } from '../audio/midiOutMath';
 import { midiOut } from '../audio/midiOut';
@@ -64,7 +65,7 @@ export function MidiPanel() {
                 : midi.inputs.length
                   ? `Controller: ${midi.inputs.join(', ')}`
                   : native
-                    ? 'MIDI ist an.'
+                    ? 'MIDI ist an, kein Controller gefunden. Stecke ihn an oder verbinde ihn per Bluetooth, er erscheint dann hier.'
                     : 'MIDI ist an, kein Controller gefunden. Stecke ihn an, er erscheint dann hier.'}
             </Txt>
             {!!midi.last && <Txt style={s.last}>{midi.last}</Txt>}
@@ -121,40 +122,64 @@ export function MidiPanel() {
             </Txt>
           </Section>
 
-          {!native && (
-            <>
-              <Section title="Noten spielen">
-                <Txt style={s.note}>
-                  {playsTrack
-                    ? `Tasten und Pads spielen „${playsTrack}“ mit ihrem Instrument und ihren Effekten. Mit ● in der Transportleiste nimmst du deine Noten ab dem Playhead auf (Einzähler und Rastern stehen unter „Aufnahme“).`
-                    : 'Wähle im Arrangement eine MIDI-Spur aus: Tasten und Pads spielen dann ihr Instrument. Bei einem Slicer oder dem 909-Kit liegen die Pads ab C1 (Note 36).'}
+          <Section title="Fernsteuerung (Deskimon)">
+            <View style={s.row}>
+              <Chip variant={midi.remote ? 'on' : 'ghost'} accessibilityLabel="Fernsteuerung über Kanal 16" onPress={() => setRemote(!midi.remote)}>
+                {midi.remote ? 'Fernsteuerung an' : 'Fernsteuerung aus'}
+              </Chip>
+            </View>
+            <Txt style={s.note}>
+              Ein Gerät wie dein Deskimon (ESP32-S3, per USB oder Bluetooth-MIDI) steuert damit die App: Kanal 16 = Befehle, Kanäle 2–15 spielen die MIDI-Spuren der Reihe nach (Kanal 2 = erste MIDI-Spur), Kanal 1 die ausgewählte Spur.
+            </Txt>
+            {midi.remote && (
+              <>
+                <Txt style={s.map}>
+                  {REMOTE_NOTES.map((n) => `Note ${n.note}: ${n.label}`).join('  ·  ')}
                 </Txt>
-                <Txt style={s.note}>Der Ton darf erst klingen, nachdem du die Seite einmal angetippt hast (Play, Taste, Schalter): das schreibt der Browser vor. Sendet die Spur an ein externes Gerät, gehen die Tasten dorthin weiter.</Txt>
-              </Section>
+                <Txt style={s.map}>{`CC ${TEMPO_CC}: Tempo = 100 + Wert BPM  ·  CC ${TRACK_CC} oder Program Change: Spur wählen (0 = erste)  ·  MIDI Start / Stop: Transport`}</Txt>
+                <Txt style={s.note}>
+                  {midi.outputs.some((o) => isRemotePort(o.name))
+                    ? `Rückmeldung an „${midi.outputs.filter((o) => isRemotePort(o.name)).map((o) => o.name).join('“, „')}“: Start/Stop, Tempo (CC ${TEMPO_CC}) und Spur (CC ${TRACK_CC}) auf Kanal 16.`
+                    : 'Heißt das Gerät „Deskimon“, „ESP32“ oder „LOOPVX Remote“, bekommt es Start/Stop, Tempo und die gewählte Spur zurück (Kanal 16), damit es im Takt mitgehen kann.'}
+                </Txt>
+              </>
+            )}
+          </Section>
 
-              <Section title="Regler">
-                <Txt style={s.note}>Die Drehregler und Fader deines Geräts steuern die ausgewählte Spur. Tippe „Lernen“ und bewege dann einen Regler, um ihn zuzuweisen.</Txt>
-                {CC_TARGETS.map((t) => {
-                  const cc = ccOf(ccMap, t.id);
-                  const learning = midi.learn === t.id;
-                  return (
-                    <View key={t.id} style={s.target}>
-                      <Txt style={s.targetName}>{t.label}</Txt>
-                      <Txt style={s.cc}>{cc === undefined ? '–' : `CC ${cc}`}</Txt>
-                      <Chip variant={learning ? 'on' : 'ghost'} accessibilityLabel={`${t.label}: Regler lernen`} onPress={() => startLearn(learning ? null : t.id)}>
-                        {learning ? 'Bewege Regler …' : 'Lernen'}
-                      </Chip>
-                    </View>
-                  );
-                })}
-                <View style={[s.row, { marginTop: 10 }]}>
-                  <Btn small accessibilityLabel="Regler zurücksetzen" onPress={() => { setCcMap({ ...DEFAULT_CC_MAP }); startLearn(null); }}>
-                    Standard-Belegung
-                  </Btn>
+          <Section title="Noten spielen">
+            <Txt style={s.note}>
+              {playsTrack
+                ? `Tasten und Pads spielen „${playsTrack}“ mit ihrem Instrument und ihren Effekten. Mit ● in der Transportleiste nimmst du deine Noten ab dem Playhead auf (Einzähler und Rastern stehen unter „Aufnahme“).`
+                : 'Wähle im Arrangement eine MIDI-Spur aus: Tasten und Pads spielen dann ihr Instrument. Bei einem Slicer oder dem 909-Kit liegen die Pads ab C1 (Note 36).'}
+            </Txt>
+            <Txt style={s.note}>
+              {native
+                ? 'Sendet die Spur an ein externes Gerät, gehen die Tasten dorthin weiter.'
+                : 'Der Ton darf erst klingen, nachdem du die Seite einmal angetippt hast (Play, Taste, Schalter): das schreibt der Browser vor. Sendet die Spur an ein externes Gerät, gehen die Tasten dorthin weiter.'}
+            </Txt>
+          </Section>
+
+          <Section title="Regler">
+            <Txt style={s.note}>Die Drehregler und Fader deines Geräts steuern die ausgewählte Spur. Tippe „Lernen“ und bewege dann einen Regler, um ihn zuzuweisen.</Txt>
+            {CC_TARGETS.map((t) => {
+              const cc = ccOf(ccMap, t.id);
+              const learning = midi.learn === t.id;
+              return (
+                <View key={t.id} style={s.target}>
+                  <Txt style={s.targetName}>{t.label}</Txt>
+                  <Txt style={s.cc}>{cc === undefined ? '–' : `CC ${cc}`}</Txt>
+                  <Chip variant={learning ? 'on' : 'ghost'} accessibilityLabel={`${t.label}: Regler lernen`} onPress={() => startLearn(learning ? null : t.id)}>
+                    {learning ? 'Bewege Regler …' : 'Lernen'}
+                  </Chip>
                 </View>
-              </Section>
-            </>
-          )}
+              );
+            })}
+            <View style={[s.row, { marginTop: 10 }]}>
+              <Btn small accessibilityLabel="Regler zurücksetzen" onPress={() => { setCcMap({ ...DEFAULT_CC_MAP }); startLearn(null); }}>
+                Standard-Belegung
+              </Btn>
+            </View>
+          </Section>
         </>
       )}
     </Sheet>
@@ -168,5 +193,6 @@ const s = StyleSheet.create({
   target: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
   targetName: { flex: 1, fontSize: 13 },
   offset: { minWidth: 96, textAlign: 'center', ...mono(), fontSize: 12 },
+  map: { color: C.text, fontSize: 11, lineHeight: 17, marginTop: 8, ...mono() },
   cc: { width: 56, ...mono(), fontSize: 12, color: C.muted, textAlign: 'right' },
 });

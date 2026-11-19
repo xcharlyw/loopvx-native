@@ -115,6 +115,8 @@ export interface AppState {
     out: MidiPort | null;
     outPref: MidiPort | null;
     outOffsetMs: number;
+    /** Remote control over MIDI channel 16 (a Deskimon robot or any controller runs commands, transport, tempo); a per-device preference. */
+    remote: boolean;
   };
   /** Controller knob (CC number) -> parameter of the selected track; a per-device preference. */
   ccMap: CcMap;
@@ -163,7 +165,7 @@ let state: AppState = {
   metronome: false,
   recording: null,
   recSettings: DEFAULT_REC_SETTINGS,
-  midi: { supported: false, enabled: false, inputs: [], last: '', learn: null, outputs: [], out: null, outPref: null, outOffsetMs: 0 },
+  midi: { supported: false, enabled: false, inputs: [], last: '', learn: null, outputs: [], out: null, outPref: null, outOffsetMs: 0, remote: false },
   ccMap: { ...DEFAULT_CC_MAP },
   previewDb: 0,
   uiScale: 1,

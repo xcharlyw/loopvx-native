@@ -6,6 +6,10 @@ export type MidiMessage =
   | { type: 'noteOn'; channel: number; note: number; velocity: number }
   | { type: 'noteOff'; channel: number; note: number }
   | { type: 'cc'; channel: number; controller: number; value: number }
+  | { type: 'program'; channel: number; program: number }
+  | { type: 'start' }
+  | { type: 'continue' }
+  | { type: 'stop' }
   | { type: 'other' };
 
 /** Read the raw bytes of a MIDI message. A note-on with velocity 0 is a note-off (running status of many keyboards); velocity and value are 0..1. */
@@ -13,7 +17,12 @@ export function parseMidiMessage(data: ArrayLike<number>): MidiMessage {
   const status = data[0] ?? 0;
   const kind = status & 0xf0;
   const channel = status & 0x0f;
+  // MIDI real-time transport messages (one byte): Start, Continue, Stop.
+  if (status === 0xfa) return { type: 'start' };
+  if (status === 0xfb) return { type: 'continue' };
+  if (status === 0xfc) return { type: 'stop' };
   if (status >= 0xf0 || data.length < 2) return { type: 'other' };
+  if (kind === 0xc0) return { type: 'program', channel, program: data[1] & 0x7f };
   const a = data[1] & 0x7f;
   const b = (data[2] ?? 0) & 0x7f;
   if (kind === 0x90) return b === 0 ? { type: 'noteOff', channel, note: a } : { type: 'noteOn', channel, note: a, velocity: b / 127 };

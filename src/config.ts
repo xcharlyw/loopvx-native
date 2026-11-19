@@ -48,3 +48,5 @@ export const TRANSCRIBE_ENDPOINT = `${API_BASE}/transcribe`;
 export const TURN: { urls: string; username?: string; credential?: string } | null = process.env.EXPO_PUBLIC_TURN_URL
   ? { urls: process.env.EXPO_PUBLIC_TURN_URL, username: process.env.EXPO_PUBLIC_TURN_USERNAME, credential: process.env.EXPO_PUBLIC_TURN_CREDENTIAL }
   : null;
+/** The app's "brain": Gemini listens to the user's favourite tunes and describes their style. */
+export const STYLE_ENDPOINT = `${API_BASE}/style`;

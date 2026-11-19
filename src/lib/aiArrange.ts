@@ -8,6 +8,8 @@ import { barsForMinutes, type BuildRecipe } from './trackBuild';
 import type { RefAnalysis } from './refRun';
 import { refStructureText } from './refTunes';
 import { serverErrorText } from './driveError';
+import { profileText } from './styleProfile';
+import { activeProfile } from './styleRun';
 
 /**
  * Asks Gemini (through api/arrange) for a plan that fits the text; the answer is checked by `parsePlan`. With `build` ("Track bauen")
@@ -26,6 +28,8 @@ export async function requestPlan(prompt: string, project: Project, samples: Sam
   const library = Object.fromEntries((['kick', 'top', 'synth', 'vocal'] as const).map((c) => [c, candidates(samples, c, project).length]));
   // "Track bauen" always builds at one tempo from 150 to 160 BPM (the user's choice, else the project's, brought into the range).
   const tempo = build ? buildTempo(build.bpm, project.bpm) : undefined;
+  // The learned style of the user's favourite tunes ("Stil lernen"), when he lets the AI use it.
+  const learned = await activeProfile().then((p) => (p ? profileText(p) : '')).catch(() => '');
   const res = await fetch(ARRANGE_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
@@ -34,7 +38,7 @@ export async function requestPlan(prompt: string, project: Project, samples: Sam
       const own = ownMaterial(t);
       const material = !own ? 'empty' : own.notes ? 'own MIDI pattern' : `own loop "${samples.find((x) => x.id === own.sampleId)?.name.replace(/\.[a-z0-9]{2,5}$/i, '') ?? 'sample'}"`;
       return { name: t.name, role: roleOf(t) ?? 'other', material };
-    }), library, samples: sampleList, ...(build ? { build: { ...build, bars: barsForMinutes(build.minutes, tempo ?? project.bpm) } } : {}), ...(references.length ? { references: references.map((r) => ({ name: r.name, bpm: r.bpm, bars: r.bars, structure: refStructureText(r.sections, 'en', r.source === 'stems') })) } : {}) }),
+    }), library, samples: sampleList, ...(learned ? { style: learned } : {}), ...(build ? { build: { ...build, bars: barsForMinutes(build.minutes, tempo ?? project.bpm) } } : {}), ...(references.length ? { references: references.map((r) => ({ name: r.name, bpm: r.bpm, bars: r.bars, structure: refStructureText(r.sections, 'en', r.source === 'stems') })) } : {}) }),
   });
   if (!res.ok) throw new Error(serverErrorText(res.status, await res.text().catch(() => ''), 'KI-Planung fehlgeschlagen'));
   const answer = (await res.json()) as { plan?: unknown; model?: string };

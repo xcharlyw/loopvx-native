@@ -16,7 +16,9 @@ import {
   addOctave, answer, chordify, doubleTime, euclidRiff, fillEnding, fitToScale, grooveVelocity, halfTime, invertNotes, legato, reverseNotes, sketch, staccato, variation,
 } from '../lib/noteTools';
 import { addNote, duplicateNote, findClip, findNote, mapTrack, noteIndexAt, parseKey, projectHarmony, quantizeNotes, transposeNotes, updateClip, updateNote } from '../lib/project';
-import { discardLastHistory, recordHistory, setState, updateProject, useStore } from '../lib/store';
+import { discardLastHistory, recordHistory, setState, toast, updateProject, useStore } from '../lib/store';
+import { canGenerate, learnedRiff } from '../lib/styleProfile';
+import { learnFromNotes, useBrain } from '../lib/styleRun';
 import { clampPitch, clampScroll, edgeScrollSpeed, GRIP_W, movedNote, noteHitAreas, resizedNote } from '../lib/noteDrag';
 import type { Note } from '../types';
 import { useDrag, web } from './drag';
@@ -110,6 +112,7 @@ export function PianoRollPanel() {
   const [tool, setTool] = useState<'draw' | 'erase'>('draw');
   /** Ideas to try (each a whole clip of notes), the one on the clip now, and the notes before the first try. */
   const [ideas, setIdeas] = useState<{ label: string; notes: Note[] }[]>([]);
+  const brainProfile = useBrain().profile;
   const [ideaPick, setIdeaPick] = useState<number | null>(null);
   const [original, setOriginal] = useState<Note[] | null>(null);
   /** The selected note, by identity (pitch and start): stays valid across undo and re-sorting. */
@@ -283,11 +286,12 @@ export function PianoRollPanel() {
   };
   const newSeed = () => Math.floor(Math.random() * 2 ** 31);
   /** Four ideas at once: the chosen style with new seeds, variations of the clip, Euclid riffs. Nothing changes until one is tapped. */
-  const makeIdeas = (kind: 'style' | 'vary' | 'euclid') => {
+  const makeIdeas = (kind: 'style' | 'vary' | 'euclid' | 'mine') => {
     const label = styleLabel;
     const list = Array.from({ length: 4 }, (_, i) => {
       const seed = newSeed();
       if (kind === 'vary') return { label: `Variante ${i + 1}`, notes: i % 2 ? answer(variation(notes, root, scale, clip.length, seed, 0.25), root, scale, clip.length) : variation(notes, root, scale, clip.length, seed, 0.2 + i * 0.1) };
+      if (kind === 'mine') return { label: `Mein Stil ${i + 1}`, notes: learnedRiff(brainProfile, { root, scale, bars: clip.length, seed }) };
       if (kind === 'euclid') return { label: `Euclid ${i + 1}`, notes: euclidRiff({ root, scale, bars: clip.length, seed, base: notes.length ? Math.round(notes.reduce((a, x) => a + x.pitch, 0) / notes.length / 12) * 12 : 48 }) };
       return { label: `${label} ${i + 1}`, notes: generatePattern(style, { root, bars: clip.length, seed, scale, progression }) };
     });
@@ -310,6 +314,8 @@ export function PianoRollPanel() {
     setOriginal(null);
   };
   const closeIdeas = () => {
+    // "Behalten" teaches the brain the kept idea's rhythm and contour (melodic tracks only).
+    if (ideaPick !== null && pitched && ideas[ideaPick]) void learnFromNotes(ideas[ideaPick].notes, root, scale).then((ok) => ok && toast('✓ Gemerkt: die App lernt deinen Geschmack'));
     setIdeas([]);
     setIdeaPick(null);
     setOriginal(null);
@@ -369,6 +375,11 @@ export function PianoRollPanel() {
         {notes.length > 0 && (
           <Btn small accessibilityLabel="Vier Varianten des Clips" onPress={() => makeIdeas('vary')}>
             ✦ Varianten
+          </Btn>
+        )}
+        {pitched && canGenerate(brainProfile) && (
+          <Btn small accessibilityLabel="Vier Ideen in meinem Stil" onPress={() => makeIdeas('mine')}>
+            ✦ Mein Stil
           </Btn>
         )}
         {pitched && (

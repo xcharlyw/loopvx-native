@@ -3,7 +3,7 @@ import type { ArrangeStyles } from './arranger';
 // The genre choice of "Track bauen": which sounds the library is searched for, which synth sound and melody style the tune gets, and
 // and the tempo range the builder works in (150..160 BPM, nothing else). Pure, so it is tested.
 
-export type BuildGenre = 'hard-techno' | 'techno' | 'melodic-techno' | 'trance' | 'tech-house';
+export type BuildGenre = 'hard-techno' | 'schranz' | 'techno' | 'melodic-techno' | 'trance' | 'tech-house';
 
 export interface GenreProfile {
   label: string;
@@ -28,6 +28,16 @@ export const GENRES: Record<BuildGenre, GenreProfile> = {
     lead: 'hook',
     drums: 'kit-techno',
     prompt: 'hard techno: distorted rolling kick, rave stabs and screeches, dark and aggressive',
+  },
+  schranz: {
+    label: 'Schranz',
+    words: ['schranz', 'raw', 'hardgroove', 'industrial', 'tok'],
+    techno: true,
+    sound: 'ht-rave-stab',
+    lead: 'schranz',
+    drums: 'kit-schranz',
+    prompt:
+      'schranz (2025/26 neo-schranz like the Best Schranz playlist): fast, saturated and relentless, a distorted kick with a tuned rumble on every beat, rolling "tok" percussion on the 16ths, a hammering one-bar riff, short dark vocal chops; the break plays a big rework-style anthem melody, then hits hard again',
   },
   techno: {
     label: 'Techno',

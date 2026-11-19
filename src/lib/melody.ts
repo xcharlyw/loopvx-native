@@ -521,3 +521,75 @@ export function raveStabs(o: MelodyOpts): Note[] {
   }
   return fit(out, o.bars);
 }
+
+// ---------------------------------------------------------------- Schranz (Karl's "Best Schranz 2026" playlist)
+
+/**
+ * Rhythms of a Schranz riff (16 steps): the hits sit on the off-16ths around the beat, so the riff hammers between the kicks instead
+ * of on them. Built from what defines the style (a one-bar loop, the kick left alone on the beat, a hit right after or right before
+ * it), not from any track.
+ */
+const SCHRANZ_RHYTHMS = [
+  [2, 3, 6, 7, 10, 11, 14],
+  [1, 3, 6, 9, 11, 14, 15],
+  [2, 5, 6, 10, 13, 14],
+  [3, 6, 7, 11, 14, 15],
+  [1, 2, 5, 9, 10, 13],
+];
+
+/**
+ * A Schranz riff: one bar that repeats and hammers, almost all on the root (an octave jump on one hit gives it the bounce), the
+ * tension tone on the last hit of the second and fourth bar (the flat second in the Phrygian scale, else the flat fifth's neighbour
+ * in the key: the fourth), and the fourth bar dropped an octave for the turnaround. Low-mid register, short notes, for distorted
+ * stabs, rave leads or a reese.
+ */
+export function schranzRiff(o: MelodyOpts): Note[] {
+  const base = rootPitch(o.root, 48);
+  const rhythm = pick(SCHRANZ_RHYTHMS, o.rand);
+  const jump = rhythm[Math.floor(o.rand() * rhythm.length)];
+  const tension = o.scale === 'phrygian' ? 1 : 3; // the b2, else the fourth
+  const out: Note[] = [];
+  for (let bar = 0; bar < o.bars; bar++) {
+    const drop = bar % 4 === 3 ? -12 : 0;
+    rhythm.forEach((at, i) => {
+      const last = i === rhythm.length - 1;
+      const degree = last && bar % 2 === 1 ? tension : 0;
+      const pitch = degreePitch(o.scale, degree, base) + (at === jump ? 12 : 0) + drop;
+      out.push(note(pitch, bar * 16 + at, 1, at % 4 === 2 ? 0.95 : 0.78));
+    });
+  }
+  return fit(out, o.bars);
+}
+
+/**
+ * A rework anthem: the big, slow melody a Schranz rework puts over the fast drums (the playlist is full of reworks of trance and pop
+ * classics). An original line: long notes (quarters to half bars) that leap between chord tones of the progression, rising in the
+ * first phrase and falling back to the root in the answer, one chord per bar. High register, for supersaws and hoovers.
+ */
+export function reworkAnthem(o: MelodyOpts): Note[] {
+  const prog = progressionFor(o);
+  const base = rootPitch(o.root, 60);
+  // Rhythm per bar (start step, length in steps): a held note, a pickup, a leap.
+  const cells = [
+    [[0, 8], [8, 4], [12, 4]],
+    [[0, 12], [12, 4]],
+    [[0, 4], [4, 4], [8, 8]],
+    [[0, 6], [6, 6], [12, 4]],
+  ];
+  const cell = pick(cells, o.rand);
+  const answerCell = pick(cells, o.rand);
+  const out: Note[] = [];
+  for (let bar = 0; bar < o.bars; bar++) {
+    const d = prog[bar % 4];
+    const phrase = bar % 8;
+    const rising = phrase < 4;
+    const steps = rising ? cell : answerCell;
+    // Chord tones the line walks through: up in the call (root, third, fifth, octave), down in the answer, ending on the key's root.
+    const tones = rising ? [d, d + 2, d + 4, d + 7] : [d + 4, d + 2, d, d];
+    steps.forEach(([at, len], i) => {
+      const tone = phrase === 7 && i === steps.length - 1 ? 0 : tones[(i + (phrase % 4)) % tones.length];
+      out.push(note(degreePitch(o.scale, tone, base), bar * 16 + at, len, i === 0 ? 0.92 : 0.8));
+    });
+  }
+  return fit(out, o.bars);
+}

@@ -183,7 +183,7 @@ export function styleFeatures(data: Float32Array, sampleRate: number, bpm: numbe
   };
 }
 
-const LEAD_LABEL: Record<Lead, string> = { hook: 'Rave-Hook', rollarp: 'Rolling Arp', screech: 'Screech-Linie', rave: 'Rave-Akkorde', prog: 'Akkord-Folge', trance: 'Trance-Melodie', hypnotic: 'hypnotische Linie', arp: 'Arp', stabs: 'Stabs' };
+const LEAD_LABEL: Record<Lead, string> = { hook: 'Rave-Hook', rollarp: 'Rolling Arp', screech: 'Screech-Linie', rave: 'Rave-Akkorde', prog: 'Akkord-Folge', trance: 'Trance-Melodie', hypnotic: 'hypnotische Linie', arp: 'Arp', stabs: 'Stabs', schranz: 'Schranz-Riff', rework: 'Rework-Hymne' };
 /** A held note is long: more than this share of the time sounding. */
 const HELD = 0.55;
 /** Bright = at least this share of the energy above 3 kHz (a sawtooth screech measures ~0.09, a clean pad ~0). */

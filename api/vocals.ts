@@ -42,7 +42,7 @@ export const MAX_PAUSE_S = 3;
 const MAX_TTS_CHARS = 9000;
 
 const LANGUAGE_NAME = { de: 'German', es: 'Spanish', en: 'English', pt: 'Portuguese' } as const;
-export const GENRE_TEXT = { techno: 'techno', 'hard-techno': 'hard techno', 'melodic-techno': 'melodic techno', 'tech-house': 'tech house', house: 'house', trance: 'trance' } as const;
+export const GENRE_TEXT = { techno: 'techno', 'hard-techno': 'hard techno', schranz: 'schranz', 'melodic-techno': 'melodic techno', 'tech-house': 'tech house', house: 'house', trance: 'trance' } as const;
 const STYLE_TEXT = { rap: 'rapped, rhythmic rap delivery', spoken: 'spoken word, talking, not sung', sing: 'sung melodic' } as const;
 
 /** Gender, delivery and language as a sentence for the music prompt. */

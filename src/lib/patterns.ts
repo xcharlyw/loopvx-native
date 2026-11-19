@@ -1,10 +1,10 @@
 import type { Note } from '../types';
-import { arpLine, hypnoticLine, padChords, progArp, raveHook, raveStabs, reeseLine, rollArp, screechLine, tranceLead, type MelodyOpts, type ScaleName } from './melody';
+import { arpLine, hypnoticLine, padChords, progArp, raveHook, raveStabs, reeseLine, reworkAnthem, rollArp, schranzRiff, screechLine, tranceLead, type MelodyOpts, type ScaleName } from './melody';
 
 // Pattern generator for MIDI clips: hard techno building blocks in a minor key.
 // Pure and seeded, so "Würfeln" gives a new variation and tests stay deterministic.
 
-export type PatternStyle = 'rumble' | 'offbeat' | 'reese' | 'acid' | 'arp' | 'prog' | 'trance' | 'hypnotic' | 'pad' | 'stabs' | 'rave' | 'hook' | 'rollarp' | 'screech' | 'kick' | 'hat' | 'clap' | 'hats16' | 'kit-techno' | 'kit-rolling' | 'kit-minimal';
+export type PatternStyle = 'rumble' | 'offbeat' | 'reese' | 'acid' | 'arp' | 'prog' | 'trance' | 'hypnotic' | 'pad' | 'stabs' | 'rave' | 'hook' | 'rollarp' | 'screech' | 'schranz' | 'rework' | 'kick' | 'hat' | 'clap' | 'hats16' | 'kit-techno' | 'kit-rolling' | 'kit-minimal' | 'kit-schranz' | 'kit-baile';
 
 /** For synth tracks, grouped the way the generator sheet shows them. */
 export const PATTERN_GROUPS: { label: string; styles: { id: PatternStyle; label: string }[] }[] = [
@@ -21,6 +21,8 @@ export const PATTERN_GROUPS: { label: string; styles: { id: PatternStyle; label:
     label: 'Melodie',
     styles: [
       { id: 'hook', label: 'Rave-Hook' },
+      { id: 'schranz', label: 'Schranz-Riff' },
+      { id: 'rework', label: 'Rework-Hymne' },
       { id: 'rollarp', label: 'Rolling Arp' },
       { id: 'screech', label: 'Screech-Linie' },
       { id: 'trance', label: 'Trance-Lead' },
@@ -42,7 +44,7 @@ export const PATTERN_GROUPS: { label: string; styles: { id: PatternStyle; label:
 export const PATTERN_STYLES = PATTERN_GROUPS.flatMap((g) => g.styles);
 
 /** Styles that follow the chosen scale and chord progression (the others are fixed minor patterns). */
-const MELODIC: Partial<Record<PatternStyle, (o: MelodyOpts) => Note[]>> = { arp: arpLine, reese: reeseLine, trance: tranceLead, hypnotic: hypnoticLine, prog: progArp, pad: padChords, rave: raveStabs, hook: raveHook, rollarp: rollArp, screech: screechLine };
+const MELODIC: Partial<Record<PatternStyle, (o: MelodyOpts) => Note[]>> = { arp: arpLine, reese: reeseLine, trance: tranceLead, hypnotic: hypnoticLine, prog: progArp, pad: padChords, rave: raveStabs, hook: raveHook, rollarp: rollArp, screech: screechLine, schranz: schranzRiff, rework: reworkAnthem };
 export const usesScale = (style: PatternStyle) => style in MELODIC;
 
 /** For sample instruments: one drum sound per track, on the sample's own pitch (C3). */
@@ -60,6 +62,8 @@ export const KIT_STYLES: { id: PatternStyle; label: string }[] = [
   { id: 'kit-techno', label: 'Hard Techno' },
   { id: 'kit-rolling', label: 'Rolling' },
   { id: 'kit-minimal', label: 'Minimal' },
+  { id: 'kit-schranz', label: 'Schranz' },
+  { id: 'kit-baile', label: 'Baile-Groove' },
 ];
 
 export const isKitStyle = (style: PatternStyle) => KIT_STYLES.some((d) => d.id === style);
@@ -222,7 +226,38 @@ function kitMinimal(_root: number, rand: () => number): Note[] {
   return notes;
 }
 
-const PHRASE_BARS: Partial<Record<PatternStyle, number>> = { rumble: 2, offbeat: 2, acid: 2, stabs: 1, kick: 2, hat: 2, clap: 2, hats16: 2, 'kit-techno': 2, 'kit-rolling': 2, 'kit-minimal': 2 };
+/**
+ * Schranz drums: the kick on every beat and nothing on top of it, a tight open hat on the off-beat, driving 16th closed hats, and the
+ * "tok" (rim) on syncopated 16ths that makes Schranz roll; the clap only on beat 4 of every second bar, the rest is percussion.
+ */
+function kitSchranz(_root: number, rand: () => number): Note[] {
+  const notes: Note[] = [];
+  for (let beat = 0; beat < 8; beat++) notes.push(note(K.kick, beat * 4, 1, 1), note(K.hatO, beat * 4 + 2, 1, 0.7));
+  for (let i = 0; i < 32; i++) if (i % 4 !== 0 && i % 4 !== 2) notes.push(note(K.hatC, i, 1, 0.45 + rand() * 0.15));
+  const toks = [3, 6, 11, 14, 19, 22, 27, 30].filter(() => rand() < 0.8);
+  for (const i of toks) notes.push(note(K.rim, i, 1, 0.6 + rand() * 0.2));
+  notes.push(note(K.clap, 28, 1, 0.85));
+  if (rand() < 0.5) notes.push(note(K.tomL, 31, 1, 0.6));
+  return notes;
+}
+
+/**
+ * A Baile-funk groove over the four-on-the-floor (the "Baile" tracks in Karl's playlist): the tamborzão syncopation (3 + 3 + 2 + …) on
+ * toms and rim, claps on 2 and 4, a light closed hat on the 8ths.
+ */
+function kitBaile(_root: number, rand: () => number): Note[] {
+  const notes: Note[] = [];
+  for (let beat = 0; beat < 8; beat++) notes.push(note(K.kick, beat * 4, 1, 1));
+  for (const bar of [0, 16]) {
+    for (const [at, pad] of [[0, K.tomL], [3, K.tomM], [6, K.tomL], [10, K.tomM], [12, K.tomH]] as const) notes.push(note(pad, bar + at, 1, 0.75));
+    for (const at of [3, 7, 11]) if (rand() < 0.7) notes.push(note(K.rim, bar + at, 1, 0.55));
+  }
+  for (const i of [4, 12, 20, 28]) notes.push(note(K.clap, i, 1, 0.85));
+  for (let i = 2; i < 32; i += 4) notes.push(note(K.hatC, i, 1, 0.4));
+  return notes;
+}
+
+const PHRASE_BARS: Partial<Record<PatternStyle, number>> = { 'kit-schranz': 2, 'kit-baile': 2, rumble: 2, offbeat: 2, acid: 2, stabs: 1, kick: 2, hat: 2, clap: 2, hats16: 2, 'kit-techno': 2, 'kit-rolling': 2, 'kit-minimal': 2 };
 
 /**
  * A pattern of `style` on `root` (0 = C … 11 = B), filling `bars` bars. The melodic styles follow `scale`
@@ -234,6 +269,6 @@ export function generatePattern(style: PatternStyle, opts: { root: number; bars:
   const bars = Math.max(STEP, opts.bars);
   const melodic = MELODIC[style];
   if (melodic) return melodic({ root, scale: opts.scale ?? 'minor', bars, rand, progression: opts.progression });
-  const make = { rumble, offbeat, acid, stabs, kick, hat, clap, hats16, 'kit-techno': kitTechno, 'kit-rolling': kitRolling, 'kit-minimal': kitMinimal }[style as 'rumble'];
+  const make = { rumble, offbeat, acid, stabs, kick, hat, clap, hats16, 'kit-techno': kitTechno, 'kit-rolling': kitRolling, 'kit-minimal': kitMinimal, 'kit-schranz': kitSchranz, 'kit-baile': kitBaile }[style as 'rumble'];
   return repeat(make(root, rand), PHRASE_BARS[style] ?? 1, bars);
 }

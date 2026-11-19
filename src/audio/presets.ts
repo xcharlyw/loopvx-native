@@ -939,6 +939,8 @@ export const SUGGESTED_PRESET: Record<string, string> = {
   hook: 'ht-rave-lead',
   rollarp: 'arp-pluck',
   screech: 'ht-screech',
+  schranz: 'ht-rave-stab',
+  rework: 'supersaw',
   kick: 'kick-hard',
   hat: 'hat-open',
   clap: 'clap',
@@ -946,4 +948,6 @@ export const SUGGESTED_PRESET: Record<string, string> = {
   'kit-techno': 'kit-909',
   'kit-rolling': 'kit-909',
   'kit-minimal': 'kit-909',
+  'kit-schranz': 'kit-909',
+  'kit-baile': 'kit-909',
 };

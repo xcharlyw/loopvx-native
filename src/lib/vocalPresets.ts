@@ -10,7 +10,7 @@ export interface VocalPreset {
   style: 'rap' | 'spoken' | 'sing' | null;
   language: 'de' | 'es' | 'en' | 'pt' | null;
   /** Genre chip (older presets have none). */
-  genre?: 'techno' | 'hard-techno' | 'melodic-techno' | 'tech-house' | 'house' | 'trance' | null;
+  genre?: 'techno' | 'hard-techno' | 'schranz' | 'melodic-techno' | 'tech-house' | 'house' | 'trance' | null;
   speed: number;
   expression: number;
   stability: number;
@@ -59,5 +59,8 @@ export const FACTORY_PRESETS: VocalPreset[] = [
   factory('kira', 'Kira (Acid Techno Siren)', 'High-pitched edgy female voice, playful acid rave rap, fast rhythmic delivery, mischievous attitude, electrifying energy, no singing.', 'rap', { speed: 1.2, expression: 0.8, stability: 0.3 }),
   factory('nina', 'Nina (Berlin Afterhours)', 'Deep smoky female voice, minimal hypnotic spoken techno, cool detached attitude, dry intimate delivery, subtle seductive tension, no singing.', 'spoken', { speed: 0.95, expression: 0.25, stability: 0.65 }),
   factory('electra', 'Electra (Peak-Time Festival Hype)', 'Powerful energetic female rave MC, punchy fast-paced techno rap, bold crowd-commanding delivery, explosive excitement, no singing.', 'rap', { speed: 1.15, expression: 0.9, stability: 0.3 }),
+  factory('vex', 'Vex (Schranz Shout)', 'Aggressive raw rave voice, short shouted commands of a few words, distorted megaphone edge, punchy staccato chops that repeat like a loop, dark warehouse energy, made to be cut into vocal chops, no singing.', 'rap', { speed: 1.1, expression: 0.85, stability: 0.3 }),
+  factory('mira', 'Mira (Dark Schranz Chant)', 'Cold hypnotic female voice, chanted repeating two-word hook, dry close-mic, low and menacing, rhythmic like a percussion loop, long reverb tail on the last word, no singing.', 'spoken', { speed: 0.95, expression: 0.4, stability: 0.6 }),
+  factory('bia', 'Bia (Baile Rave MC)', 'Energetic MC voice with a Brazilian baile funk flow, bouncy syncopated chant, call-and-response hook, playful but hard attitude, crowd-hyping delivery, no singing.', 'rap', { speed: 1.15, expression: 0.8, stability: 0.35 }),
   factory('zara', 'Zara (Neon Psycho Rave)', 'Wild edgy female voice, manic neo rave rap, playful sinister attitude, rapid staccato flow, unpredictable vocal intensity, no singing.', 'rap', { speed: 1.2, expression: 0.9, stability: 0.2 }),
 ];

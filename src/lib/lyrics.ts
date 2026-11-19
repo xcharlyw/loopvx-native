@@ -2,10 +2,11 @@ import { LYRICS_ENDPOINT } from '../config';
 import { getSession } from './supabase';
 import { serverErrorText } from './driveError';
 
-export type Genre = 'techno' | 'hard-techno' | 'melodic-techno' | 'tech-house' | 'house' | 'trance';
+export type Genre = 'techno' | 'hard-techno' | 'schranz' | 'melodic-techno' | 'tech-house' | 'house' | 'trance';
 export const GENRES: { id: Genre; label: string }[] = [
   { id: 'techno', label: 'Techno' },
   { id: 'hard-techno', label: 'Hard Techno' },
+  { id: 'schranz', label: 'Schranz' },
   { id: 'melodic-techno', label: 'Melodic Techno' },
   { id: 'tech-house', label: 'Tech House' },
   { id: 'house', label: 'House' },

@@ -31,6 +31,7 @@ export const BUILD_SOUNDS = ['ht-rave-lead', 'ht-screech', 'ht-screech-siren', '
 /** The genres the user may choose for a tune to build, with what they sound like (mirrors GENRES in src/lib/genre.ts). */
 export const GENRE_TEXT: Record<string, string> = {
   'hard-techno': 'hard techno: distorted rolling kick, rave stabs and screeches, dark and aggressive',
+  schranz: 'schranz (neo-schranz 2025/26): fast and saturated, distorted kick with tuned rumble, rolling tok percussion on the 16ths, a hammering one-bar riff (lead "schranz", drums "kit-schranz"), short vocal chops, a rework-style anthem melody in the break, short intro, early first drop',
   techno: 'peak-time techno: driving kick, hypnotic repeating synth lines, long builds',
   'melodic-techno': 'melodic techno: emotional chord progressions and arps, wide pads, a long atmospheric break',
   trance: 'trance: euphoric lead melodies, rolling offbeat bass, big breakdown and build-up',
@@ -59,8 +60,8 @@ Answer ONLY with one JSON object, no prose, of this shape:
     { "type": "intro" | "build" | "drop" | "break" | "outro", "bars": number, "name": string, "mute": string[] }
   ],
   "styles": {
-    "lead": "hook" | "rollarp" | "screech" | "trance" | "hypnotic" | "arp" | "prog" | "stabs" | "rave",
-    "drums": "kit-techno" | "kit-rolling" | "kit-minimal"
+    "lead": "hook" | "rollarp" | "screech" | "trance" | "hypnotic" | "arp" | "prog" | "stabs" | "rave" | "schranz" | "rework",
+    "drums": "kit-techno" | "kit-rolling" | "kit-minimal" | "kit-schranz" | "kit-baile"
   },
   "addRoles": string[],         // new MIDI tracks to create, subset of ["drums","lead","pad"] (never "bass": the user's kick samples carry the bass): ONLY roles the request needs and the project lacks; [] when the existing tracks are enough
   "automation": false,          // always false: the app writes NO automation (the user does that himself)
@@ -87,7 +88,7 @@ Name the sections like a DJ would read them ("Intro", "Build 1", "Drop 1", "Brea
 For "track" plan a club tune a DJ can mix (Beatport style): intro of drums only to mix in (kick, hat, top loop; mute "lead", "vocal"),
 a build that adds the synth, drop 1 with everything, a break without kick (mute "kickLoop"; synth and vocal carry it),
 a short build, drop 2 (styles may change), an outro of drums only to mix out. Roles of the built tracks for "mute": kick = "kickLoop", offbeat hat and top loop = "topLoop", synth = "lead", vocal = "vocal". The section bars roughly fill the minutes (bars = minutes * BPM / 4);
-the app fits them exactly. "addRoles" may only contain "pad". The melody plays styles.lead: "hook" (default, a hammering rave hook that comes back in every drop), "rollarp" (rolling 16th arp), "screech" (ONE long note for screech sounds), "rave" (chord stabs), "hypnotic" (dark, minimal), "trance" (uplifting).
+the app fits them exactly. "addRoles" may only contain "pad". The melody plays styles.lead: "hook" (default, a hammering rave hook that comes back in every drop), "rollarp" (rolling 16th arp), "screech" (ONE long note for screech sounds), "rave" (chord stabs), "hypnotic" (dark, minimal), "trance" (uplifting), "schranz" (a hammering one-bar Schranz riff on the off-16ths; the break then plays a big rework anthem), "rework" (a big slow anthem melody over fast drums).
 When REFERENCE TUNES are given (measured from finished tracks the user picked as inspiration), the "sections" follow them: the same
 order of section types and the same shape (where the kick drops out, how long intro, breaks and drops are relative to the tune, which
 parts are left out = "mute"), averaged over the references, scaled to the requested length (the app keeps the proportions). Name the
@@ -96,7 +97,7 @@ When in doubt choose "fx_only": a request like "impact fx at bar 65 on a new tra
 The app does exactly what the JSON says and nothing else: "summary" must only describe what is in the JSON. A single sound at one position (impact,
 riser, downlifter, crash) goes into "fx", never into "sections". Anything the JSON cannot express goes into "notes", do not pretend.
 "summary" and "notes" are always in German, never in English.
-kit-rolling = busy rolling groove, kit-minimal = sparse, kit-techno = straight driving.`;
+kit-rolling = busy rolling groove, kit-minimal = sparse, kit-techno = straight driving, kit-schranz = Schranz drums (tok percussion on the 16ths, clap only now and then), kit-baile = Baile-funk tom groove over the four-on-the-floor.`;
 
 /** The human part of a Google error body ({"error":{"message":...}}), cut short. */
 export function googleMessage(body: string): string {

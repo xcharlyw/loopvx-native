@@ -13,7 +13,7 @@ interface Body {
   language?: 'de' | 'es' | 'en' | 'pt';
   gender?: 'male' | 'female';
   style?: 'rap' | 'spoken' | 'sing';
-  genre?: 'techno' | 'hard-techno' | 'melodic-techno' | 'tech-house' | 'house' | 'trance';
+  genre?: 'techno' | 'hard-techno' | 'schranz' | 'melodic-techno' | 'tech-house' | 'house' | 'trance';
   /** Only the vocal is generated: the style prompt then describes just the voice. */
   vocalsOnly?: boolean;
   /** How many ideas (1..8) and how many lines each (2..16). */
@@ -34,7 +34,7 @@ export interface LyricIdea {
 
 const LANGUAGE = { de: 'German', es: 'Spanish', en: 'English', pt: 'Portuguese' } as const;
 
-const GENRE = { techno: 'techno', 'hard-techno': 'hard techno', 'melodic-techno': 'melodic techno', 'tech-house': 'tech house', house: 'house', trance: 'trance' } as const;
+const GENRE = { techno: 'techno', 'hard-techno': 'hard techno', schranz: 'schranz (fast, raw, relentless; short shouted or chanted hooks of 2-5 words that work as vocal chops)', 'melodic-techno': 'melodic techno', 'tech-house': 'tech house', house: 'house', trance: 'trance' } as const;
 
 const BASE = `You write short, high-energy hook lyrics and matching AI-music style prompts for techno / rave vocals (hard techno, peak-time, dark club, neo rave).
 Answer ONLY with one JSON object, no prose, of this shape:

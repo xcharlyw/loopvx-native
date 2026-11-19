@@ -26,9 +26,9 @@ describe('vocal presets', () => {
 });
 
 describe('factory presets', () => {
-  it('has the ten named styles with unique ids, in range', () => {
-    expect(FACTORY_PRESETS).toHaveLength(10);
-    expect(new Set(FACTORY_PRESETS.map((p) => p.id)).size).toBe(10);
+  it('has the named styles (ten, plus three Schranz styles) with unique ids, in range', () => {
+    expect(FACTORY_PRESETS).toHaveLength(13);
+    expect(new Set(FACTORY_PRESETS.map((p) => p.id)).size).toBe(13);
     expect(FACTORY_PRESETS[0].name).toBe('Alexa (Dark Seductive Rap)');
     for (const p of FACTORY_PRESETS) {
       expect(p.prompt).toContain('no singing');

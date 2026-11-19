@@ -10,7 +10,7 @@
 //     (CC 21), and calls the on...() hooks below, where the robot's face / sound can react.
 //
 // Libraries (Arduino Library Manager): "MIDI Library" (FortySevenEffects) and "BLE-MIDI" (lathoub).
-// Board: "ESP32S3 Dev Module" (esp32 core by Espressif). Untested on a real Deskimon: set TOUCH_PIN to the pad your build uses.
+// Board: "ESP32S3 Dev Module" (esp32 core by Espressif, version 2.0.17: newer cores lack the BLE library BLE-MIDI uses). Untested on a real Deskimon: set TOUCH_PIN to the pad your build uses.
 
 #include <BLEMIDI_Transport.h>
 #include <hardware/BLEMIDI_ESP32.h>   // the BLE stack built into the esp32 core

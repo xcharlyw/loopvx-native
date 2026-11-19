@@ -9,11 +9,11 @@
 //   - it listens to the app: MIDI Start / Stop, the tempo (CC 20 on channel 16 = 100 + value BPM) and the selected track
 //     (CC 21), and calls the on...() hooks below, where the robot's face / sound can react.
 //
-// Libraries (Arduino Library Manager): "MIDI Library" (FortySevenEffects) and "BLE-MIDI" (lathoub), plus "NimBLE-Arduino".
+// Libraries (Arduino Library Manager): "MIDI Library" (FortySevenEffects) and "BLE-MIDI" (lathoub).
 // Board: "ESP32S3 Dev Module" (esp32 core by Espressif). Untested on a real Deskimon: set TOUCH_PIN to the pad your build uses.
 
 #include <BLEMIDI_Transport.h>
-#include <hardware/BLEMIDI_ESP32_NimBLE.h>
+#include <hardware/BLEMIDI_ESP32.h>   // the BLE stack built into the esp32 core
 
 BLEMIDI_CREATE_INSTANCE("Deskimon", MIDI)
 

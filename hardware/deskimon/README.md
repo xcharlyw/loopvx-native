@@ -6,7 +6,7 @@ Der Deskimon (ESP32-S3) meldet sich mit diesem Sketch als Bluetooth-MIDI-Gerät 
 ## Aufspielen
 
 1. Arduino IDE, Boardverwalter: **esp32** von Espressif installieren, Board **ESP32S3 Dev Module**.
-2. Bibliotheken: **MIDI Library** (FortySevenEffects), **BLE-MIDI** (lathoub), **NimBLE-Arduino 1.4.x** (nicht 2.x).
+2. Bibliotheken: **MIDI Library** (FortySevenEffects), **BLE-MIDI** (lathoub).
 3. In `LoopvxRemote.ino` `TOUCH_PIN` auf den Touch-Pin deines Deskimon stellen (und `ROOT` auf den Grundton deines Projekts).
 4. Hochladen. Die GitHub-Action „Deskimon sketch“ prüft bei jeder Änderung, dass der Sketch kompiliert.
 

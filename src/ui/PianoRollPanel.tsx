@@ -11,7 +11,10 @@ import { exportMidiClip, togglePlay } from '../lib/actions';
 import { noteName } from '../lib/midi';
 import { hearTrackNote } from '../lib/midiControl';
 import { DRUM_STYLES, generatePattern, isDrumStyle, isKitStyle, KEY_NAMES, KIT_STYLES, PATTERN_GROUPS, usesScale, type PatternStyle } from '../lib/patterns';
-import { progressionLabel, SCALES, scaleOf, type ScaleName } from '../lib/melody';
+import { pitchClasses, progressionLabel, SCALES, scaleOf, type ScaleName } from '../lib/melody';
+import {
+  addOctave, answer, chordify, doubleTime, euclidRiff, fillEnding, fitToScale, grooveVelocity, halfTime, invertNotes, legato, reverseNotes, sketch, staccato, variation,
+} from '../lib/noteTools';
 import { addNote, duplicateNote, findClip, findNote, mapTrack, noteIndexAt, parseKey, projectHarmony, quantizeNotes, transposeNotes, updateClip, updateNote } from '../lib/project';
 import { discardLastHistory, recordHistory, setState, updateProject, useStore } from '../lib/store';
 import { clampPitch, clampScroll, edgeScrollSpeed, GRIP_W, movedNote, noteHitAreas, resizedNote } from '../lib/noteDrag';
@@ -26,6 +29,8 @@ const ROW_H = 22;
 const STEP_W = 24; // one 16th note
 const STEPS_PER_BAR = 16;
 const KEYS_W = 44;
+const IDEA_W = 96;
+const IDEA_H = 36;
 const ROWS = 25; // two octaves and the C above
 const LENGTHS: { label: string; bars: number }[] = [
   { label: '1/16', bars: 1 / 16 },
@@ -103,6 +108,10 @@ export function PianoRollPanel() {
   };
   useEffect(() => stopTicker, []);
   const [tool, setTool] = useState<'draw' | 'erase'>('draw');
+  /** Ideas to try (each a whole clip of notes), the one on the clip now, and the notes before the first try. */
+  const [ideas, setIdeas] = useState<{ label: string; notes: Note[] }[]>([]);
+  const [ideaPick, setIdeaPick] = useState<number | null>(null);
+  const [original, setOriginal] = useState<Note[] | null>(null);
   /** The selected note, by identity (pitch and start): stays valid across undo and re-sorting. */
   const [sel, setSel] = useState<{ pitch: number; start: number } | null>(null);
 
@@ -272,6 +281,61 @@ export function PianoRollPanel() {
     setLow(initialLow(next, sampler, kit));
     setSel(null);
   };
+  const newSeed = () => Math.floor(Math.random() * 2 ** 31);
+  /** Four ideas at once: the chosen style with new seeds, variations of the clip, Euclid riffs. Nothing changes until one is tapped. */
+  const makeIdeas = (kind: 'style' | 'vary' | 'euclid') => {
+    const label = styleLabel;
+    const list = Array.from({ length: 4 }, (_, i) => {
+      const seed = newSeed();
+      if (kind === 'vary') return { label: `Variante ${i + 1}`, notes: i % 2 ? answer(variation(notes, root, scale, clip.length, seed, 0.25), root, scale, clip.length) : variation(notes, root, scale, clip.length, seed, 0.2 + i * 0.1) };
+      if (kind === 'euclid') return { label: `Euclid ${i + 1}`, notes: euclidRiff({ root, scale, bars: clip.length, seed, base: notes.length ? Math.round(notes.reduce((a, x) => a + x.pitch, 0) / notes.length / 12) * 12 : 48 }) };
+      return { label: `${label} ${i + 1}`, notes: generatePattern(style, { root, bars: clip.length, seed, scale, progression }) };
+    });
+    setIdeas(list);
+    setIdeaPick(null);
+    setOriginal(null);
+  };
+  /** Put an idea on the clip (one undo step) and let it play, so the next tap can compare. */
+  const tryIdea = (i: number) => {
+    if (original === null) setOriginal(notes);
+    setIdeaPick(i);
+    setSel(null);
+    setNotes(ideas[i].notes);
+    setLow(initialLow(ideas[i].notes, sampler, kit));
+    if (!engine.playing) playClip();
+  };
+  const backToOriginal = () => {
+    if (original) setNotes(original);
+    setIdeaPick(null);
+    setOriginal(null);
+  };
+  const closeIdeas = () => {
+    setIdeas([]);
+    setIdeaPick(null);
+    setOriginal(null);
+  };
+  /** A tool on the whole clip: one undo step. */
+  const apply = (fn: (n: Note[]) => Note[]) => {
+    setSel(null);
+    setNotes(fn(notes));
+  };
+  const pitched = !sampler && !kit;
+  const TOOLS: { label: string; hint: string; run: () => void; pitch?: boolean }[] = [
+    { label: 'Variation', hint: 'Ein paar Noten ändern sich leicht', run: () => apply((n) => variation(n, root, scale, clip.length, newSeed(), 0.3)), pitch: true },
+    { label: 'Antwort', hint: 'Takt 2 und 4 antworten auf 1 und 3', run: () => apply((n) => answer(n, root, scale, clip.length)), pitch: true },
+    { label: 'Fill', hint: 'Letzter Schlag jedes 4. Takts als 16tel-Fill', run: () => apply((n) => fillEnding(n, root, scale, clip.length)) },
+    { label: 'Umkehren', hint: 'Rückwärts', run: () => apply((n) => reverseNotes(n, clip.length)) },
+    { label: 'Spiegeln', hint: 'Auf wird ab, in der Tonleiter', run: () => apply((n) => invertNotes(n, root, scale, clip.length)), pitch: true },
+    { label: '×2 schnell', hint: 'Doppelt so schnell', run: () => apply((n) => doubleTime(n, clip.length)) },
+    { label: '½ langsam', hint: 'Halb so schnell', run: () => apply((n) => halfTime(n, clip.length)) },
+    { label: 'Groove', hint: 'Betonung auf den Schlägen', run: () => apply((n) => grooveVelocity(n, newSeed())) },
+    { label: 'Legato', hint: 'Noten bis zur nächsten', run: () => apply((n) => legato(n, clip.length)) },
+    { label: 'Staccato', hint: 'Kurze Noten', run: () => apply((n) => staccato(n, clip.length)) },
+    { label: '+ Oktave', hint: 'Jede Note eine Oktave höher dazu', run: () => apply((n) => addOctave(n, 12, clip.length)), pitch: true },
+    { label: 'Akkorde', hint: 'Terz und Quinte dazu', run: () => apply((n) => chordify(n, root, scale, clip.length)), pitch: true },
+    { label: 'In Tonart', hint: 'Falsche Töne auf die Tonleiter', run: () => apply((n) => fitToScale(n, root, scale, clip.length)), pitch: true },
+  ];
+  const keyClasses = pitchClasses(root, scale);
   const styleLabel = [...KIT_STYLES, ...DRUM_STYLES, ...PATTERN_GROUPS.flatMap((g) => g.styles)].find((x) => x.id === style)?.label ?? 'Würfeln';
   const shiftKey = (by: number) => setHarmony({ key: `${KEY_NAMES[(root + by + 12) % 12]} ${parseKey(projectKey).mode}` });
   /** The preset that suits the chosen style, unless the track plays a sample or already has it. */
@@ -299,7 +363,47 @@ export function PianoRollPanel() {
         <Btn small kind="primary" accessibilityLabel="Pattern würfeln" onPress={generate}>
           {`🎲 ${styleLabel}`}
         </Btn>
+        <Btn small accessibilityLabel="Vier Ideen erzeugen" onPress={() => makeIdeas('style')}>
+          ✦ 4 Ideen
+        </Btn>
+        {notes.length > 0 && (
+          <Btn small accessibilityLabel="Vier Varianten des Clips" onPress={() => makeIdeas('vary')}>
+            ✦ Varianten
+          </Btn>
+        )}
+        {pitched && (
+          <Btn small accessibilityLabel="Vier Euclid-Riffs" onPress={() => makeIdeas('euclid')}>
+            ✦ Euclid
+          </Btn>
+        )}
       </View>
+      {ideas.length > 0 && (
+        <View style={s.ideas}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            {ideas.map((idea, i) => (
+              <Pressable key={i} accessibilityLabel={`Idee ${idea.label} ausprobieren`} onPress={() => tryIdea(i)} style={[s.idea, ideaPick === i && s.ideaOn]}>
+                <Svg width={IDEA_W} height={IDEA_H}>
+                  {sketch(idea.notes, clip.length).map((d, k) => (
+                    <Rect key={k} x={d.x * IDEA_W} y={d.y * (IDEA_H - 4)} width={Math.max(2, d.w * IDEA_W - 1)} height={3} rx={1} fill={ideaPick === i ? C.accent : track.color} />
+                  ))}
+                </Svg>
+                <Txt style={s.ideaLabel} numberOfLines={1}>{idea.label}</Txt>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <View style={[s.toolbar, { marginTop: 6 }]}>
+            <Txt style={[s.note, { flex: 1 }]}>{ideaPick === null ? 'Tippe eine Idee: sie kommt auf den Clip und spielt.' : 'Gefällt sie: „Behalten“. Sonst die nächste antippen.'}</Txt>
+            {original && (
+              <Chip variant="ghost" accessibilityLabel="Zurück zum Original" onPress={backToOriginal}>
+                Original
+              </Chip>
+            )}
+            <Chip variant={ideaPick === null ? 'ghost' : 'on'} accessibilityLabel="Ideen schließen" onPress={closeIdeas}>
+              {ideaPick === null ? 'Schließen' : 'Behalten'}
+            </Chip>
+          </View>
+        </View>
+      )}
       <View style={[s.toolbar, { marginTop: 8 }]}>
         <Txt style={s.range}>Neue Note</Txt>
         {LENGTHS.map((l) => (
@@ -344,9 +448,15 @@ export function PianoRollPanel() {
         >
           <View style={{ width, height }}>
             <Svg width={width} height={height}>
-              {Array.from({ length: ROWS }, (_, row) =>
-                BLACK.has(pitchAtRow(row) % 12) ? <Rect key={`r${row}`} x={0} y={row * ROW_H} width={width} height={ROW_H} fill="#141417" /> : null,
-              )}
+              {Array.from({ length: ROWS }, (_, row) => {
+                const pc = pitchAtRow(row) % 12;
+                // Melodic tracks show the project's key like Ableton's scale mode: the root row lit, tones outside the key darker.
+                if (pitched) {
+                  if (pc === root) return <Rect key={`r${row}`} x={0} y={row * ROW_H} width={width} height={ROW_H} fill={C.accent} opacity={0.09} />;
+                  return keyClasses.has(pc) ? null : <Rect key={`r${row}`} x={0} y={row * ROW_H} width={width} height={ROW_H} fill="#0e0e11" />;
+                }
+                return BLACK.has(pc) ? <Rect key={`r${row}`} x={0} y={row * ROW_H} width={width} height={ROW_H} fill="#141417" /> : null;
+              })}
               {Array.from({ length: ROWS + 1 }, (_, row) => (
                 <Line key={`h${row}`} x1={0} x2={width} y1={row * ROW_H} y2={row * ROW_H} stroke="#1f1f24" strokeWidth={1} />
               ))}
@@ -465,6 +575,23 @@ export function PianoRollPanel() {
           </Txt>
         )}
       </Section>
+
+      {notes.length > 0 && (
+        <Section title="MIDI-Werkzeuge" style={{ marginTop: 14 }}>
+          <View style={s.toolbar}>
+            {TOOLS.filter((t) => pitched || !t.pitch).map((t) => (
+              <Chip key={t.label} variant="ghost" accessibilityLabel={`${t.label}: ${t.hint}`} onPress={t.run}>
+                {t.label}
+              </Chip>
+            ))}
+          </View>
+          <Txt style={[s.note, { marginTop: 8 }]}>
+            {pitched
+              ? `Wirkt auf den ganzen Clip, in ${KEY_NAMES[root]} ${scaleOf(scale).label}. Jeder Schritt lässt sich rückgängig machen.`
+              : 'Wirkt auf den ganzen Clip. Jeder Schritt lässt sich rückgängig machen.'}
+          </Txt>
+        </Section>
+      )}
 
       <Section title="Pattern-Generator" style={{ marginTop: 14 }}>
         {sampler || kit ? (
@@ -586,4 +713,8 @@ const s = StyleSheet.create({
   noteGrip: { position: 'absolute', width: GRIP_W, height: ROW_H + 18, alignItems: 'center', justifyContent: 'center' },
   gripBar: { width: 4, height: ROW_H - 4, borderRadius: 2, backgroundColor: '#fff' },
   sub: { color: C.muted, fontSize: 13, marginBottom: 8 },
+  ideas: { marginTop: 10 },
+  idea: { width: IDEA_W + 12, padding: 6, borderRadius: 8, borderWidth: 1, borderColor: C.line, backgroundColor: '#141417' },
+  ideaOn: { borderColor: C.accent },
+  ideaLabel: { ...mono(), fontSize: 10, color: C.muted, marginTop: 4 },
 });

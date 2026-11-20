@@ -849,7 +849,44 @@ const LEVEL_TRIM: Record<string, number> = { 'reese': 5, 'reese-hard': 5.5, 'rum
  */
 const STEREO_WIDTH: Partial<Record<PresetCategory, number>> = { Lead: 0.5, Pad: 0.8, 'Pluck & Stab': 0.45 };
 
+/**
+ * Density and space like a Serum patch through OTT and a clipper (Karl: "boring, cheap presets, nothing exciting like Serum 2").
+ * Measured on a held note through the real engine: the Hard Techno leads, screeches and reeses had a crest factor (peak over RMS) of
+ * 13-15 dB, peaky and thin; finished leads sit near 6-9 dB. The app's compressor does not get there (it lets the attack through and
+ * raised the crest to 17-20 dB), a soft clip at the very end of the chain does: drive 18 dB brought the leads to 8.5-9.3 dB and the
+ * reese to 6.4 dB. So every one of these sounds ends in that clipper (its output set for about 2 dB more level than before), and the
+ * leads and screeches get a slow chorus and a ping-pong echo on the dotted 8th in front of their reverb. Reeses stay narrow (no
+ * chorus or echo: the low end stays mono).
+ */
+const EXCITE: Record<string, 'lead' | 'reese'> = {
+  'ht-screech': 'lead', 'ht-screech-siren': 'lead', 'ht-screech-metal': 'lead', 'ht-screech-vox': 'lead',
+  'ht-rave-lead': 'lead', 'ht-hoover': 'lead', 'ht-lead-square': 'lead',
+  'ht-reese': 'reese', 'ht-reese-dark': 'reese', 'ht-reese-hard': 'reese', 'ht-reese-wobble': 'reese',
+};
+export const DENSE_CLIP = { type: 'sat' as const, params: { mode: 0, drive: 18, tone: 18000, out: -11 } };
+const WIDE: NonNullable<SoundPreset['devices']> = [
+  { type: 'chorus', params: { rate: 0.35, depth: 0.35, delay: 12, feedback: 0, mix: 0.25 } },
+  { type: 'echo', params: { sync: 1, division: 2, feedback: 0.3, hp: 350, lp: 6500, pingpong: 1, mix: 0.14 } },
+];
+/** A sound brings at most this many devices, so the user's own still fit the chain. */
+export const MAX_PRESET_DEVICES = 7;
+
+export function excited(p: SoundPreset): SoundPreset {
+  const kind = EXCITE[p.id];
+  if (!kind) return p;
+  const devices = [...(p.devices ?? [])];
+  if (kind === 'lead') {
+    const rev = devices.findIndex((d) => d.type === 'reverb');
+    // A chain that is already long keeps only the echo (the user's own devices must still fit).
+    const wide = devices.length + WIDE.length + 1 <= MAX_PRESET_DEVICES ? WIDE : WIDE.filter((d) => d.type === 'echo');
+    devices.splice(rev < 0 ? devices.length : rev, 0, ...wide);
+  }
+  devices.push(DENSE_CLIP);
+  return devices.length <= MAX_PRESET_DEVICES ? { ...p, devices } : p;
+}
+
 function polished(p: SoundPreset): SoundPreset {
+  p = excited(p);
   let synth = p.synth;
   if (LEVEL_TRIM[p.id]) synth = { ...synth, gainDb: Math.round(((synth.gainDb ?? 0) + LEVEL_TRIM[p.id]) * 2) / 2 };
   const width = STEREO_WIDTH[p.category];

@@ -5,7 +5,9 @@ import { DEVICE_DEFS } from '../../audio/devices';
 import { presetById, type SoundPreset } from '../../audio/presets';
 import { C } from '../../constants/theme';
 import { fxGroups, midiFxGroups, soundGroups } from '../../lib/browser';
-import { addDeviceFrom, applyMidiFx, deleteDevicePreset, loadSound } from '../../lib/browserActions';
+import { addDeviceFrom, applyMidiFx, deleteDevicePreset, loadShot, loadSound } from '../../lib/browserActions';
+import { createMidiTrack } from '../../lib/project';
+import { shotGroups, shotInstrument, shotRoot } from '../../lib/shotInstruments';
 import { useStore } from '../../lib/store';
 import type { DeviceType } from '../../types';
 import { BrowserRow, GroupTitle, RowAction, browserStyles } from './Row';
@@ -30,17 +32,48 @@ export const hearSound = (p: SoundPreset) => void engine.previewNote(p.synth, p.
 
 export function SoundList({ words, sel, setSel, nav, autoPreview, drums }: ListProps & { drums: boolean }) {
   const groups = soundGroups(words, drums);
-  const ids = groups.flatMap((g) => g.items.map((p) => `p:${p.id}`));
-  const activate = (id: string) => loadSound(id.slice(2));
+  const samples = useStore((st) => st.samples);
+  const bpm = useStore((st) => st.project.bpm);
+  // The user's own synth one-shots first (rendered pack sounds, what the browser synth cannot reach), then the synth presets.
+  const shots = drums ? [] : shotGroups(samples, bpm, words);
+  const ids = [...shots.flatMap((g) => g.items.map((x) => `y:${x.id}`)), ...groups.flatMap((g) => g.items.map((p) => `p:${p.id}`))];
+  const activate = (id: string) => (id.startsWith('y:') ? loadShot(id.slice(2)) : loadSound(id.slice(2)));
   const pick = (id: string) => {
     setSel(id);
+    if (!autoPreview) return;
+    if (id.startsWith('y:')) {
+      const shot = samples.find((x) => x.id === id.slice(2));
+      if (shot) void engine.previewNote(shotInstrument(createMidiTrack(1, 'Shot'), shot).synth!, shotRoot(shot));
+      return;
+    }
     const p = soundOf(id);
-    if (autoPreview && p) hearSound(p);
+    if (p) hearSound(p);
   };
   useNav(nav, { ids, activate, pick });
-  if (!groups.length) return <Txt style={browserStyles.empty}>Kein Sound gefunden.</Txt>;
+  if (!groups.length && !shots.length) return <Txt style={browserStyles.empty}>Kein Sound gefunden.</Txt>;
   return (
     <View>
+      {shots.map((g) => (
+        <View key={g.title}>
+          <GroupTitle>{g.title}</GroupTitle>
+          {g.items.map((x) => {
+            const id = `y:${x.id}`;
+            return (
+              <BrowserRow
+                key={x.id}
+                id={id}
+                title={`${x.favorite ? '★ ' : ''}${x.name.replace(/\.[a-z0-9]{2,5}$/i, '')}`}
+                sub={[x.folder, x.key].filter(Boolean).join(' · ') || 'Sampler'}
+                color={g.title.startsWith('Reese') ? CATEGORY_COLOR.Bass : g.title.startsWith('Pads') ? CATEGORY_COLOR.Pad : CATEGORY_COLOR['Hard Techno']}
+                selected={sel === id}
+                onSelect={() => pick(id)}
+                onActivate={() => activate(id)}
+                addLabel={`${x.name} als Instrument auf die MIDI-Spur laden`}
+              />
+            );
+          })}
+        </View>
+      ))}
       {groups.map((g) => (
         <View key={g.title}>
           <GroupTitle>{g.title}</GroupTitle>

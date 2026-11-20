@@ -1192,3 +1192,21 @@ over up to 29 semitones (chaotic). Changes:
   reach Serum): the kit's synth loop plays the melody; when no synth loop survives the kit's checks (`prepareKit`) the skeleton is rebuilt with the synth
   (`buildTune`), so the melody track is never left empty, and the result says so.
 The synth sound itself is unchanged (not measurable without listening). **Not heard.**
+
+## Pack one-shots as instruments, dense Hard Techno presets (2026-11-20)
+
+Karl: "everything sounds boring, cheap presets, nothing exciting like Serum 2 top sounds"; he chose both "one-shots from packs" and "boost the browser synth", most
+important screech / rave lead and reese / bass.
+- **Pack one-shots as instruments** (`lib/shotInstruments.ts`, tested): `isSynthShot` = material (`isMaterial`), sample type screech / lead / acid / seq / melodic /
+  bass / pad, form shot; `shotGroups` lists them in the browser's **Sounds** category above the synth presets ("Screech & Lead (deine Shots)", "Reese & Bass …",
+  "Pads …", favourites first, row ids `y:<sampleId>`, `SoundList` in `browser/ItemLists.tsx`, tap = audition on its root note); loading = `loadShot`
+  (browserActions.ts: the selected MIDI track, else a new one "Screech Shot" / "Bass Shot"). `shotInstrument` = a sampler on `shotRoot` (the key in the name around
+  C3: an F shot is F3 = 65, above F# folds down; no key = C3) that follows the note length (`oneShot: false`, 2 ms attack, 60 ms release). "Track bauen" with
+  Melodie Sampler uses `shotInstrument` too, `pickSynthShot` ranks screech / lead / acid shots higher, and when the default Sample-Loop finds no usable loop the
+  melody now falls back to a pack one-shot on a sampler before the browser synth.
+- **Dense presets** (`excited` in presets.ts, applied in `polished`): measured on a held note through the real engine (temporary debug hook, not committed), the Hard
+  Techno leads, screeches and reeses had a crest factor of 13-16 dB (finished leads ~6-9). The app's compressor made it worse (17-20 dB: it lets the attack through);
+  a soft clip at the end of the chain works: `DENSE_CLIP` (Saturator soft, drive 18, out -11) ends every `EXCITE` preset (not the acid, it would be squashed to 3.7 dB),
+  leads and screeches also get a chorus (0.35 Hz, 25 %) and a ping-pong echo on the dotted 8th (14 %) in front of their reverb (only the echo when the chain would pass
+  `MAX_PRESET_DEVICES` = 7), reeses stay mono. After: leads crest 6.8-8.2 dB, reeses 5.4-7.0 dB, RMS +1.5..+4.6 dB, peaks -7.6..-9.7 dBFS.
+**Not heard.**

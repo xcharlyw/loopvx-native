@@ -2,6 +2,7 @@ import { createDevice, MAX_DEVICES } from '../audio/devices';
 import { softLimit } from '../audio/fx';
 import { lufsOf } from '../audio/lufs';
 import { applyPreset, presetById, withSamplerSample } from '../audio/presets';
+import { shotInstrument } from './shotInstruments';
 import type { Clip, Device, Project, Sample, SampleType, Track } from '../types';
 import { candidates, ownMaterial, roleOf, type ArrangeStyles, type FxHit, type FxKind, type Role, type Section } from './arranger';
 import { laneOf, laneValue } from './automation';
@@ -265,7 +266,9 @@ export function pickLayerSample(samples: Sample[], type: SampleType, bpm: number
 /** A synth one-shot (stab, chord, lead, pluck ...) for the sampler: no loops, no drums. */
 export function pickSynthShot(samples: Sample[], bpm: number, rand: () => number = () => 0): Sample | undefined {
   const pool = samples.filter((s) => s.category !== 'vocal' && has(s.name, SYNTH) && !has(s.name, DRUM) && !isLowEnd(s) && hitLike(s, bpm));
-  const rank = (s: Sample) => Number(s.category === 'synth') * 2 + Number(isOneShot(s, bpm)) + (s.favorite ? 0.5 : 0);
+  // Screeches and rave leads first (what Karl wants on top), a favourite before the rest.
+  const lead = (s: Sample) => ['screech', 'lead', 'acid'].includes(sampleTypeOf(s) ?? '');
+  const rank = (s: Sample) => Number(s.category === 'synth') * 2 + Number(isOneShot(s, bpm)) + Number(lead(s)) * 1.5 + (s.favorite ? 0.5 : 0);
   const best = Math.max(-1, ...pool.map(rank));
   const top = pool.filter((s) => rank(s) === best); // every best one, not the first three by name
   return top.length ? top[Math.floor(rand() * top.length)] : undefined;
@@ -411,7 +414,7 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
     const shot = recipe.synth === 'sampler' ? pickSynthShot(samples, project.bpm, rand) : undefined;
     if (recipe.synth === 'sampler' && !shot) notes.push('Kein Synth-One-Shot (Stab, Chord, Lead …) in der Library: die Melodie spielt ein Synth.');
     const sound = recipe.sound ?? genreOf(recipe.genre).sound;
-    const made = shot ? withSamplerSample(createTrack('synth', sc, 'Synth Sampler', 'midi'), shot.id) : applyPreset(createTrack('synth', sc, 'Rave Synth', 'midi'), presetById(sound) ?? presetById(DEFAULT_SOUND)!);
+    const made = shot ? shotInstrument(createTrack('synth', sc, 'Synth Sampler', 'midi'), shot) : applyPreset(createTrack('synth', sc, 'Rave Synth', 'midi'), presetById(sound) ?? presetById(DEFAULT_SOUND)!);
     place('synth', made, (t) => roleOf(t) === 'synthLoop' && trackKind(t) === 'audio');
   }
 

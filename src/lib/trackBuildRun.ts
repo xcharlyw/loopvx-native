@@ -44,6 +44,7 @@ import {
   type LoudnessTarget,
   type Measured,
   type Skeleton,
+  pickSynthShot,
 } from './trackBuild';
 import { snareRolls, type SnareRoll } from './snareRoll';
 import { generateVocal } from './vocals';
@@ -145,8 +146,10 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   // A synth loop was wanted but every candidate failed the kit's checks (empty bars, wrong key): the built-in synth plays the melody
   // instead of leaving the melody track empty.
   if (loopMelody && !kitRes.kit.synth && !ownMaterial(synthTrack!)) {
-    skeleton = buildSkeleton(base, usable, { ...recipe, synth: 'synth' }, { seed, bass: styles.bass });
-    skeleton.notes.push('Kein brauchbarer Synth-Loop in der Library: die Melodie spielt ein Synth.');
+    // A synth one-shot of the user's packs (a rendered sound) before the browser synth.
+    const shot = pickSynthShot(usable, bpm);
+    skeleton = buildSkeleton(base, usable, { ...recipe, synth: shot ? 'sampler' : 'synth' }, { seed, bass: styles.bass });
+    skeleton.notes.push(shot ? 'Kein brauchbarer Synth-Loop in der Library: die Melodie spielt ein Sampler mit deinem One-Shot.' : 'Kein brauchbarer Synth-Loop in der Library: die Melodie spielt ein Synth.');
     prep = await prepareArrange(skeleton.project, usable, !plan.key);
     keyFromLoops();
     synthTrack = skeleton.project.tracks.find((t) => t.id === skeleton.slots.synth);

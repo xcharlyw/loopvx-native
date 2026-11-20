@@ -1,3 +1,4 @@
+import { shotInstrument, shotTrackName } from './shotInstruments';
 import { engine } from '../audio/engine';
 import { DEVICE_DEFS, MAX_DEVICES, deviceParams } from '../audio/devices';
 import { DEVICE_PRESETS } from '../audio/devicepresets';
@@ -36,6 +37,21 @@ export function loadSound(presetId: string, trackId?: string) {
   setState({ selectedTrackId: id });
   void engine.previewNote(preset.synth, preset.note);
   toast(`${preset.name} → ${getState().project.tracks.find((t) => t.id === id)?.name ?? 'MIDI'}`);
+}
+
+/** Loads a synth one-shot of the library as a sampler instrument (shotInstruments.ts), like `loadSound`; plays its root note once. */
+export function loadShot(sampleId: string, trackId?: string) {
+  const sample = getState().samples.find((x) => x.id === sampleId);
+  if (!sample) return;
+  const { project, selectedTrackId } = getState();
+  const given = trackId ? project.tracks.find((t) => t.id === trackId) : undefined;
+  if (given && trackKind(given) !== 'midi') return toast('Sounds gehören auf MIDI-Spuren: zieh ihn auf eine MIDI-Spur oder ins Leere.');
+  const id = given?.id ?? midiTarget(project, selectedTrackId) ?? newMidiTrack(shotTrackName(sample));
+  updateProject((p) => mapTrack(p, id, (t) => shotInstrument(t, sample)));
+  setState({ selectedTrackId: id });
+  const synth = getState().project.tracks.find((t) => t.id === id)?.synth;
+  if (synth) void engine.previewNote(synth, synth.sampleRoot ?? 60);
+  toast(`${sample.name.replace(/\.[a-z0-9]{2,5}$/i, '')} → ${getState().project.tracks.find((t) => t.id === id)?.name ?? 'MIDI'}`);
 }
 
 /** The parameters of a device preset: the user's own or a factory one (none = the device's defaults). */

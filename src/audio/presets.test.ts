@@ -1,6 +1,6 @@
 import { DEFAULT_SYNTH, createProject } from '../lib/project';
 import type { SynthSettings, Track } from '../types';
-import { applyInstrument, applyPreset, instrumentKind, withInstrumentKind, withSamplerSample, PRESET_CATEGORIES, PRESETS, presetById, SUGGESTED_PRESET } from './presets';
+import { DENSE_CLIP, MAX_PRESET_DEVICES, applyInstrument, applyPreset, instrumentKind, withInstrumentKind, withSamplerSample, PRESET_CATEGORIES, PRESETS, presetById, SUGGESTED_PRESET } from './presets';
 import { planVoice } from './synth';
 
 describe('sound presets', () => {
@@ -186,5 +186,18 @@ describe('Hard Techno presets', () => {
       expect(last.out ?? 0).toBeLessThanOrEqual(1);
       expect((last.drive ?? 9) + (last.out ?? 0)).toBeLessThanOrEqual(12);
     }
+  });
+});
+
+describe('dense hard techno leads and reeses (soft clip at the end)', () => {
+  it('ends every Hard Techno lead, screech and reese in the clipper, leads also get chorus / echo, the acid stays as it was', () => {
+    for (const id of ['ht-screech', 'ht-rave-lead', 'ht-hoover', 'ht-reese', 'ht-reese-hard']) {
+      const p = presetById(id)!;
+      expect(p.devices!.at(-1)).toEqual(DENSE_CLIP);
+      expect(p.devices!.length).toBeLessThanOrEqual(MAX_PRESET_DEVICES);
+    }
+    expect(presetById('ht-rave-lead')!.devices!.some((d) => d.type === 'echo')).toBe(true);
+    expect(presetById('ht-reese')!.devices!.some((d) => d.type === 'echo' || d.type === 'chorus')).toBe(false); // the low end stays mono
+    expect(presetById('ht-screech-acid')!.devices!.at(-1)).not.toEqual(DENSE_CLIP);
   });
 });

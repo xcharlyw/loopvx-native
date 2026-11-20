@@ -1,4 +1,5 @@
 import type { Sample } from '../types';
+import { typeHint } from '../audio/category';
 
 // The kinds of low-end samples in the library (Karl: "tell Kick Loop/Shot — finished, with bass or rumble — from Kick Punch, Rumble and
 // Bass; the auto arranger takes only finished kick loops or shots"). The kind comes from the file and folder name unless the user set
@@ -35,7 +36,8 @@ export function kickKindOf(s: Pick<Sample, 'name' | 'folder' | 'category' | 'kic
   const t = text(s);
   const n = s.name.toLowerCase().replace(/[^a-z0-9]+/g, ' '); // the name only: a pack folder says nothing about each file
   if (BUILDER_PART.test(n)) return RUMBLE.test(n) ? 'rumble' : undefined;
-  if (SCHRANZ.test(n)) return undefined;
+  // A schranz sound is no finished kick unless it is a Schranz KICK (loop or shot), not a kick builder's Schranz Drive layer.
+  if (SCHRANZ.test(n) && (!KICK.test(n) || /\bdrive\b/.test(n))) return undefined;
   if (KICK.test(t)) return PUNCH.test(t) ? 'punch' : 'finished';
   if (RUMBLE.test(t)) return 'rumble';
   if (BASS.test(t)) return 'bass';
@@ -44,7 +46,18 @@ export function kickKindOf(s: Pick<Sample, 'name' | 'folder' | 'category' | 'kic
 }
 
 /** A finished kick (loop or shot): the only kind the auto arranger and the track builder take as THE kick. */
-export const isFinishedKick = (s: Pick<Sample, 'name' | 'folder' | 'category' | 'kickKind'>): boolean => s.category === 'kick' && kickKindOf(s) === 'finished';
+export const isFinishedKick = (s: Pick<Sample, 'name' | 'folder' | 'category' | 'kickKind' | 'categorySet' | 'type'>): boolean => isKickSample(s) && kickKindOf(s) === 'finished';
+
+/**
+ * Filed as a kick, or filed as Other but named like a kick when nobody chose its category by hand: a sample imported before a naming rule was fixed (the Schranz
+ * kick loops came in as Other) still counts, without "Library neu einsortieren".
+ */
+export function isKickSample(s: Pick<Sample, 'name' | 'folder' | 'category' | 'categorySet' | 'type'>): boolean {
+  if (s.category === 'kick') return true;
+  // Only what the importer filed as Other (that is where the Schranz kick loops went); a sample filed as Top or Synth stays what it is.
+  if (s.category !== 'other' || s.categorySet || s.type) return false;
+  return typeHint(s.name, s.folder ?? '') === 'kick';
+}
 
 /** A low-end sample that is no melody and no kick: a rumble or a bass (never picked as the synth loop either). */
 export const isLowEnd = (s: Pick<Sample, 'name' | 'folder' | 'category' | 'kickKind'>): boolean => {

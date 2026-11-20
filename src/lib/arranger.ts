@@ -135,7 +135,7 @@ function snareRoll(): Note[] {
  */
 export function candidates(samples: Sample[], category: Sample['category'], project: Pick<Project, 'bpm' | 'key'>): Sample[] {
   // Recordings are never picked: a take recorded onto the kick track carries its category and the project tempo, but it is no kick loop.
-  const fits = samples.filter((s) => s.category === category && (category !== 'kick' || isFinishedKick(s)) && (category !== 'synth' || !isLowEnd(s)) && !isRecording(s) && isMaterial(s) && (!s.bpm || Math.abs(s.bpm - project.bpm) <= TEMPO_WINDOW) && (category === 'kick' || category === 'top' || keysFit(s.key, project.key)));
+  const fits = samples.filter((s) => (category === 'kick' ? isFinishedKick(s) : s.category === category) && (category !== 'synth' || !isLowEnd(s)) && !isRecording(s) && isMaterial(s) && (!s.bpm || Math.abs(s.bpm - project.bpm) <= TEMPO_WINDOW) && (category === 'kick' || category === 'top' || keysFit(s.key, project.key)));
   return fits.sort((a, b) => Math.abs((a.bpm ?? project.bpm) - project.bpm) - Math.abs((b.bpm ?? project.bpm) - project.bpm) || a.name.localeCompare(b.name));
 }
 

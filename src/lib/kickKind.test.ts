@@ -81,3 +81,16 @@ describe('schranz parts', () => {
     expect(kickKindOf({ name: 'SCHRANZ_BODY_01.wav', category: 'kick' })).toBeUndefined();
   });
 });
+
+describe('schranz kick loops (Karl: "still no kick")', () => {
+  const s = (name: string, extra: Partial<Sample> = {}): Sample => ({ id: name, name, category: 'other', addedAt: 1, ...extra });
+  it('a Schranz KICK loop is a finished kick, also when it was imported as Other', () => {
+    expect(isFinishedKick(s('RY_INFERNO_SCHRANZ_KICK_LOOP_155_F.wav'))).toBe(true);
+    expect(isFinishedKick(s('Schranz Kick Shot 03.wav', { category: 'kick' }))).toBe(true);
+  });
+  it('kick builder drive layers, schranz loops without "kick" and hand-filed samples stay out', () => {
+    expect(isFinishedKick(s('RY_IMPAKT_KICK_BUILDER_SCHRANZ_DRIVE_155.wav'))).toBe(false);
+    expect(isFinishedKick(s('Schranz Loop 155.wav'))).toBe(false);
+    expect(isFinishedKick(s('RY_INFERNO_SCHRANZ_KICK_LOOP_155_F.wav', { categorySet: true }))).toBe(false);
+  });
+});

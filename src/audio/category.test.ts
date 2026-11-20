@@ -120,3 +120,11 @@ describe('synth sub-kinds', () => {
     expect(parseCategory('Screech Loop 160 Fmin.wav')).toBe('synth');
   });
 });
+
+describe('schranz kicks', () => {
+  it('a Schranz kick loop or shot is a Kick, a Schranz Drive layer stays Schranz', () => {
+    expect(typeHint('RY_INFERNO_SCHRANZ_KICK_LOOP_155_F.wav', '')).toBe('kick');
+    expect(typeHint('SCHRANZ_KICK_PUNCH_02.wav', '')).toBe('punch');
+    expect(typeHint('RY_IMPAKT_KICK_BUILDER_SCHRANZ_DRIVE_155.wav', '')).toBe('schranz');
+  });
+});

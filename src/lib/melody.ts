@@ -419,6 +419,96 @@ export function raveHook(o: MelodyOpts): Note[] {
   return fit(out, o.bars);
 }
 
+// ---------------------------------------------------------------- Pack riff (the hook, after Karl's 160 BPM pack)
+
+/**
+ * One-bar rhythms of hard techno riffs (16 steps, "x" = a note starts). Measured on 20 MIDI loops of Karl's 160 BPM pack
+ * (SMPL_HBVC_160_Music_Loop_*): 5-9 notes a bar, mostly short, the first beat usually hit; plain rhythm patterns, no melodies.
+ */
+const RIFF_RHYTHMS = [
+  'x..x.x..x.x.x.x.', 'x...x.x.x.x...x.', 'x.x..x.x..x.x...', 'xxxx......x.x.x.', 'x...xxx..xx.x.x.', 'x..x.x..xxx..xx.',
+  'x.x...xxx.....xx', 'x.....x.x.x.x.x.', 'xx...xx.x.....x.', 'x.x.x...x...x.x.', 'x...x...x.x.x...', 'x.x.x.x...x.x.x.',
+];
+/** Scale degrees a riff moves on (0 root, 1 second, 2 third, 4 fifth, -1 seventh below, 7 octave): the root and its neighbours. */
+const RIFF_PALETTES = [[0, -1, 2], [0, 2, 3], [0, 1, 2], [0, 2, 4], [-1, 0, 2, 4], [-1, 0, 7], [0, 4, 7], [-2, -1, 0]];
+
+const hitsOf = (mask: string) => [...mask].flatMap((c, i) => (c === 'x' ? [i] : []));
+
+/** The second bar answers the first: same first half, a new second half (more hits, other hits or a pause before the turn). */
+function answerMask(a: string, rand: () => number): string {
+  const other = pick(RIFF_RHYTHMS, rand);
+  const kind = rand();
+  const second = kind < 0.4 ? other.slice(8) : kind < 0.75 ? a.slice(8, 12) + 'x.x.' : a.slice(8, 12) + '.xxx';
+  const b = a.slice(0, 8) + second;
+  return b === a ? a.slice(0, 12) + 'xxxx' : b;
+}
+
+/**
+ * The hook of a hard techno tune, built like the riffs in Karl's own pack (measured: the rhythm repeats every two bars, the second bar
+ * answering the first; mostly repeated notes and steps of one or two scale degrees, the median move 0-2 semitones; 2-5 different notes
+ * with the root the most common; within about an octave; short notes). A two-bar cell repeats; the last bar of every eight ends with a
+ * short 16th fill into the next phrase. Not chaotic (no big jumps except the root's octave) and not one note only (at least two
+ * different notes).
+ */
+export function packRiff(o: MelodyOpts): Note[] {
+  const rand = o.rand;
+  const a = pick(RIFF_RHYTHMS, rand);
+  const masks = [a, answerMask(a, rand)];
+  const palette = pick(RIFF_PALETTES, rand);
+  const base = rootPitch(o.root, pick([48, 60, 60], rand));
+  // The notes of the two-bar cell: a walk on the palette that starts on the root and mostly repeats or moves to a neighbour.
+  const cell: { bar: number; step: number; degree: number }[] = [];
+  const rootAt = Math.max(0, palette.indexOf(0));
+  let at = rootAt; // index into the palette
+  for (let bar = 0; bar < 2; bar++) {
+    const sameAsA = bar === 1;
+    hitsOf(masks[bar]).forEach((step, i) => {
+      if (sameAsA && step < 8) {
+        const twin = cell.find((c) => c.bar === 0 && c.step === step);
+        if (twin) {
+          cell.push({ bar, step, degree: twin.degree });
+          return;
+        }
+      }
+      if (bar === 0 && i === 0) at = rootAt;
+      else if (step % 4 === 0 && rand() < 0.4) at = rootAt;
+      else if (rand() < 0.7) at = at === 0 ? 1 : at === palette.length - 1 ? at - 1 : at + (rand() < 0.5 ? -1 : 1);
+      cell.push({ bar, step, degree: palette[at] });
+    });
+  }
+  // Never one note only: give the last hit of the cell the palette's other note.
+  const other = palette.find((d) => ((d % 7) + 7) % 7 !== 0) ?? 2;
+  if (cell.every((c) => ((c.degree % 7) + 7) % 7 === 0)) cell[cell.length - 1].degree = other;
+  const out: Note[] = [];
+  for (let bar = 0; bar < o.bars; bar++) {
+    const own = cell.filter((c) => c.bar === bar % 2);
+    const steps = own.map((c) => c.step);
+    const fill = bar % 8 === 7;
+    for (const [i, c] of own.entries()) {
+      if (fill && c.step >= 12) continue;
+      const next = steps[i + 1] ?? 16;
+      const len = Math.max(1, Math.min(next - c.step, rand() < 0.65 ? 1 : 2));
+      out.push(note(degreePitch(o.scale, c.degree, base), bar * 16 + c.step, len, c.step % 4 === 0 ? 0.95 : c.step % 2 === 0 ? 0.85 : 0.75));
+    }
+    if (fill) for (let st = 12; st < 16; st++) out.push(note(degreePitch(o.scale, st === 15 ? other : 0, base), bar * 16 + st, 1, 0.7 + 0.08 * (st - 12)));
+  }
+  return fit(out, o.bars);
+}
+
+/**
+ * Lines that ran wild (arps and leads over two octaves, jumps of up to 29 semitones) folded into a window of `range` semitones
+ * above their lowest note by octaves, so a riff stays in one register like the riffs in Karl's pack.
+ */
+export function foldRange(notes: Note[], range = 14): Note[] {
+  if (!notes.length) return notes;
+  const lo = Math.min(...notes.map((n) => n.pitch));
+  return notes.map((n) => {
+    let p = n.pitch;
+    while (p > lo + range) p -= 12;
+    return p === n.pitch ? n : { ...n, pitch: p };
+  });
+}
+
 // ---------------------------------------------------------------- Screech line (hard techno)
 
 /**

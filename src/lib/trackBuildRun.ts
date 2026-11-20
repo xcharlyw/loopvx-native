@@ -4,7 +4,7 @@ import { sampleLengthBars } from '../audio/timing';
 import { lufsOf, peakDbOf } from '../audio/lufs';
 import type { Device, Project, Sample } from '../types';
 import { setCursor } from './actions';
-import { arrange, type ArrangeResult, type ArrangeStyles, type FxHit, type Section } from './arranger';
+import { arrange, ownMaterial, type ArrangeResult, type ArrangeStyles, type FxHit, type Section } from './arranger';
 import { buildTempo, genreOf } from './genre';
 import { planSections, type ArrangePlan } from './arrangePlan';
 import { prepareArrange } from './arrangePrep';
@@ -121,22 +121,37 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   const soundLead = leadStyleFor(recipe.synth === 'synth' ? sound : undefined);
   const styles: ArrangeStyles = { ...plan.styles, bass: bassStyle(recipe, plan.styles), lead: plan.styles.lead ?? (soundLead !== 'hook' ? soundLead : profile.lead), drums: plan.styles.drums ?? profile.drums };
   const base: Project = { ...current, bpm, ...(plan.key && plan.key !== current.key ? { key: plan.key, scale: undefined } : {}) };
-  const skeleton = buildSkeleton(base, usable, recipe, { seed, bass: styles.bass });
+  let skeleton = buildSkeleton(base, usable, recipe, { seed, bass: styles.bass });
   // Lengths of the one-shots (they are placed hit by hit) and, without a key from the plan, the key of the user's own synth loop.
-  const prep = await prepareArrange(skeleton.project, usable, !plan.key);
+  let prep = await prepareArrange(skeleton.project, usable, !plan.key);
   let keyNote = '';
   let source = skeleton.project;
-  if (!plan.key && prep.key && prep.key !== base.key) {
-    source = { ...source, key: prep.key, scale: undefined };
-    keyNote = ` Tonart ${prep.key} ${prep.keyFrom === 'name' ? 'aus dem Namen deines Synth-Loops' : 'aus deinem Synth-Loop erkannt'}.`;
-  }
+  const keyFromLoops = () => {
+    source = skeleton.project;
+    keyNote = '';
+    if (!plan.key && prep.key && prep.key !== base.key) {
+      source = { ...source, key: prep.key, scale: undefined };
+      keyNote = ` Tonart ${prep.key} ${prep.keyFrom === 'name' ? 'aus dem Namen deines Synth-Loops' : 'aus deinem Synth-Loop erkannt'}.`;
+    }
+  };
+  keyFromLoops();
   // The top loop and the vocal come from one kit; without a key from the text or the user's loops, the kit's synth loop sets it
   // (the generated rumble and melody then play in it, and the vocal fits it).
   const kitRes = await prepareKit(prep.samples, { bpm, key: plan.key ?? prep.key, seed, style: profile.words, techno: profile.techno });
   // The kick track is an empty audio track the kit's finished kick fills (without it the arranger, which takes only kit samples
   // when it has a kit, left the kick empty). With a synth loop as the melody, the kit's synth loop plays it (the melody track is audio then).
-  const synthTrack = skeleton.project.tracks.find((t) => t.id === skeleton.slots.synth);
-  const loopMelody = !!synthTrack && trackKind(synthTrack) === 'audio';
+  let synthTrack = skeleton.project.tracks.find((t) => t.id === skeleton.slots.synth);
+  let loopMelody = !!synthTrack && trackKind(synthTrack) === 'audio';
+  // A synth loop was wanted but every candidate failed the kit's checks (empty bars, wrong key): the built-in synth plays the melody
+  // instead of leaving the melody track empty.
+  if (loopMelody && !kitRes.kit.synth && !ownMaterial(synthTrack!)) {
+    skeleton = buildSkeleton(base, usable, { ...recipe, synth: 'synth' }, { seed, bass: styles.bass });
+    skeleton.notes.push('Kein brauchbarer Synth-Loop in der Library: die Melodie spielt ein Synth.');
+    prep = await prepareArrange(skeleton.project, usable, !plan.key);
+    keyFromLoops();
+    synthTrack = skeleton.project.tracks.find((t) => t.id === skeleton.slots.synth);
+    loopMelody = false;
+  }
   const kit: Kit = { ...(kitRes.kit.kick ? { kick: kitRes.kit.kick } : {}), ...(kitRes.kit.top ? { top: kitRes.kit.top } : {}), ...(kitRes.kit.vocal ? { vocal: kitRes.kit.vocal } : {}), ...(loopMelody && kitRes.kit.synth ? { synth: kitRes.kit.synth } : {}) };
   const kitK = !plan.key && !prep.key ? kitKey(kitRes.kit, source) : undefined;
   if (kitK) {

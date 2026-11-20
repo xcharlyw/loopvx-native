@@ -1,5 +1,5 @@
 import type { Note } from '../types';
-import { arpLine, hypnoticLine, padChords, progArp, raveHook, raveStabs, reeseLine, reworkAnthem, rollArp, schranzRiff, screechLine, tranceLead, type MelodyOpts, type ScaleName } from './melody';
+import { arpLine, foldRange, hypnoticLine, packRiff, padChords, progArp, raveStabs, reeseLine, reworkAnthem, rollArp, schranzRiff, screechLine, tranceLead, type MelodyOpts, type ScaleName } from './melody';
 
 // Pattern generator for MIDI clips: hard techno building blocks in a minor key.
 // Pure and seeded, so "Würfeln" gives a new variation and tests stay deterministic.
@@ -44,8 +44,9 @@ export const PATTERN_GROUPS: { label: string; styles: { id: PatternStyle; label:
 export const PATTERN_STYLES = PATTERN_GROUPS.flatMap((g) => g.styles);
 
 /** Styles that follow the chosen scale and chord progression (the others are fixed minor patterns). */
-const MELODIC: Partial<Record<PatternStyle, (o: MelodyOpts) => Note[]>> = { arp: arpLine, reese: reeseLine, trance: tranceLead, hypnotic: hypnoticLine, prog: progArp, pad: padChords, rave: raveStabs, hook: raveHook, rollarp: rollArp, screech: screechLine, schranz: schranzRiff, rework: reworkAnthem };
+const MELODIC: Partial<Record<PatternStyle, (o: MelodyOpts) => Note[]>> = { arp: arpLine, reese: reeseLine, trance: tranceLead, hypnotic: hypnoticLine, prog: progArp, pad: padChords, rave: raveStabs, hook: packRiff, rollarp: rollArp, screech: screechLine, schranz: schranzRiff, rework: reworkAnthem };
 export const usesScale = (style: PatternStyle) => style in MELODIC;
+const FOLDED = new Set<PatternStyle>(['arp', 'trance', 'prog', 'rollarp', 'hypnotic']);
 
 /** For sample instruments: one drum sound per track, on the sample's own pitch (C3). */
 export const DRUM_STYLES: { id: PatternStyle; label: string }[] = [
@@ -268,7 +269,12 @@ export function generatePattern(style: PatternStyle, opts: { root: number; bars:
   const root = ((Math.round(opts.root) % 12) + 12) % 12;
   const bars = Math.max(STEP, opts.bars);
   const melodic = MELODIC[style];
-  if (melodic) return melodic({ root, scale: opts.scale ?? 'minor', bars, rand, progression: opts.progression });
+  if (melodic) {
+    const notes = melodic({ root, scale: opts.scale ?? 'minor', bars, rand, progression: opts.progression });
+    // Lead lines stay in one register (Karl's pack riffs span about an octave); chords, bass lines and the designed screech / schranz
+    // / rework shapes keep their own range.
+    return FOLDED.has(style) ? foldRange(notes, 14) : notes;
+  }
   const make = { rumble, offbeat, acid, stabs, kick, hat, clap, hats16, 'kit-techno': kitTechno, 'kit-rolling': kitRolling, 'kit-minimal': kitMinimal, 'kit-schranz': kitSchranz, 'kit-baile': kitBaile }[style as 'rumble'];
   return repeat(make(root, rand), PHRASE_BARS[style] ?? 1, bars);
 }

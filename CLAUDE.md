@@ -1219,3 +1219,13 @@ groove / rolling / sub, a renderer with accent / velocity grids and gates, and p
 Rollend: 3+3+2 accents, very short like a 303; Tief: soft, long notes), never ringing into the next start; `busier` (a short repeat or the scale step towards the next note in
 about a third of the gaps after a note, originals kept, in key) and `sparser` (about a third of the off-beat notes go, softest first, beats and two notes a bar stay). Piano roll →
 MIDI-Werkzeuge: "Dichter", "Luftiger", "Treibend", "Rollend", "Tief" (one undo step each). **Not heard.**
+
+## Schranz kick loops count as kicks (2026-11-20)
+
+Karl tested again: "still no kick". A name with "Schranz" was its own type (`typeOfWords`: any schranz word → type `schranz`, coarse category `other`) and `kickKindOf`
+returned no kind for it, so his Schranz kick loops ("RY_INFERNO_SCHRANZ_KICK_LOOP_155_F") were never a finished kick: the kit had no kick and the Kick track stayed empty.
+Now a schranz name **with a kick word** (and no builder / drive word) is type Kick (Punch with "punch"); a kick builder's "Schranz Drive" layer and schranz loops without
+"kick" stay type Schranz. Samples already imported as Other are found without re-sorting: `isKickSample` (kickKind.ts) = category kick, or category **other** with a name
+`typeHint` reads as Kick when nobody set the category or type by hand; `isFinishedKick` uses it, and `candidates` (arranger.ts) / `kitCandidates` (kit.ts) take kicks
+through `isFinishedKick` instead of `category === 'kick'`. Tested (kickKind, kit, category tests fail on the old code). Other reasons a kick can still be missing: the kit
+check drops a kick loop with empty bars, longer than 16 bars or more than 10 BPM away (the build report lists them under "Aussortiert").

@@ -85,6 +85,7 @@ const VOCAL = set('vocal vocals vox acapella acappella accapella voice voices sp
 const KICK = set('kick kicks kik bd bassdrum kickdrum');
 const SCHRANZ = set('schranz');
 const BUILDER = set('builder');
+const DRIVE = set('drive');
 const BODY = set('body');
 const ATTACK = set('attack');
 const GATE = set('gate gates gatefx');
@@ -132,6 +133,9 @@ function typeOfWords(w: string[]): SampleType | undefined {
     if (has(GATE)) return 'gate';
     if ((has(BUILDER) || has(SCHRANZ)) && has(RUMBLE)) return 'rumble';
   }
+  // A Schranz kick loop or shot ("RY_INFERNO_SCHRANZ_KICK_LOOP_155") is a kick like any other (Karl's Schranz tunes had no kick: these
+  // names came in as type Schranz, category Other). A kick builder's "Schranz Drive" layer stays its own type.
+  if (has(SCHRANZ) && has(KICK) && !has(BUILDER) && !has(DRIVE)) return has(PUNCH) ? 'punch' : 'kick';
   // Any other schranz sound (loops, "Schranz Drive") has its own type; "Schranz Attack" and "Schranz Body" were caught above as Attack and Body.
   if (has(SCHRANZ)) return 'schranz';
   if (has(KICK)) return has(PUNCH) ? 'punch' : 'kick';

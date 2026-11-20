@@ -186,3 +186,13 @@ describe('favourites and the kind of top loop', () => {
     for (let seed = 1; seed <= 8; seed++) expect(chooseKit([synth, ...tops], { bpm: 150, seed }).top?.id).toBe('groove');
   });
 });
+
+describe('a Schranz kick loop imported as Other is the kit kick', () => {
+  it('is chosen', () => {
+    const lib: Sample[] = [
+      { id: 'k', name: 'RY_INFERNO_SCHRANZ_KICK_LOOP_155_F.wav', category: 'other', addedAt: 1, bpm: 155, duration: 4 * 4 * (60 / 155) },
+      { id: 's', name: 'PSP_Synth_Loop_155_Fmin.wav', category: 'synth', addedAt: 1, bpm: 155, key: 'F minor', duration: 4 * 4 * (60 / 155) },
+    ];
+    expect(chooseKit(lib, { bpm: 155, seed: 1 }).kick?.id).toBe('k');
+  });
+});

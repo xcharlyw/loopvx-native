@@ -2,6 +2,7 @@ import { SUGGESTED_PRESET, applyPreset, presetById } from '../audio/presets';
 import { sampleLengthBars } from '../audio/timing';
 import type { Clip, Note, Project, Sample, Track } from '../types';
 import { TEMPO_WINDOW, isMaterial, type Kit } from './kit';
+import { addOctave, breakdown } from './noteTools';
 import { clipPitchFor, pitchText, pitchToKey } from './keyFit';
 import { isFinishedKick, isLowEnd } from './kickKind';
 import { isRecording, keyPitch, keysFit } from './libraryFilter';
@@ -92,8 +93,9 @@ export function roleOf(track: Track): Role | undefined {
 
 /** Which spans (bar offsets inside the section) a role plays in, as fractions [from, to] of the section; missing = silent. */
 const SPANS: Record<Role, Partial<Record<SectionId, [number, number]>>> = {
-  drums: { intro: [0, 1], build: [0, 1], drop: [0, 1], build2: [0, 1], drop2: [0, 1], outro: [0, 0.75] },
-  kickLoop: { intro: [0, 1], build: [0, 1], drop: [0, 1], build2: [0, 1], drop2: [0, 1], outro: [0, 0.75] },
+  // The kick runs to the end of the outro: a DJ mixes the next tune in over it (it used to stop with a quarter of the outro left: silence).
+  drums: { intro: [0, 1], build: [0, 1], drop: [0, 1], build2: [0, 1], drop2: [0, 1], outro: [0, 1] },
+  kickLoop: { intro: [0, 1], build: [0, 1], drop: [0, 1], build2: [0, 1], drop2: [0, 1], outro: [0, 1] },
   bass: { build: [0.5, 1], drop: [0, 1], build2: [0.5, 1], drop2: [0, 1], outro: [0, 0.5] },
   topLoop: { intro: [0.5, 1], build: [0, 1], drop: [0, 1], build2: [0, 1], drop2: [0, 1], outro: [0, 0.5] },
   synthLoop: { build: [0.5, 1], drop: [0, 1], break: [0, 1], build2: [0, 1], drop2: [0, 1], outro: [0, 0.5] },
@@ -408,6 +410,13 @@ function clipsFor(role: Role, track: Track, sections: Section[], project: Projec
     // A melody is the same hook in every section (it is what the tune is remembered by); the other parts vary per section.
     const hookSeed = role === 'lead' && (style === 'hook' || style === 'rollarp' || style === 'screech' || style === 'schranz' || style === 'rework') ? seed + (style === 'hook' ? 11 : style === 'rollarp' ? 13 : style === 'schranz' ? 19 : style === 'rework' ? 23 : 17) : seed + sec.start * 31 + clips.length;
     let notes = generatePattern(style, { root, bars: mainLength, seed: hookSeed, scale, progression });
+    // The break plays the hook's breakdown version (half as fast, held notes): the same melody, but the tension drops before the build.
+    if (role === 'lead' && sec.id === 'break' && !['rework', 'pad', 'screech', 'hypnotic'].includes(style)) notes = breakdown(notes, mainLength);
+    // The second drop is bigger: the same hook doubled an octave up (down when it already sits high), so drop 2 is not a copy of drop 1.
+    if (role === 'lead' && sec.id === 'drop2' && notes.length && !['pad', 'screech', 'hypnotic'].includes(style)) {
+      const mid = notes.reduce((a, n) => a + n.pitch, 0) / notes.length;
+      notes = addOctave(notes, mid > 74 ? -12 : 12, mainLength);
+    }
     if (role === 'drums' && kickLoop) notes = notes.filter((n) => n.pitch !== 36); // a kick loop already carries the kick
     if (role === 'drums' && (sec.id === 'drop' || sec.id === 'drop2') && span[0] === 0) notes.push({ pitch: 49, start: 0, length: 1 / 16, velocity: 0.85 });
     clips.push({ ...createMidiClip(start, mainLength), notes });

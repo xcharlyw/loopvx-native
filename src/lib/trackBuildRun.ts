@@ -133,10 +133,11 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   // The top loop and the vocal come from one kit; without a key from the text or the user's loops, the kit's synth loop sets it
   // (the generated rumble and melody then play in it, and the vocal fits it).
   const kitRes = await prepareKit(prep.samples, { bpm, key: plan.key ?? prep.key, seed, style: profile.words, techno: profile.techno });
-  // With a synth loop as the melody, the kit's synth loop plays it (the melody track is audio then).
+  // The kick track is an empty audio track the kit's finished kick fills (without it the arranger, which takes only kit samples
+  // when it has a kit, left the kick empty). With a synth loop as the melody, the kit's synth loop plays it (the melody track is audio then).
   const synthTrack = skeleton.project.tracks.find((t) => t.id === skeleton.slots.synth);
   const loopMelody = !!synthTrack && trackKind(synthTrack) === 'audio';
-  const kit: Kit = { ...(kitRes.kit.top ? { top: kitRes.kit.top } : {}), ...(kitRes.kit.vocal ? { vocal: kitRes.kit.vocal } : {}), ...(loopMelody && kitRes.kit.synth ? { synth: kitRes.kit.synth } : {}) };
+  const kit: Kit = { ...(kitRes.kit.kick ? { kick: kitRes.kit.kick } : {}), ...(kitRes.kit.top ? { top: kitRes.kit.top } : {}), ...(kitRes.kit.vocal ? { vocal: kitRes.kit.vocal } : {}), ...(loopMelody && kitRes.kit.synth ? { synth: kitRes.kit.synth } : {}) };
   const kitK = !plan.key && !prep.key ? kitKey(kitRes.kit, source) : undefined;
   if (kitK) {
     source = { ...source, key: kitK, scale: undefined };

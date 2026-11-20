@@ -13,7 +13,7 @@ import { hearTrackNote } from '../lib/midiControl';
 import { DRUM_STYLES, generatePattern, isDrumStyle, isKitStyle, KEY_NAMES, KIT_STYLES, PATTERN_GROUPS, usesScale, type PatternStyle } from '../lib/patterns';
 import { pitchClasses, progressionLabel, SCALES, scaleOf, type ScaleName } from '../lib/melody';
 import {
-  addOctave, answer, chordify, doubleTime, euclidRiff, fillEnding, fitToScale, grooveVelocity, halfTime, invertNotes, legato, reverseNotes, sketch, staccato, variation,
+  ARTICULATIONS, addOctave, answer, articulate, busier, sparser, chordify, doubleTime, euclidRiff, fillEnding, fitToScale, grooveVelocity, halfTime, invertNotes, legato, reverseNotes, sketch, staccato, variation,
 } from '../lib/noteTools';
 import { addNote, duplicateNote, findClip, findNote, mapTrack, noteIndexAt, parseKey, projectHarmony, quantizeNotes, transposeNotes, updateClip, updateNote } from '../lib/project';
 import { discardLastHistory, recordHistory, setState, toast, updateProject, useStore } from '../lib/store';
@@ -335,6 +335,9 @@ export function PianoRollPanel() {
     { label: '×2 schnell', hint: 'Doppelt so schnell', run: () => apply((n) => doubleTime(n, clip.length)) },
     { label: '½ langsam', hint: 'Halb so schnell', run: () => apply((n) => halfTime(n, clip.length)) },
     { label: 'Groove', hint: 'Betonung auf den Schlägen', run: () => apply((n) => grooveVelocity(n, newSeed())) },
+    { label: 'Dichter', hint: 'Kurze Zwischennoten in die Lücken, Harmonie bleibt', run: () => apply((n) => busier(n, root, scale, clip.length, newSeed())) },
+    { label: 'Luftiger', hint: 'Ein Drittel der Noten neben dem Schlag fällt weg', run: () => apply((n) => sparser(n, clip.length, newSeed())) },
+    ...ARTICULATIONS.map((a) => ({ label: a.label, hint: a.hint, run: () => apply((n) => articulate(n, a.id, clip.length)) })),
     { label: 'Legato', hint: 'Noten bis zur nächsten', run: () => apply((n) => legato(n, clip.length)) },
     { label: 'Staccato', hint: 'Kurze Noten', run: () => apply((n) => staccato(n, clip.length)) },
     { label: '+ Oktave', hint: 'Jede Note eine Oktave höher dazu', run: () => apply((n) => addOctave(n, 12, clip.length)), pitch: true },

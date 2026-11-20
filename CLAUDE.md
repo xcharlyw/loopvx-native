@@ -1210,3 +1210,12 @@ important screech / rave lead and reese / bass.
   leads and screeches also get a chorus (0.35 Hz, 25 %) and a ping-pong echo on the dotted 8th (14 %) in front of their reverb (only the echo when the chain would pass
   `MAX_PRESET_DEVICES` = 7), reeses stay mono. After: leads crest 6.8-8.2 dB, reeses 5.4-7.0 dB, RMS +1.5..+4.6 dB, peaks -7.6..-9.7 dBFS.
 **Not heard.**
+
+## Articulation and density in the piano roll (Cadenza as inspiration, 2026-11-20)
+
+Karl linked github.com/Andrea-Cavallo/cadenza (MIT, Go + Wails; an AI MIDI generator for progressive house / melodic techno: LLM or offline stems, style families
+groove / rolling / sub, a renderer with accent / velocity grids and gates, and post-run iteration "busier / sparser" that keeps the harmony). Taken as ideas, own code:
+`noteTools.ts` (tested) `articulate(notes, 'groove' | 'rolling' | 'sub', bars)` = a style family's accent grid and gate (Treibend: beat and off-beat 8th accented, short;
+Rollend: 3+3+2 accents, very short like a 303; Tief: soft, long notes), never ringing into the next start; `busier` (a short repeat or the scale step towards the next note in
+about a third of the gaps after a note, originals kept, in key) and `sparser` (about a third of the off-beat notes go, softest first, beats and two notes a bar stay). Piano roll →
+MIDI-Werkzeuge: "Dichter", "Luftiger", "Treibend", "Rollend", "Tief" (one undo step each). **Not heard.**

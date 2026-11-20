@@ -1,5 +1,5 @@
 import type { Note } from '../types';
-import { breakdown, 
+import { articulate, breakdown, busier, sparser, 
   addOctave, answer, chordify, degreeOf, degreeToPitch, doubleTime, euclid, euclidRiff, fillEnding, fitToScale, grooveVelocity, halfTime,
   inScale, invertNotes, legato, nearestInScale, reverseNotes, scaleStep, sketch, staccato, tidy, variation,
 } from './noteTools';
@@ -113,5 +113,34 @@ describe('breakdown', () => {
     expect(out.map((n) => Math.round(n.start * 16))).toEqual([0, 6, 12]);
     expect(out.map((n) => Math.round(n.length * 16))).toEqual([6, 6, 4]); // held until the next note / the clip end
     expect(out.every((n) => n.velocity === 0.8)).toBe(true);
+  });
+});
+
+describe('articulation and density (Cadenza ideas)', () => {
+  const riff = [0, 3, 6, 8, 10, 12, 14].map((s, i) => ({ pitch: 65 + (i % 3 === 2 ? 3 : 0), start: s / 16, length: 2 / 16, velocity: 0.8 }));
+  it('rolling: 3+3+2 accents and short gates, never into the next note', () => {
+    const out = articulate(riff, 'rolling', 1);
+    expect(out.filter((n) => n.velocity === 1).map((n) => Math.round(n.start * 16))).toEqual([0, 3, 6, 8, 14]);
+    expect(out.every((n) => n.length <= (0.9 / 16) + 1e-9)).toBe(true);
+    expect(out.map((n) => n.pitch)).toEqual(riff.map((n) => n.pitch)); // harmony untouched
+  });
+  it('sub: long notes up to the next start', () => {
+    const out = articulate(riff, 'sub', 1);
+    expect(Math.round(out[0].length * 16)).toBe(3);
+    expect(Math.round(out[out.length - 1].length * 16)).toBe(2); // the clip end
+  });
+  it('busier adds short in-key notes in gaps and keeps every original note', () => {
+    const out = busier(riff, 5, 'minor', 1, 4);
+    expect(out.length).toBeGreaterThan(riff.length);
+    for (const n of riff) expect(out.some((o) => Math.abs(o.start - n.start) < 1e-9 && o.pitch === n.pitch)).toBe(true);
+    expect(out.every((n) => inScale(n.pitch, 5, 'minor'))).toBe(true);
+    const starts = out.map((n) => n.start).sort((a, b) => a - b);
+    expect(out.every((n) => !starts.some((s) => s > n.start + 1e-9 && s < n.start + n.length - 1e-9))).toBe(true); // no note rings into the next
+  });
+  it('sparser drops off-beat notes, keeps the beats and at least two notes a bar', () => {
+    const out = sparser(riff, 1, 2);
+    expect(out.length).toBeLessThan(riff.length);
+    for (const s of [0, 8, 12]) expect(out.some((n) => Math.round(n.start * 16) === s)).toBe(true);
+    expect(sparser(riff.slice(0, 2), 1, 1).length).toBe(2);
   });
 });

@@ -242,3 +242,90 @@ export function sketch(notes: Note[], bars: number): { x: number; w: number; y: 
   const span = Math.max(12, hi - lo);
   return notes.map((n) => ({ x: n.start / bars, w: Math.max(0.01, n.length / bars), y: 1 - (n.pitch - lo) / span }));
 }
+
+// ---------------------------------------------------------------- articulation and density (after Cadenza's renderer and iteration)
+// Ideas from Cadenza (github.com/Andrea-Cavallo/cadenza, MIT): the same notes get a style family's accent grid and gate (how hard and how
+// long each 16th plays), and a finished clip can be made busier or sparser without touching its harmony. Our own code, not ported.
+
+export type Articulation = 'groove' | 'rolling' | 'sub';
+export const ARTICULATIONS: { id: Articulation; label: string; hint: string }[] = [
+  { id: 'groove', label: 'Treibend', hint: 'Schlag und Off-Beat betont, kurz und knackig' },
+  { id: 'rolling', label: 'Rollend', hint: 'Akzente 3+3+2 wie eine 303, sehr kurze Noten' },
+  { id: 'sub', label: 'Tief', hint: 'Weich, lange Noten, wenig Akzent' },
+];
+
+/** Velocity of each 16th of a beat (4 steps) and the gate in 16ths for a note on an accented / plain step. */
+const ARTIC: Record<Articulation, { accent: (step: number) => boolean; hi: number; lo: number; gateHi: number; gateLo: number }> = {
+  groove: { accent: (s) => s % 4 === 0 || s % 4 === 2, hi: 0.95, lo: 0.68, gateHi: 1.5, gateLo: 0.9 },
+  rolling: { accent: (s) => [0, 3, 6, 8, 11, 14].includes(s % 16), hi: 1, lo: 0.55, gateHi: 0.9, gateLo: 0.45 },
+  sub: { accent: (s) => s % 4 === 0, hi: 0.82, lo: 0.7, gateHi: 4, gateLo: 3 },
+};
+
+/** The clip with a style family's accent grid and gate: notes never ring into the next start (chords move together). */
+export function articulate(notes: Note[], kind: Articulation, bars: number): Note[] {
+  const a = ARTIC[kind];
+  const starts = [...new Set(notes.map((n) => Math.round(n.start / STEP)))].sort((x, y) => x - y);
+  return tidy(
+    notes.map((n) => {
+      const s = Math.round(n.start / STEP);
+      const hit = a.accent(s);
+      const next = starts.find((x) => x > s) ?? Math.round(bars / STEP);
+      return { ...n, velocity: hit ? a.hi : a.lo, length: Math.min(hit ? a.gateHi : a.gateLo, next - s) * STEP };
+    }),
+    bars,
+  );
+}
+
+/**
+ * Busier: in the gaps right after a note a short extra note is added (a repeat of it or the scale step towards the next note), about one
+ * gap in three; the first note of every beat and the harmony stay. Seeded.
+ */
+export function busier(notes: Note[], root: number, scale: ScaleName, bars: number, seed: number): Note[] {
+  const rand = seededRandom(seed);
+  const total = Math.round(bars / STEP);
+  const byStep = new Map<number, Note>();
+  for (const n of [...notes].sort((x, y) => x.start - y.start || x.pitch - y.pitch)) {
+    const s = Math.round(n.start / STEP);
+    if (!byStep.has(s)) byStep.set(s, n);
+  }
+  const steps = [...byStep.keys()].sort((x, y) => x - y);
+  const added: Note[] = [];
+  for (const s of steps) {
+    const gap = s + 1;
+    if (gap >= total || byStep.has(gap) || rand() > 0.38) continue;
+    const prev = byStep.get(s)!;
+    const nextStep = steps.find((x) => x > s);
+    const next = nextStep !== undefined ? byStep.get(nextStep)! : undefined;
+    const pitch = next && next.pitch !== prev.pitch && rand() < 0.5 ? scaleStep(prev.pitch, next.pitch > prev.pitch ? 1 : -1, root, scale) : prev.pitch;
+    added.push({ pitch, start: gap * STEP, length: STEP, velocity: clampVel(prev.velocity * 0.75) });
+  }
+  // A note that rang into a new note is cut there.
+  const all = [...notes.map((n) => ({ ...n })), ...added];
+  const starts = [...new Set(all.map((n) => Math.round(n.start / STEP)))].sort((x, y) => x - y);
+  return tidy(
+    all.map((n) => {
+      const s = Math.round(n.start / STEP);
+      const next = starts.find((x) => x > s);
+      return next !== undefined && n.start + n.length > next * STEP + EPS ? { ...n, length: (next - s) * STEP } : n;
+    }),
+    bars,
+  );
+}
+
+/** Sparser: about a third of the notes off the beat go (the softest first); every beat's first note and two notes per bar stay. Seeded. */
+export function sparser(notes: Note[], bars: number, seed: number): Note[] {
+  const rand = seededRandom(seed);
+  const keep = new Set<Note>();
+  for (let bar = 0; bar < Math.ceil(bars); bar++) {
+    const own = notes.filter((n) => n.start >= bar - EPS && n.start < bar + 1 - EPS);
+    const onBeat = own.filter((n) => Math.round(n.start / STEP) % 4 === 0);
+    onBeat.forEach((n) => keep.add(n));
+    const off = own.filter((n) => !onBeat.includes(n)).sort((x, y) => x.velocity - y.velocity || rand() - 0.5);
+    const drop = Math.floor(off.length / 3 + rand() * 0.67);
+    const kept = off.slice(drop);
+    kept.forEach((n) => keep.add(n));
+    // never thinner than two notes a bar
+    for (const n of off.slice(0, drop).reverse()) if ([...keep].filter((k) => own.includes(k)).length < 2) keep.add(n);
+  }
+  return tidy(notes.filter((n) => keep.has(n)), bars);
+}

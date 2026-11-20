@@ -1162,3 +1162,16 @@ as `style` to api/arrange (also "Track bauen"), `requestLyrics` sends `vocalStyl
 `learnedRiff` (the rhythm of one source and the contour of another, kept ideas count twice, in the project key, bar 3 varies the last hit, bar 4 ends on the root an octave down,
 screech/hoover hold their notes). Only descriptions are stored, no audio or note-for-note melodies. Checked in Chromium (panel with a stored profile); **never run against the real
 Gemini** (mocks only): how well Gemini hears 16th rhythms and scale degrees in a dense mix is unknown, so the masks are a rough guide.
+
+## Test run of "Track bauen" (2026-11-20)
+
+A whole tune built in Chromium with a synthetic library named like Karl's packs (kick loop with rumble in F minor, open hat / snare shots, top loop, synth
+loop, impact, uplifter), a mocked Gemini plan, then the mixdown exported and measured (per-section RMS and bands, kick on the beat, peaks). Fixed from it:
+- **No kick** (critical): `buildTune` passed only top / vocal / synth of the chosen kit to `arrange`, and with a kit the arranger takes only kit samples
+  for empty audio tracks, so the Kick track stayed empty although the library had a finished kick loop. The kit's kick is passed now (`trackBuildRun.ts`).
+- **Outro**: kick loop / drums played only the first 3/4 of the outro, the tune ended in silence; they run to the end now (`SPANS`).
+- **Break**: the lead played the drop's hook unchanged; it plays `breakdown` (noteTools.ts, tested: half time, one held note per beat, softer) unless
+  the style is rework / pad / screech / hypnotic.
+- **Drop 2** = drop 1 note for note before; the hook is now doubled an octave up (down when it sits above E5) with `addOctave`.
+Measured: drops and intro -6.5 LUFS (target), break ~12 dB lower, kick on all four beats in every kick section. Peaks reach 0 dBFS on a handful of samples
+(the safety limiter's oversampling), left as is. The full export of 136 bars took several minutes in the sandbox (CPU-bound). **Not heard.**

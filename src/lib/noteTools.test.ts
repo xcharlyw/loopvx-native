@@ -1,5 +1,5 @@
 import type { Note } from '../types';
-import {
+import { breakdown, 
   addOctave, answer, chordify, degreeOf, degreeToPitch, doubleTime, euclid, euclidRiff, fillEnding, fitToScale, grooveVelocity, halfTime,
   inScale, invertNotes, legato, nearestInScale, reverseNotes, scaleStep, sketch, staccato, tidy, variation,
 } from './noteTools';
@@ -102,5 +102,16 @@ describe('generators', () => {
     const sk = sketch([n(60, 0), n(72, 8)], 1);
     expect(sk[0]).toEqual({ x: 0, w: 1 / 16, y: 1 });
     expect(sk[1].y).toBe(0);
+  });
+});
+
+describe('breakdown', () => {
+  it('plays the riff half as fast, one held note per beat, softer', () => {
+    const riff = [0, 3, 6, 9, 10, 13, 14].map((s, i) => ({ pitch: 60 + (i % 2) * 7, start: s / 16, length: 1 / 16, velocity: 1 }));
+    const out = breakdown(riff, 1);
+    // half time: steps 0, 6, 12 land in beats 0, 1, 3 (steps 18+ fall off the 1-bar clip); one note per beat
+    expect(out.map((n) => Math.round(n.start * 16))).toEqual([0, 6, 12]);
+    expect(out.map((n) => Math.round(n.length * 16))).toEqual([6, 6, 4]); // held until the next note / the clip end
+    expect(out.every((n) => n.velocity === 0.8)).toBe(true);
   });
 });

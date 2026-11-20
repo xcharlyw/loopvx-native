@@ -83,6 +83,22 @@ export function doubleTime(notes: Note[], bars: number): Note[] {
 /** Half time: everything twice as slow; the second half of the clip falls off the end. */
 export const halfTime = (notes: Note[], bars: number) => tidy(notes.map((n) => ({ ...n, start: n.start * 2, length: n.length * 2 })), bars);
 
+/**
+ * The breakdown version of a riff (the break of a techno tune): the same melody half as fast, at most one note per beat (the lowest that
+ * starts in it), each held until the next one and a little softer, so the hook is recognisable but calm and the build can bring it back.
+ */
+export function breakdown(notes: Note[], bars: number): Note[] {
+  const slow = halfTime(notes, bars);
+  const perBeat = new Map<number, Note>();
+  for (const n of slow) {
+    const beat = Math.floor(n.start * 4 + EPS);
+    const had = perBeat.get(beat);
+    if (!had || n.start < had.start - EPS || (Math.abs(n.start - had.start) < EPS && n.pitch < had.pitch)) perBeat.set(beat, n);
+  }
+  const kept = [...perBeat.values()].map((n) => ({ ...n, velocity: clampVel(n.velocity * 0.8) }));
+  return legato(kept, bars);
+}
+
 /** Groove: accents on the beat and the off-beat 8th, softer 16ths in between, a little life from the seed. */
 export function grooveVelocity(notes: Note[], seed: number): Note[] {
   const rand = seededRandom(seed);

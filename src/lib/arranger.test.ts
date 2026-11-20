@@ -611,3 +611,34 @@ describe('the kick is a finished kick loop or shot (Karl: "kick loop/shot, kick 
     expect(new Set(r.project.tracks[0].clips.map((c) => c.sampleId))).toEqual(new Set(['punch']));
   });
 });
+
+describe('techno arrangement moves', () => {
+  const p = createProject('T', 155, 'F minor');
+  const lead = applyPreset(createTrack('synth', p.sceneCount, 'Lead', 'midi'), presetById('ht-rave-lead')!);
+  const project: Project = { ...p, tracks: [...p.tracks, lead] };
+  const kick = sample('kick loop', 'kick', { bpm: 155, duration: 4 * 4 * (60 / 155) });
+  const r = arrange(project, [kick], { length: 128, seed: 3, addMissingTracks: false });
+  const secs = sectionsFor(128);
+  const outro = secs.find((s) => s.id === 'outro')!;
+  it('the kick plays to the end of the outro (a DJ mixes out over it)', () => {
+    const k = r.project.tracks.find((t) => roleOf(t) === 'kickLoop' && t.clips.length)!;
+    expect(Math.max(...k.clips.map((c) => c.start + c.length))).toBe(outro.start + outro.bars);
+  });
+  it('the break plays the breakdown of the hook: fewer, longer notes than the drop', () => {
+    const l = r.project.tracks.find((t) => t.name === 'Lead')!;
+    const at = (id: string) => l.clips.find((c) => c.start === secs.find((s) => s.id === id)!.start)!;
+    const drop = at('drop').notes!, brk = at('break').notes!;
+    const perBar = (n: unknown[], c: { length: number }) => n.length / c.length;
+    expect(perBar(brk, at('break'))).toBeLessThan(perBar(drop, at('drop')) / 2);
+    const avgLen = (ns: { length: number }[]) => ns.reduce((a, n) => a + n.length, 0) / ns.length;
+    expect(avgLen(brk)).toBeGreaterThan(avgLen(drop) * 2);
+  });
+  it('the second drop doubles the hook an octave away, the first plays it plain', () => {
+    const l = r.project.tracks.find((t) => t.name === 'Lead')!;
+    const at = (id: string) => l.clips.find((c) => c.start === secs.find((s) => s.id === id)!.start)!.notes!;
+    const d1 = at('drop'), d2 = at('drop2');
+    expect(d2.length).toBe(d1.length * 2);
+    const span = (ns: { pitch: number }[]) => Math.max(...ns.map((n) => n.pitch)) - Math.min(...ns.map((n) => n.pitch));
+    expect(span(d2)).toBeGreaterThanOrEqual(span(d1) + 12);
+  });
+});

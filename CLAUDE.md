@@ -1175,3 +1175,20 @@ loop, impact, uplifter), a mocked Gemini plan, then the mixdown exported and mea
 - **Drop 2** = drop 1 note for note before; the hook is now doubled an octave up (down when it sits above E5) with `addOctave`.
 Measured: drops and intro -6.5 LUFS (target), break ~12 dB lower, kick on all four beats in every kick section. Peaks reach 0 dBFS on a handful of samples
 (the safety limiter's oversampling), left as is. The full export of 136 bars took several minutes in the sandbox (CPU-bound). **Not heard.**
+
+## Hooks like Karl's pack, loops first (2026-11-20)
+
+Karl: "synths and melodies do not sound good" (sound thin, melodies boring and chaotic; in Track bauen, piano roll ideas and the presets). 20 MIDI loops of
+his 160 BPM pack (`SMPL_HBVC_160_Music_Loop_*`, Drive) measured: 5-9 notes a bar, rhythm repeating every two bars with the second bar answering the first,
+median move 0-2 semitones, 2-5 different notes with the root most common, about an octave of range, short notes. The app measured with the same script:
+the old hook repeated one rhythm every bar and some seeds played only the root in octaves (boring); arp / prog / rolling arp / trance played 14-16 notes a bar
+over up to 29 semitones (chaotic). Changes:
+- **`packRiff`** (melody.ts, `packRiff.test.ts`) is the `hook` style now (Track bauen, the arranger, the piano roll's "Rave-Hook"): a two-bar cell of
+  `RIFF_RHYTHMS` (plain rhythm patterns from the pack, no melodies), the second bar keeps the first half and answers in the second, a walk on a small
+  degree palette around the root (`RIFF_PALETTES`: repeat or neighbour, the root often on the beat, never a single pitch class), the last bar of every eight ends
+  in a 16th fill. 200 seeds: median move mostly 1-3 semitones, 2-4 pitch classes. `raveHook` stays exported (tests) but is no longer used.
+- **`foldRange`** (melody.ts): arp, trance, prog, rollarp and hypnotic lines are folded by octaves into 14 semitones above their lowest note (`FOLDED` in patterns.ts).
+- **Track bauen defaults to Melodie "Sample-Loop"** (`DEFAULT_RECIPE.synth = 'loop'`, Karl's choice: his pack loops sound finished, the browser synth does not
+  reach Serum): the kit's synth loop plays the melody; when no synth loop survives the kit's checks (`prepareKit`) the skeleton is rebuilt with the synth
+  (`buildTune`), so the melody track is never left empty, and the result says so.
+The synth sound itself is unchanged (not measurable without listening). **Not heard.**

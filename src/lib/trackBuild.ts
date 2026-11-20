@@ -51,7 +51,7 @@ export interface BuildRecipe {
   bpm?: number;
 }
 
-export const DEFAULT_RECIPE: BuildRecipe = { minutes: 3.5, low: 'rumble', synth: 'synth', vocal: 'library', loudness: 'hard' };
+export const DEFAULT_RECIPE: BuildRecipe = { minutes: 3.5, low: 'rumble', synth: 'loop', vocal: 'library', loudness: 'hard' };
 
 /** Synth presets the AI may choose for the melody (rave leads, screeches, hoovers, stabs). */
 export const BUILD_SOUNDS = ['ht-rave-lead', 'ht-screech', 'ht-screech-siren', 'ht-hoover', 'ht-rave-stab', 'ht-lead-square', 'ht-pluck', 'hoover-classic', 'tl-hard', 'supersaw'];

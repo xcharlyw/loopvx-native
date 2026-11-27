@@ -106,6 +106,45 @@ describe('Ableton devices, network side', () => {
     expect(String(last('status')![1])).toMatch(/^12 Clips angelegt\. Kurzer Club-Aufbau\. 32 Takte ab Takt 11/);
   });
 
+  it('saves up to 20 templates and builds a set from one: missing tracks first, then the loops like the template', async () => {
+    const B = (bar: number) => bar * 4;
+    const capture = { bpb: 4, tempo: 155, key: 'F minor', cues: [{ time: B(0), name: 'Intro' }, { time: B(8), name: 'Drop' }], tracks: [
+      { name: 'Kick', midi: false, color: 1, clips: [[B(0), B(7)], [B(8), B(24)]] },
+      { name: 'Lead', midi: true, color: 2, clips: [[B(8), B(24)]] },
+    ] };
+    handlers.tplname('text', 'Peak Time');
+    let since = outlets.length;
+    handlers.capture(JSON.stringify(capture));
+    expect(String(last('status')![1])).toMatch(/Vorlage „Peak Time“ gespeichert: 24 Takte, 2 Abschnitte \(Intro, Drop\), 2 Spuren/);
+    expect(outlets.slice(since).filter((o) => o[0] === 'tplmenu').map((o) => o.slice(1).join(' '))).toEqual(['clear', 'append Peak Time · 24 Takte · 2 Spuren', 'set 0']);
+    const saved = JSON.parse(fs.readFileSync(path.join(home, 'Library', 'Application Support', 'LOOPVX', 'ableton.json'), 'utf8'));
+    expect(saved.templates[0].tracks[0].ranges).toEqual([[0, 7], [8, 16]]);
+
+    // a new set with only a kick loop in the session
+    since = outlets.length;
+    handlers.tplapply();
+    expect(outlets.slice(since).some((o) => o[0] === 'tplscan')).toBe(true);
+    handlers.tplctx(JSON.stringify({ bpb: 4, arrEnd: 0, tracks: [{ index: 0, name: 'Kick', midi: false, clipBeats: 4, clipName: 'K' }] }));
+    const ensure = outlets.slice(since).find((o) => o[0] === 'tplensure')!;
+    expect(JSON.parse(String(ensure[1]))).toEqual([{ name: 'Lead', midi: true, color: 2 }]);
+    // the Live side made the track and scans again
+    handlers.tplctx(JSON.stringify({ bpb: 4, arrEnd: 0, tracks: [{ index: 0, name: 'Kick', midi: false, clipBeats: 4, clipName: 'K' }, { index: 1, name: 'Lead', midi: true, clipBeats: 0, clipName: '' }] }));
+    const lay = JSON.parse(String(outlets.slice(since).find((o) => o[0] === 'layout')![1]));
+    expect(lay.placements.map((p: { at: number }) => p.at / 4)).toEqual([0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
+    expect(lay.cues).toEqual([{ at: 0, name: 'Intro' }, { at: 32, name: 'Drop' }]);
+    handlers.done(23, 23);
+    expect(String(last('status')![1])).toMatch(/^23 Clips angelegt\. Aufbau „Peak Time“: 24 Takte ab Takt 1/);
+
+    // twenty more: the oldest goes
+    for (let i = 0; i < 20; i++) {
+      handlers.tplname('text', `T${i}`);
+      handlers.capture(JSON.stringify(capture));
+    }
+    expect(JSON.parse(fs.readFileSync(path.join(home, 'Library', 'Application Support', 'LOOPVX', 'ableton.json'), 'utf8')).templates.map((t: { name: string }) => t.name)).not.toContain('Peak Time');
+    handlers.tpldelete();
+    expect(String(last('status')![1])).toBe('Vorlage „T19“ gelöscht.');
+  });
+
   it('shows the server\'s refusal of a wrong key', async () => {
     handlers.key('text', `lvx_${'ef'.repeat(24)}`);
     const since = outlets.length;

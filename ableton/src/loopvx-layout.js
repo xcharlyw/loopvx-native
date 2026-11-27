@@ -206,7 +206,216 @@ function keyName(rootNote, scaleName) {
   return names[r] + ' ' + mode;
 }
 
+
+// ---------- Templates (Aufbau-Vorlagen) ----------
+// A template is the shape of a finished arrangement: the tracks (name, audio/MIDI, colour, role), the sections (from the locators, else
+// 8-bar phrases where what plays changes) and, bar for bar, when each track plays. Applying it to a new set creates the missing
+// tracks, sets the locators and tiles each track's session loop into exactly those bars. At most MAX_TEMPLATES are kept.
+
+var MAX_TEMPLATES = 20;
+
+function nameKey(name) {
+  return words(name).join(' ');
+}
+
+/** Bar ranges [start, length] from clip spans in beats, relative to `originBeat`, merged where they touch. */
+function barRanges(clips, originBeat, bpb) {
+  var spans = [];
+  for (var i = 0; i < clips.length; i++) {
+    var a = Math.floor((clips[i][0] - originBeat) / bpb + 1e-6);
+    var b = Math.ceil((clips[i][1] - originBeat) / bpb - 1e-6);
+    if (b > a && b > 0) spans.push([Math.max(0, a), b]);
+  }
+  spans.sort(function (x, y) {
+    return x[0] - y[0];
+  });
+  var out = [];
+  for (var j = 0; j < spans.length; j++) {
+    var last = out[out.length - 1];
+    if (last && spans[j][0] <= last[0] + last[1]) last[1] = Math.max(last[1], spans[j][1] - last[0]);
+    else out.push([spans[j][0], spans[j][1] - spans[j][0]]);
+  }
+  return out;
+}
+
+function playsIn(ranges, start, bars) {
+  var covered = 0;
+  for (var i = 0; i < ranges.length; i++) {
+    var a = Math.max(start, ranges[i][0]);
+    var b = Math.min(start + bars, ranges[i][0] + ranges[i][1]);
+    if (b > a) covered += b - a;
+  }
+  return covered * 2 >= bars;
+}
+
+/** The section type a locator name says ("Drop 2" → drop), else what plays: kick and more = drop, no kick = break. */
+function sectionType(name, index, count, kickPlays, anyPlays) {
+  var ws = words(name);
+  if (has(ws, ['intro*'])) return 'intro';
+  if (has(ws, ['outro*', 'end', 'ende'])) return 'outro';
+  if (has(ws, ['break*', 'breakdown*', 'bridge'])) return 'break';
+  if (has(ws, ['build*', 'buildup*', 'riser*', 'aufbau'])) return 'build';
+  if (has(ws, ['drop*', 'peak', 'main', 'hook'])) return 'drop';
+  if (index === 0) return 'intro';
+  if (index === count - 1) return 'outro';
+  return kickPlays ? 'drop' : anyPlays ? 'break' : 'break';
+}
+
+/**
+ * A template from the Live set: `set` = { name, bpb, tempo, key, cues: [{time, name}], tracks: [{name, midi, color, clips: [[startBeat, endBeat]]}] }.
+ * Null when the arrangement is empty.
+ */
+function templateFromSet(set, name) {
+  var bpb = set.bpb || 4;
+  var tracks = set.tracks || [];
+  var origin = Infinity;
+  var end = 0;
+  var i;
+  for (i = 0; i < tracks.length; i++) {
+    for (var c = 0; c < (tracks[i].clips || []).length; c++) {
+      origin = Math.min(origin, tracks[i].clips[c][0]);
+      end = Math.max(end, tracks[i].clips[c][1]);
+    }
+  }
+  if (!isFinite(origin) || end <= origin) return null;
+  origin = Math.floor(origin / bpb + 1e-6) * bpb;
+  var bars = Math.ceil((end - origin) / bpb - 1e-6);
+  var outTracks = [];
+  for (i = 0; i < tracks.length; i++) {
+    var t = tracks[i];
+    outTracks.push({ name: String(t.name || 'Spur ' + (i + 1)).slice(0, 40), midi: !!t.midi, color: Number(t.color) || 0, role: roleFromName(t.name, t.midi), ranges: barRanges(t.clips || [], origin, bpb) });
+  }
+  // sections: the locators inside the arrangement, else 8-bar phrases where the set of playing tracks changes
+  var starts = [];
+  var cues = (set.cues || []).slice().sort(function (a, b) {
+    return a.time - b.time;
+  });
+  for (i = 0; i < cues.length; i++) {
+    var bar = Math.round((cues[i].time - origin) / bpb);
+    if (bar >= 0 && bar < bars && (!starts.length || starts[starts.length - 1].start !== bar)) starts.push({ start: bar, name: String(cues[i].name || '').trim().slice(0, 24) });
+  }
+  if (starts.length < 2) {
+    starts = [];
+    var prev = null;
+    for (var at = 0; at < bars; at += 8) {
+      var sig = '';
+      for (var k = 0; k < outTracks.length; k++) sig += playsIn(outTracks[k].ranges, at, Math.min(8, bars - at)) ? '1' : '0';
+      if (sig !== prev) starts.push({ start: at, name: '' });
+      prev = sig;
+    }
+  }
+  if (!starts.length || starts[0].start > 0) starts.unshift({ start: 0, name: '' });
+  var sections = [];
+  for (i = 0; i < starts.length; i++) {
+    var len = (i + 1 < starts.length ? starts[i + 1].start : bars) - starts[i].start;
+    if (len <= 0) continue;
+    var kick = false;
+    var any = false;
+    for (var q = 0; q < outTracks.length; q++) {
+      if (!playsIn(outTracks[q].ranges, starts[i].start, len)) continue;
+      any = true;
+      if (outTracks[q].role === 'kickLoop' || outTracks[q].role === 'drums') kick = true;
+    }
+    var type = sectionType(starts[i].name, i, starts.length, kick, any);
+    sections.push({ name: starts[i].name || LABEL[type], type: type, start: starts[i].start, bars: len });
+  }
+  return { name: String(name || 'Vorlage').trim().slice(0, 32) || 'Vorlage', bpm: Number(set.tempo) || null, key: set.key || null, bpb: bpb, bars: bars, sections: sections, tracks: outTracks, savedAt: set.savedAt || null };
+}
+
+/** The list with `tpl` in it: the same name (any case) replaces, the newest first, at most MAX_TEMPLATES (the oldest go). */
+function upsertTemplate(list, tpl) {
+  var key = tpl.name.toLowerCase();
+  var out = [tpl];
+  for (var i = 0; i < (list || []).length && out.length < MAX_TEMPLATES; i++) if (String(list[i].name).toLowerCase() !== key) out.push(list[i]);
+  return out;
+}
+
+/** Which template track each Live track plays: the same name first, else the first unused template track of the same role. */
+function matchTemplate(tpl, liveTracks) {
+  var used = {};
+  var map = {};
+  var i;
+  var j;
+  for (i = 0; i < liveTracks.length; i++) {
+    for (j = 0; j < tpl.tracks.length; j++) {
+      if (!used[j] && nameKey(tpl.tracks[j].name) === nameKey(liveTracks[i].name)) {
+        used[j] = true;
+        map[liveTracks[i].index] = j;
+        break;
+      }
+    }
+  }
+  for (i = 0; i < liveTracks.length; i++) {
+    if (map[liveTracks[i].index] !== undefined) continue;
+    var role = roleFromName(liveTracks[i].name, liveTracks[i].midi);
+    for (j = 0; j < tpl.tracks.length; j++) {
+      if (!used[j] && role && tpl.tracks[j].role === role && tpl.tracks[j].ranges.length) {
+        used[j] = true;
+        map[liveTracks[i].index] = j;
+        break;
+      }
+    }
+  }
+  return map;
+}
+
+/** The template tracks the set does not have yet (by name), to create before the loops go in. */
+function missingTracks(tpl, liveTracks) {
+  var have = {};
+  for (var i = 0; i < liveTracks.length; i++) have[nameKey(liveTracks[i].name)] = true;
+  var out = [];
+  for (var j = 0; j < tpl.tracks.length; j++) if (!have[nameKey(tpl.tracks[j].name)]) out.push({ name: tpl.tracks[j].name, midi: tpl.tracks[j].midi, color: tpl.tracks[j].color });
+  return out;
+}
+
+/** Placements and locators for a template: each matched track's loop tiled into the template track's bars, from `startBar`. */
+function layoutFromTemplate(tpl, tracks, startBar, beatsPerBar) {
+  var bpb = beatsPerBar || 4;
+  var map = matchTemplate(tpl, tracks);
+  var placements = [];
+  var skipped = [];
+  var cues = [];
+  var i;
+  for (i = 0; i < tpl.sections.length; i++) cues.push({ at: (startBar + tpl.sections[i].start) * bpb, name: tpl.sections[i].name });
+  for (var t = 0; t < tracks.length; t++) {
+    var tr = tracks[t];
+    var j = map[tr.index];
+    if (j === undefined) {
+      if (tr.clipBeats > 0) skipped.push({ index: tr.index, name: tr.name, reason: 'nicht in der Vorlage' });
+      continue;
+    }
+    if (!(tr.clipBeats > 0)) continue;
+    var clipBars = tr.clipBeats / bpb;
+    var placed = 0;
+    var ranges = tpl.tracks[j].ranges;
+    for (var r = 0; r < ranges.length; r++) {
+      for (var at = ranges[r][0]; at + clipBars <= ranges[r][0] + ranges[r][1] + 1e-6; at += clipBars) {
+        placements.push({ index: tr.index, at: (startBar + at) * bpb });
+        placed++;
+      }
+    }
+    if (!placed) skipped.push({ index: tr.index, name: tr.name, reason: ranges.length ? 'Loop länger als seine Teile in der Vorlage' : 'spielt in der Vorlage nicht' });
+  }
+  placements.sort(function (a, b) {
+    return a.at - b.at || a.index - b.index;
+  });
+  return { placements: placements, cues: cues, skipped: skipped, bars: tpl.bars, startBar: startBar };
+}
+
+/** "Hard Techno Club · 144 Takte · 9 Spuren" for the menu. */
+function templateLabel(tpl) {
+  return tpl.name + ' · ' + tpl.bars + ' Takte · ' + tpl.tracks.length + ' Spuren';
+}
+
 module.exports = {
+  MAX_TEMPLATES: MAX_TEMPLATES,
+  barRanges: barRanges,
+  templateFromSet: templateFromSet,
+  upsertTemplate: upsertTemplate,
+  matchTemplate: matchTemplate,
+  missingTracks: missingTracks,
+  layoutFromTemplate: layoutFromTemplate,
+  templateLabel: templateLabel,
   ROLES: ROLES,
   roleFromName: roleFromName,
   cleanSections: cleanSections,

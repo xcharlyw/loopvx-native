@@ -115,6 +115,7 @@ maxAPI.addHandler('hello', () => {
   if (conf.prompt) maxAPI.outlet('promptset', conf.prompt);
   if (conf.lyrics) maxAPI.outlet('lyricsset', conf.lyrics);
   if (conf.arrPrompt) maxAPI.outlet('arrpromptset', conf.arrPrompt);
+  sendMenu();
   status(conf.key ? 'Bereit.' : 'Plugin-Schlüssel eintragen (App → Optionen → Ableton-Plugins …).');
 });
 
@@ -161,9 +162,11 @@ maxAPI.addHandler('vocal', async (json) => {
 
 // ---------- AI Arranger ----------
 let lastSummary = '';
+let emptyNote = '';
 /** The Live side reports how many copies Live really made. */
 maxAPI.addHandler('done', (made, total) => {
   const m = Number(made) || 0;
+  if (!Number(total)) return emptyNote && status(emptyNote); // only tracks and locators were wanted
   status(m ? `${m} Clips angelegt. ${lastSummary}` : 'Live hat keine Clips angelegt (Session-Clips nötig, Live 11 oder neuer).');
 });
 maxAPI.addHandler('arrange', async (json) => {
@@ -218,6 +221,100 @@ maxAPI.addHandler('arrange', async (json) => {
   } finally {
     busy = false;
   }
+});
+
+// ---------- Templates (Aufbau-Vorlagen, AI Arranger) ----------
+const templates = () => (Array.isArray(conf.templates) ? conf.templates : []);
+
+/** The menu of saved templates (umenu: clear, append, set), the chosen one selected. */
+function sendMenu() {
+  const list = templates();
+  maxAPI.outlet('tplmenu', 'clear');
+  if (!list.length) maxAPI.outlet('tplmenu', 'append', '(noch keine Vorlage)');
+  for (const t of list) maxAPI.outlet('tplmenu', 'append', layout.templateLabel(t));
+  conf.tplSel = Math.max(0, Math.min(list.length - 1, Number(conf.tplSel) || 0));
+  maxAPI.outlet('tplmenu', 'set', conf.tplSel);
+}
+
+maxAPI.addHandler('tplname', (...args) => {
+  conf.tplName = joined(args);
+});
+maxAPI.addHandler('tplsel', (i) => {
+  conf.tplSel = Number(i) || 0;
+  save();
+});
+
+/** "Als Vorlage speichern": the Live side read the arrangement. */
+maxAPI.addHandler('capture', (json) => {
+  let set;
+  try {
+    set = JSON.parse(String(json));
+  } catch (e) {
+    return status('Live-Daten nicht lesbar.');
+  }
+  const name = (conf.tplName || '').trim() || `Vorlage ${templates().length + 1}`;
+  const tpl = layout.templateFromSet(Object.assign({}, set, { savedAt: new Date().toISOString() }), name);
+  if (!tpl) return status('Das Arrangement ist leer: eine Vorlage braucht ein fertiges Arrangement (Clips in der Arrangement-Ansicht).');
+  const replaced = templates().some((t) => String(t.name).toLowerCase() === tpl.name.toLowerCase());
+  const full = !replaced && templates().length >= layout.MAX_TEMPLATES;
+  conf.templates = layout.upsertTemplate(templates(), tpl);
+  conf.tplSel = 0;
+  save();
+  sendMenu();
+  status(
+    `Vorlage „${tpl.name}“ ${replaced ? 'ersetzt' : 'gespeichert'}: ${tpl.bars} Takte, ${tpl.sections.length} Abschnitte (${tpl.sections.map((x) => x.name).join(', ')}), ${tpl.tracks.length} Spuren.` +
+      (full ? ` Die älteste Vorlage ist raus (höchstens ${layout.MAX_TEMPLATES}).` : ''),
+  );
+});
+
+maxAPI.addHandler('tpldelete', () => {
+  const list = templates();
+  const t = list[conf.tplSel || 0];
+  if (!t) return status('Keine Vorlage ausgewählt.');
+  conf.templates = list.filter((x) => x !== t);
+  conf.tplSel = 0;
+  save();
+  sendMenu();
+  status(`Vorlage „${t.name}“ gelöscht.`);
+});
+
+/** "Mit Vorlage bauen": scan the set, create what is missing, then lay the session loops out like the template. */
+let building = null;
+maxAPI.addHandler('tplapply', () => {
+  const t = templates()[conf.tplSel || 0];
+  if (!t) return status('Erst eine Vorlage speichern oder auswählen.');
+  building = { tpl: t, created: false };
+  maxAPI.outlet('tplscan');
+});
+maxAPI.addHandler('tplctx', (json) => {
+  if (!building) return;
+  let ctx;
+  try {
+    ctx = JSON.parse(String(json));
+  } catch (e) {
+    building = null;
+    return status('Live-Daten nicht lesbar.');
+  }
+  const { tpl } = building;
+  const missing = layout.missingTracks(tpl, ctx.tracks || []);
+  if (missing.length && !building.created) {
+    building.created = true;
+    status(`Lege ${missing.length} Spuren aus „${tpl.name}“ an …`);
+    return maxAPI.outlet('tplensure', JSON.stringify(missing));
+  }
+  building = null;
+  const bpb = ctx.bpb || 4;
+  const startBar = layout.firstFreeBar(ctx.arrEnd, bpb);
+  const out = layout.layoutFromTemplate(tpl, ctx.tracks || [], startBar, bpb);
+  const skipped = out.skipped.length ? ' Ausgelassen: ' + out.skipped.map((x) => x.name + ' – ' + x.reason).join('; ') + '.' : '';
+  lastSummary = `Aufbau „${tpl.name}“: ${out.bars} Takte ab Takt ${startBar + 1}, Locators gesetzt. Rückgängig mit Cmd+Z.` + skipped;
+  emptyNote = '';
+  if (!out.placements.length) {
+    // Tracks and locators still help: the user drops loops into the session and builds again.
+    emptyNote = `Spuren und Locators aus „${tpl.name}“ stehen. Leg pro Spur einen Loop in die Session und drück noch einmal „Mit Vorlage bauen“.` + skipped;
+    status(`Spuren und Locators aus „${tpl.name}“ stehen. Leg pro Spur einen Loop in die Session und drück noch einmal „Mit Vorlage bauen“.` + skipped);
+  } else status(`Lege ${out.placements.length} Clips nach „${tpl.name}“ an …`);
+  maxAPI.outlet('layout', JSON.stringify({ placements: out.placements, cues: out.cues }));
 });
 
 maxAPI.outlet('ready');

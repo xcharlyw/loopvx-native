@@ -44,3 +44,4 @@ example
 
 # copied from node_modules by scripts/copy-web-assets.js (postinstall)
 /public/react-native-audio-api/
+/public/ableton/

@@ -200,6 +200,7 @@ export const COMMANDS: Command[] = [
   { id: 'record', label: 'Aufnehmen auf Spur', group: 'Optionen', keys: [{ letter: 'r', alt: true }], run: () => void toggleTrackRecording(), enabled: arrange },
   { id: 'midiSettings', label: 'MIDI: Controller & externe Geräte …', group: 'Optionen', keys: [], run: () => setState({ panel: 'midi' }) },
   { id: 'elevenAccount', label: 'ElevenLabs-Account …', group: 'Optionen', keys: [], run: () => setState({ panel: 'eleven' }) },
+  { id: 'abletonPlugins', label: 'Ableton-Plugins …', group: 'Optionen', keys: [], run: () => setState({ panel: 'plugins' }) },
   { id: 'recordSettings', label: 'Aufnahme-Einstellungen …', group: 'Optionen', keys: [], run: () => setState({ panel: 'record' }) },
   { id: 'soundTest', label: 'Ton-Test (Diagnose) …', group: 'Optionen', keys: [], run: () => void engine.soundTest(getState().project, (t) => toast(t)).catch((e) => toast(errorText(e), 'error')) },
   { id: 'play', label: 'Play / Stop', group: 'Optionen', keys: [{ keys: [' '] }], run: () => void togglePlay() },

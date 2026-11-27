@@ -1006,6 +1006,31 @@ and a state change that belongs to another tab (a sheet closed, a command openin
 `expo-glass-effect`) is only used where there is no system bar (web, Android, iPad); with the system bar the BottomBar is just the tool row, AI Vocals is the round pill bottom right again and Chat is the top-right pill.
 **Never run on a device** (no iOS in the sandbox): the tab bar's inset (does content sit above it or under it?), the remount of `Shell` on every tab switch (scroll position of the arrangement is lost) and the SF symbols are untried.
 
+## Ableton Live plugins (Max for Live: AI Vocals, AI Arranger)
+
+Karl (Live 12 Suite, Mac): "I want AI Vocals and the AI Arranger as Ableton Live plugins, like Splice Bridge". Max for Live, not VST: a VST cannot touch the Live set, the
+arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, panel `plugins`, `lib/pluginKeys.ts`): download `/ableton/LOOPVX-Ableton.zip` and make a **plugin key**.
+- **Keys** (`supabase/plugin.sql`, applied 2026-11-27): table `plugin_tokens` (only the SHA-256 hash, owner may list/delete, max 10), `create_plugin_token(label)` (signed in,
+  returns "lvx_" + 48 hex once), `plugin_email(token)` (anon may call; the key is the secret; updates `last_used`). `authorize` (`api/_lib/auth.ts`) takes header
+  `x-loopvx-plugin` when there is no Bearer token, trades it for the e-mail and applies the same `ALLOWED_EMAILS` / `anyUser` rules (`tests/pluginKey.test.ts`). No new function
+  (Vercel's function count): the devices call `api/vocals` and `api/arrange` as they are.
+- **Devices** (`ableton/src`, built by `scripts/build-ableton.js` into `public/ableton/` from `copy-web-assets.js`, i.e. on `npm install` and in the Vercel build; git-ignored):
+  `LOOPVX AI Vocals.amxd` / `LOOPVX AI Arranger.amxd` (audio effects, audio passes through `plugin~` → `plugout~`; `.amxd` = "ampf" header + patcher JSON, format and object
+  attributes copied from the public m4l-voicememo build script), `loopvx-net.js` ([node.script]: settings file `~/Library/Application Support/LOOPVX/ableton.json` with key and texts,
+  HTTP to the app, vocal files to `~/Music/LOOPVX/AI Vocals`), `loopvx-layout.js` (pure, ES5 + CommonJS: `roleFromName` from track names, `cleanSections` like `parsePlan`,
+  `layoutArrangement` with the app's SPANS, pre-drop gap and vocal chops, `firstFreeBar`), `loopvx-live.js` (Max classic [js], ES5, LiveAPI). UI: textedits (sent on the button
+  via bang), `live.tab` Takte, `live.text` Nur Vocals / Generieren / Arrangieren / Speichern, status comment, plugin key row.
+- **AI Vocals**: on an audio track; tempo, key (`root_note` / `scale_name`), song time from the set; `api/vocals` with the key; the file is placed with Live 12's
+  `Track.create_audio_clip(path, beat)` at the bar of the playhead, else the first free session slot (`ClipSlot.create_audio_clip`, 12.0.5+), else the status names the file.
+- **AI Arranger**: one session loop per track (selected scene first; groups skipped), roles from names, Gemini plan from `api/arrange` (club default when Gemini fails, a 4xx
+  is shown), copies with `duplicate_clip_to_arrangement` behind everything already in the arrangement (never overwrites), loops tiled at their own length and left out where
+  they would run past a section (Live cannot cut a copied clip), FX tracks with a clip of up to 2 bars on each drop, locators named after the sections, inside
+  `begin_undo_step` / `end_undo_step`; the Live side counts the clips Live really made.
+Tests: `abletonLayout`, `abletonNet` (net script against a local server, max-api mocked), `abletonLive` (live script in a vm against a fake LiveAPI set), `abletonBuild` (header,
+every wire on real inlets/outlets, presentation inside 169 px, scripts ES5, ZIP). Checked in Chromium: panel, key, download. **Never opened in Max or Live** (no Mac in the
+sandbox): if a device does not load or a button does nothing, look at the Max Console first (object attributes are the likeliest suspects: textedit `outputmode`, `live.text`
+button mode); `Track.create_audio_clip` is from the Live 12 LOM as documented, not tried.
+
 ## Not done yet
 
 App Store build (EAS; never tested on a real device natively; the effect graph and sample instrument

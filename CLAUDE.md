@@ -1006,10 +1006,16 @@ and a state change that belongs to another tab (a sheet closed, a command openin
 `expo-glass-effect`) is only used where there is no system bar (web, Android, iPad); with the system bar the BottomBar is just the tool row, AI Vocals is the round pill bottom right again and Chat is the top-right pill.
 **Never run on a device** (no iOS in the sandbox): the tab bar's inset (does content sit above it or under it?), the remount of `Shell` on every tab switch (scroll position of the arrangement is lost) and the SF symbols are untried.
 
-## Ableton Live plugins (Max for Live: AI Vocals, AI Arranger)
+## Ableton Live plugin: LOOPVX Bridge (Max for Live: Vocals, Arranger, Vorlagen)
 
 Karl (Live 12 Suite, Mac): "I want AI Vocals and the AI Arranger as Ableton Live plugins, like Splice Bridge". Max for Live, not VST: a VST cannot touch the Live set, the
 arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, panel `plugins`, `lib/pluginKeys.ts`): download `/ableton/LOOPVX-Ableton.zip` and make a **plugin key**.
+- **One device, LOOPVX Bridge** (Karl, 2026-11-27: "one LOOPVX Bridge, not two plugins", like Splice Bridge): `bridgeDevice()` in `scripts/build-ableton.js`, 520 px, a
+  `live.tab` "Seite" (Vocals | Arranger | Vorlagen) → `sel 0 1 2` → one message per page of `script show/hide <varname>` → `thispatcher`; every page box has a scripting
+  name (`pg_<page>_<n>`, live.* keep their parameter name) and starts `hidden` unless it is on the Vocals page; `readyt` bangs the tab once node is up so the remembered page shows.
+  Status line and key row are on every page. Vocals go to the track the Bridge sits on (on the master only Arranger/Vorlagen work); several Bridges share key and templates
+  (one `ableton.json`). The text below about two devices describes the same parts, now pages of the Bridge. The readme tells how to get Drive samples into Live: Google Drive
+  for desktop + Live's browser "Orte → Ordner hinzufügen" (Karl: "my samples under Drive right away").
 - **Keys** (`supabase/plugin.sql`, applied 2026-11-27): table `plugin_tokens` (only the SHA-256 hash, owner may list/delete, max 10), `create_plugin_token(label)` (signed in,
   returns "lvx_" + 48 hex once), `plugin_email(token)` (anon may call; the key is the secret; updates `last_used`). `authorize` (`api/_lib/auth.ts`) takes header
   `x-loopvx-plugin` when there is no Bearer token, trades it for the e-mail and applies the same `ALLOWED_EMAILS` / `anyUser` rules (`tests/pluginKey.test.ts`). No new function

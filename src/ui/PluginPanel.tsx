@@ -42,7 +42,7 @@ export function PluginPanel() {
   };
 
   const remove = async (k: PluginKey) => {
-    if (!(await confirmDestructive('Schlüssel löschen?', 'Geräte mit diesem Schlüssel können danach nichts mehr erzeugen, bis du einen neuen einträgst.', 'Löschen'))) return;
+    if (!(await confirmDestructive('Schlüssel löschen?', 'Eine Bridge mit diesem Schlüssel kann danach nichts mehr erzeugen, bis du einen neuen einträgst.', 'Löschen'))) return;
     try {
       await deletePluginKey(k.id);
       await load();
@@ -61,21 +61,21 @@ export function PluginPanel() {
     <Sheet title="Ableton-Plugins">
       <Section title="LOOPVX in Ableton Live">
         <Txt style={s.note}>
-          Zwei Max-for-Live-Geräte für Live 12 Suite (Mac): <Txt style={s.strong}>AI Vocals</Txt> erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur, auf der das Gerät liegt.{' '}
-          <Txt style={s.strong}>AI Arranger</Txt> lässt Gemini den Aufbau planen und kopiert deine Session-Loops ins Arrangement, mit Locators, und speichert bis zu 20 deiner fertigen Projekte als <Txt style={s.strong}>Aufbau-Vorlagen</Txt> (Spuren, Abschnitte, wann welche Spur spielt), nach denen er neue Projekte baut. Tempo und Tonart kommen aus deinem Live-Set.
+          <Txt style={s.strong}>LOOPVX Bridge</Txt>: ein Max-for-Live-Gerät für Live 12 Suite (Mac) mit drei Seiten, wie Splice Bridge. <Txt style={s.strong}>Vocals</Txt> erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur, auf der die Bridge liegt.{' '}
+          <Txt style={s.strong}>Arranger</Txt> lässt Gemini den Aufbau planen und kopiert deine Session-Loops ins Arrangement, mit Locators. <Txt style={s.strong}>Vorlagen</Txt> speichert bis zu 20 deiner fertigen Projekte (Spuren, Abschnitte, wann welche Spur spielt) und baut neue danach, auch offline. Tempo und Tonart kommen aus deinem Live-Set.
         </Txt>
         <View style={s.row}>
-          <Btn kind="primary" small accessibilityLabel="Ableton-Geräte herunterladen" onPress={download}>
-            Geräte herunterladen (ZIP)
+          <Btn kind="primary" small accessibilityLabel="LOOPVX Bridge herunterladen" onPress={download}>
+            LOOPVX Bridge herunterladen (ZIP)
           </Btn>
         </View>
         <Txt style={s.note}>
-          Den Ordner „LOOPVX Ableton“ entpacken und an einen festen Ort legen (z. B. Musik/Ableton/User Library/Presets/Audio Effects/Max Audio Effect). Die .js-Dateien bleiben neben den Geräten. Dann ein Gerät auf eine Audiospur ziehen und unten den Schlüssel eintragen.
+          Den Ordner „LOOPVX Ableton“ entpacken und an einen festen Ort legen (z. B. Musik/Ableton/User Library/Presets/Audio Effects/Max Audio Effect). Die .js-Dateien bleiben neben der Bridge. Dann die Bridge auf eine Audiospur ziehen und unten den Schlüssel eintragen.
         </Txt>
       </Section>
 
       <Section title="Plugin-Schlüssel" style={{ marginTop: 12 }}>
-        <Txt style={s.note}>Mit dem Schlüssel melden sich die Geräte bei LOOPVX an (kein Google-Login in Ableton). Er wird nur einmal angezeigt; es gelten dieselben Credits und Freigaben wie in der App.</Txt>
+        <Txt style={s.note}>Mit dem Schlüssel meldet sich die Bridge bei LOOPVX an (kein Google-Login in Ableton). Er wird nur einmal angezeigt; es gelten dieselben Credits und Freigaben wie in der App.</Txt>
         <View style={s.row}>
           <Btn small accessibilityLabel="Schlüssel erstellen" disabled={busy} onPress={() => void create()}>
             {busy ? 'erstellt …' : 'Schlüssel erstellen'}
@@ -91,7 +91,7 @@ export function PluginPanel() {
                 Kopieren
               </Btn>
             </View>
-            <Txt style={s.note}>In Ableton ins Feld „Plugin-Schlüssel“ eines LOOPVX-Geräts einfügen und „Speichern“ drücken. Er gilt für beide Geräte.</Txt>
+            <Txt style={s.note}>In Ableton ins Feld „Plugin-Schlüssel“ der LOOPVX Bridge einfügen und „Speichern“ drücken. Er gilt für jede Bridge auf diesem Mac.</Txt>
           </View>
         )}
         {keys === null ? (

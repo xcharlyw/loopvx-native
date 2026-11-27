@@ -16,7 +16,7 @@ describe('Ableton templates offline, without a key', () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require('../ableton/src/loopvx-net.js');
     handlers.hello();
-    expect(String([...outlets].reverse().find((o) => o[0] === 'status')![1])).toMatch(/Aufbau-Vorlagen gehen sofort, auch offline/);
+    expect(String([...outlets].reverse().find((o) => o[0] === 'status')![1])).toMatch(/Vorlagen gehen sofort, auch offline/);
     handlers.tplname('text', 'Offline');
     handlers.capture(JSON.stringify({ bpb: 4, cues: [{ time: 0, name: 'Intro' }, { time: 32, name: 'Drop' }], tracks: [{ name: 'Kick', midi: false, color: 1, clips: [[0, 96]] }] }));
     handlers.tplapply();

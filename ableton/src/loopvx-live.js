@@ -71,7 +71,7 @@ function place() {
   var beat = Number(a.shift());
   var file = strip(a.join(' '));
   var path = deviceTrack();
-  if (!path) return say('Das Gerät liegt auf keiner Spur.');
+  if (!path) return say('Für Vocals die Bridge auf eine Audiospur legen.');
   var track = new LiveAPI(path);
   var before = ids(track, 'arrangement_clips').length;
   track.call('create_audio_clip', file, beat);

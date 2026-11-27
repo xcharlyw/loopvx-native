@@ -1,4 +1,4 @@
-import { Fragment, memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { C, RULER_H, font, layout, mono } from '../constants/theme';
@@ -90,6 +90,9 @@ function addTrackAndSelect(make: (p: Project) => Track) {
   if (id) setState({ selectedTrackId: id, selectedClipId: null });
 }
 
+/** The empty project's hint sits in the middle of the visible lanes (the timeline itself is far wider than the screen). */
+const EMPTY_HINT_W = 280;
+
 export function ArrangeView() {
   const project = useStore((st) => st.project);
   const zoom = useStore((st) => st.zoom);
@@ -107,6 +110,7 @@ export function ArrangeView() {
   const small = useSmall();
   const { headerW, rowH } = layout(small);
   const [viewportH, setViewportH] = useState(0);
+  const [viewportW, setViewportW] = useState(0);
   const scrollX = useRef(new Animated.Value(0)).current;
   const hScroll = useRef<ScrollView>(null);
   const lastMarkerTap = useRef<{ id: string; at: number }>({ id: '', at: 0 });
@@ -310,6 +314,28 @@ export function ArrangeView() {
     if (!engine.playing) setCursor(Math.max(0, snapBars(clip.start + tapX(e) / zoom, cursorGrid(zoom))));
   };
 
+  // Clips get stable handlers (they look the clip and track up when called), so a clip only re-renders when its own props change:
+  // with a few hundred clips, selecting a track used to render every clip again (~90 ms on a desktop, about twice that on a phone).
+  const latest = useRef({ onClipTap, onClipDrag, tracks: project.tracks });
+  useLayoutEffect(() => {
+    latest.current = { onClipTap, onClipDrag, tracks: project.tracks };
+  });
+  const find = (clipId: string, trackId: string) => {
+    const track = latest.current.tracks.find((t) => t.id === trackId);
+    const clip = track?.clips.find((c) => c.id === clipId);
+    return track && clip ? { track, clip } : null;
+  };
+  const tapClip = useCallback((clipId: string, trackId: string, e: GestureResponderEvent) => {
+    const hit = find(clipId, trackId);
+    if (hit) latest.current.onClipTap(hit.clip, hit.track, e);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const dragClip = useCallback((clipId: string, trackId: string, index: number, mode: ClipEdit, dx: number, dy: number, phase: DragPhase, at?: DragPoint) => {
+    const hit = find(clipId, trackId);
+    if (hit) latest.current.onClipDrag(hit.clip, index, mode, dx, dy, phase, at);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const onLaneTap = (track: Track, e: GestureResponderEvent) => {
     const bar = Math.max(0, tapX(e) / zoom);
     setState({ selectedTrackId: track.id, selectedClipId: null });
@@ -423,7 +449,10 @@ export function ArrangeView() {
 
       <View
         style={[{ flex: 1 }, web({ touchAction: 'pan-x pan-y' })]} // the browser must not zoom the page on a pinch
-        onLayout={(e) => setViewportH(e.nativeEvent.layout.height)}
+        onLayout={(e) => {
+          setViewportH(e.nativeEvent.layout.height);
+          setViewportW(e.nativeEvent.layout.width);
+        }}
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
@@ -579,8 +608,10 @@ export function ArrangeView() {
                         flash={flashes[clip.id]}
                         dragging={!!dragging}
                         liftY={dragging?.mode === 'move' && preview ? preview.shift * rowH : 0}
-                        onTap={(e) => onClipTap(clip, track, e)}
-                        onDrag={(mode, dx, dy, phase, at) => onClipDrag(clip, index, mode, dx, dy, phase, at)}
+                        trackId={track.id}
+                        index={index}
+                        onTap={tapClip}
+                        onDrag={dragClip}
                       />
                     );
                   })}
@@ -591,7 +622,7 @@ export function ArrangeView() {
               ))}
               {collabLive && <CollabCursors cursors={cursors} tracks={project.tracks} heights={blockHeights} rowH={rowH} zoom={zoom} />}
               {isEmpty && (
-                <View pointerEvents="none" style={[s.emptyHint, { left: 0.4 * (headerW + width) - 140, top: 0.45 * (bodyH + RULER_H) - RULER_H - 42 }]}>
+                <View pointerEvents="none" style={[s.emptyHint, { left: Math.max(12, (viewportW - headerW - EMPTY_HINT_W) / 2), top: Math.max(project.tracks.length * rowH + ADD_ROW_H + 16, 0.45 * (bodyH + RULER_H) - RULER_H - 42) }]}>
                   <Txt style={s.emptyText}>
                     Öffne die <Txt style={[s.emptyText, font(700)]}>Library</Txt>, verbinde deinen Drive-Ordner und tippe auf ein Sample.
                     {'\n'}Es landet automatisch auf der passenden Spur: Kick, Top, Synth oder Vocals.
@@ -722,8 +753,11 @@ interface ClipViewProps {
   liftY: number;
   /** Someone else in the live session just changed this clip: a frame in their colour. */
   flash?: string;
-  onTap: (e: GestureResponderEvent) => void;
-  onDrag: (mode: ClipEdit, dx: number, dy: number, phase: DragPhase, at?: DragPoint) => void;
+  trackId: string;
+  index: number;
+  /** Stable for every clip: called with the clip's id and track. */
+  onTap: (clipId: string, trackId: string, e: GestureResponderEvent) => void;
+  onDrag: (clipId: string, trackId: string, index: number, mode: ClipEdit, dx: number, dy: number, phase: DragPhase, at?: DragPoint) => void;
 }
 
 /** The pointers of the others in a live session, each in its person's colour with the name. */
@@ -752,7 +786,9 @@ function CollabCursors({ cursors, tracks, heights, rowH, zoom }: { cursors: Retu
   );
 }
 
-function ClipView({ clip, color, name, zoom, height, projectBpm, sampleBpm, selected, dragging, liftY, flash, onTap, onDrag }: ClipViewProps) {
+const ClipView = memo(function ClipView({ clip, color, name, zoom, height, projectBpm, sampleBpm, selected, dragging, liftY, flash, trackId, index, onTap: tap, onDrag: drag }: ClipViewProps) {
+  const onTap = (e: GestureResponderEvent) => tap(clip.id, trackId, e);
+  const onDrag = (mode: ClipEdit, dx: number, dy: number, phase: DragPhase, at?: DragPoint) => drag(clip.id, trackId, index, mode, dx, dy, phase, at);
   const w = Math.max(6, clip.length * zoom);
   const fades = clipFades(clip);
   const editable = selected || FINE_POINTER;
@@ -810,7 +846,7 @@ function ClipView({ clip, color, name, zoom, height, projectBpm, sampleBpm, sele
       {flash && <View pointerEvents="none" style={[s.clipFlash, { borderColor: flash }]} />}
     </View>
   );
-}
+});
 
 const s = StyleSheet.create({
   clipMuted: { opacity: 0.55 },
@@ -915,6 +951,6 @@ const s = StyleSheet.create({
   cursorName: { ...font(700), fontSize: 10, color: '#0d0d0f', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, marginLeft: 10, marginTop: -2, overflow: 'hidden' },
   playheadClip: { position: 'absolute', top: 0, bottom: 0, right: 0, overflow: 'hidden', zIndex: 2 },
   playhead: { position: 'absolute', top: 0, bottom: 0, width: 2, backgroundColor: C.accent },
-  emptyHint: { position: 'absolute', width: 280 },
+  emptyHint: { position: 'absolute', width: EMPTY_HINT_W },
   emptyText: { color: C.dim, textAlign: 'center', lineHeight: 21 },
 });

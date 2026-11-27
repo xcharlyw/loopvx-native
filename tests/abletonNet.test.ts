@@ -1,0 +1,116 @@
+import fs from 'fs';
+import http from 'http';
+import os from 'os';
+import path from 'path';
+
+// The Max for Live devices' network side (ableton/src/loopvx-net.js) run against a local stand-in for the app's server,
+// with max-api replaced: what Max would show and what goes on to the Live side.
+const handlers: Record<string, (...a: unknown[]) => unknown> = {};
+const outlets: unknown[][] = [];
+jest.mock('max-api', () => ({ addHandler: (n: string, f: (...a: unknown[]) => unknown) => (handlers[n] = f), outlet: (...a: unknown[]) => outlets.push(a), post: () => {} }), { virtual: true });
+
+describe('Ableton devices, network side', () => {
+  const KEY = `lvx_${'cd'.repeat(24)}`;
+  const seen: { url: string; key: string; body: Record<string, unknown> }[] = [];
+  let server: http.Server;
+  let home: string;
+
+  beforeAll(async () => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'loopvx-abl-'));
+    process.env.LOOPVX_HOME = home;
+    server = http.createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        const body = JSON.parse(raw || '{}');
+        seen.push({ url: req.url ?? '', key: String(req.headers['x-loopvx-plugin'] ?? ''), body });
+        if (req.headers['x-loopvx-plugin'] !== KEY) {
+          res.writeHead(401);
+          return res.end('Plugin-Schlüssel ungültig');
+        }
+        if (req.url === '/api/vocals') {
+          res.writeHead(200, { 'Content-Type': 'audio/mpeg' });
+          return res.end(Buffer.from('ID3fake-mp3'));
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ plan: { scope: 'full', summary: 'Kurzer Club-Aufbau.', sections: [{ type: 'intro', bars: 8 }, { type: 'drop', bars: 16 }, { type: 'outro', bars: 8 }] } }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    process.env.LOOPVX_BASE = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require('../ableton/src/loopvx-net.js');
+  });
+  afterAll(() => {
+    server.close();
+    delete process.env.LOOPVX_HOME;
+    delete process.env.LOOPVX_BASE;
+  });
+  const last = (sel: string) => [...outlets].reverse().find((o) => o[0] === sel);
+  const until = async (sel: string, since: number) => {
+    for (let i = 0; i < 200; i++) {
+      const hit = outlets.slice(since).find((o) => o[0] === sel);
+      if (hit) return hit;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error(`no ${sel}: ${JSON.stringify(outlets.slice(since))}`);
+  };
+
+  it('says it is ready and asks for the key first', async () => {
+    expect(outlets[0]).toEqual(['ready']);
+    await handlers.vocal(JSON.stringify({ track: 'Vox', midi: false, tempo: 155, bpb: 4, time: 33 }));
+    expect(String(last('status')![1])).toMatch(/Plugin-Schlüssel/);
+    handlers.key('text', 'lvx_123');
+    expect(String(last('status')![1])).toMatch(/kein LOOPVX-Plugin-Schlüssel/);
+    handlers.key('text', KEY);
+    expect(JSON.parse(fs.readFileSync(path.join(home, 'Library', 'Application Support', 'LOOPVX', 'ableton.json'), 'utf8')).key).toBe(KEY);
+  });
+
+  it('makes a vocal with the key and the set\'s tempo and key, saves it and places it on the bar', async () => {
+    handlers.prompt('text', '"dark female rave hook"');
+    handlers.lyrics('text', 'Line one / line two');
+    handlers.bars(2);
+    const since = outlets.length;
+    handlers.vocal(JSON.stringify({ track: 'Vox', midi: false, tempo: 155, bpb: 4, time: 33, key: 'F minor' }));
+    const place = await until('place', since);
+    const call = seen.find((s) => s.url === '/api/vocals')!;
+    expect(call.key).toBe(KEY);
+    expect(call.body).toMatchObject({ prompt: 'dark female rave hook', lyrics: 'Line one\nline two', bars: 16, bpm: 155, key: 'F minor', vocalsOnly: true });
+    expect(place[1]).toBe(32);
+    expect(String(place[2])).toMatch(/Music\/LOOPVX\/AI Vocals\/LOOPVX Vocal .* dark female rave hook\.mp3$/);
+    expect(fs.readFileSync(String(place[2]), 'utf8')).toBe('ID3fake-mp3');
+  });
+
+  it('refuses a MIDI track for vocals', async () => {
+    await handlers.vocal(JSON.stringify({ track: 'Lead', midi: true, tempo: 155, bpb: 4, time: 0 }));
+    expect(String(last('status')![1])).toMatch(/MIDI-Spur/);
+  });
+
+  it('arranges: plan from the server, loops behind the arrangement, locators, then the count from Live', async () => {
+    const since = outlets.length;
+    handlers.arrprompt('text', 'kurz und hart');
+    handlers.arrange(JSON.stringify({ tempo: 155, bpb: 4, key: 'F minor', arrEnd: 40, tracks: [
+      { index: 0, name: 'Kick', midi: false, clipBeats: 4, clipName: 'Kick Loop' },
+      { index: 1, name: 'Synth', midi: false, clipBeats: 16, clipName: 'Synth Loop' },
+      { index: 2, name: 'Group', midi: false, clipBeats: 0, clipName: '' },
+    ] }));
+    const out = await until('layout', since);
+    const call = seen.find((s) => s.url === '/api/arrange')!;
+    expect(call.body).toMatchObject({ prompt: 'kurz und hart', bpm: 155, key: 'F minor' });
+    expect((call.body.tracks as { role: string; material: string }[])[0]).toEqual({ name: 'Kick', role: 'kickLoop', material: 'own loop "Kick Loop"' });
+    const plan = JSON.parse(String(out[1]));
+    // arrangement ended at beat 40 = bar 10: the new one starts there
+    expect(plan.cues.map((c: { at: number; name: string }) => [c.at, c.name])).toEqual([[40, 'Intro'], [72, 'Drop'], [136, 'Outro']]);
+    expect(plan.placements[0]).toEqual({ index: 0, at: 40 });
+    handlers.done(12, 12);
+    expect(String(last('status')![1])).toMatch(/^12 Clips angelegt\. Kurzer Club-Aufbau\. 32 Takte ab Takt 11/);
+  });
+
+  it('shows the server\'s refusal of a wrong key', async () => {
+    handlers.key('text', `lvx_${'ef'.repeat(24)}`);
+    const since = outlets.length;
+    handlers.vocal(JSON.stringify({ track: 'Vox', midi: false, tempo: 155, bpb: 4, time: 0 }));
+    for (let i = 0; i < 200 && !outlets.slice(since).some((o) => o[0] === 'status' && /401/.test(String(o[1]))); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(outlets.slice(since).map((o) => String(o[1])).join(' | ')).toMatch(/Server 401: Plugin-Schlüssel ungültig/);
+  });
+});

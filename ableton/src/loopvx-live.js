@@ -1,0 +1,179 @@
+// LOOPVX Ableton devices: the Live side, run by [js loopvx-live.js] (Max's classic js, ES5).
+// It reads what the network side needs from the Live set (tempo, key, the device's track, the session loops, where the arrangement
+// ends) and creates what comes back: the AI vocal as an arrangement clip, the AI arranger's copies of the session loops and locators.
+autowatch = 1;
+inlets = 1;
+outlets = 1;
+
+var clipIds = {};
+
+function strip(s) {
+  return String(s).replace(/^"|"$/g, '');
+}
+
+function num(api, prop) {
+  return Number([].concat(api.get(prop))[0]);
+}
+
+function text(api, prop) {
+  return strip([].concat(api.get(prop)).join(' '));
+}
+
+function ids(api, prop) {
+  var raw = [].concat(api.get(prop));
+  var out = [];
+  for (var i = 0; i + 1 < raw.length; i += 2) if (raw[i] === 'id' && Number(raw[i + 1]) > 0) out.push(Number(raw[i + 1]));
+  return out;
+}
+
+function say(msg) {
+  outlet(0, ['status', msg]);
+}
+
+function songInfo(song) {
+  var key = null;
+  try {
+    var root = num(song, 'root_note');
+    var scale = text(song, 'scale_name');
+    var names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    if (root >= 0 && root <= 11) key = names[root] + ' ' + (/major|dur|ionian|lydian|mixolydian/i.test(scale) ? 'major' : 'minor');
+  } catch (e) {
+    key = null;
+  }
+  return { tempo: num(song, 'tempo'), bpb: num(song, 'signature_numerator') || 4, key: key, time: num(song, 'current_song_time') };
+}
+
+function deviceTrack() {
+  var dev = new LiveAPI('this_device');
+  var m = /^(live_set tracks (\d+))/.exec(strip(dev.path));
+  return m ? m[1] : null;
+}
+
+// ---------- AI Vocals ----------
+
+/** "Generieren": the context for the vocal request. */
+function vocal() {
+  var song = new LiveAPI('live_set');
+  var info = songInfo(song);
+  var path = deviceTrack();
+  var ctx = { tempo: info.tempo, bpb: info.bpb, key: info.key, time: info.time, track: null, midi: false };
+  if (path) {
+    var track = new LiveAPI(path);
+    ctx.track = text(track, 'name');
+    ctx.midi = num(track, 'has_midi_input') === 1;
+  }
+  outlet(0, ['vocal', JSON.stringify(ctx)]);
+}
+
+/** The vocal file as a clip in the arrangement at `beat` (Live 12: Track.create_audio_clip), else in the first free session slot. */
+function place() {
+  var a = arrayfromargs(arguments);
+  var beat = Number(a.shift());
+  var file = strip(a.join(' '));
+  var path = deviceTrack();
+  if (!path) return say('Das Gerät liegt auf keiner Spur.');
+  var track = new LiveAPI(path);
+  var before = ids(track, 'arrangement_clips').length;
+  track.call('create_audio_clip', file, beat);
+  if (ids(track, 'arrangement_clips').length > before) {
+    return say('Vocal liegt im Arrangement bei Takt ' + (Math.round(beat / (num(new LiveAPI('live_set'), 'signature_numerator') || 4)) + 1) + '.');
+  }
+  // Older Live versions: the first free clip slot of the session.
+  var count = track.getcount('clip_slots');
+  for (var i = 0; i < count; i++) {
+    var slot = new LiveAPI(path + ' clip_slots ' + i);
+    if (num(slot, 'has_clip') === 0) {
+      slot.call('create_audio_clip', file);
+      if (num(slot, 'has_clip') === 1) return say('Vocal liegt in der Session, Slot ' + (i + 1) + '.');
+      break;
+    }
+  }
+  say('Live hat keinen Clip angelegt (braucht Live 12). Die Datei liegt in Musik/LOOPVX/AI Vocals: zieh sie selbst auf die Spur.');
+}
+
+// ---------- AI Arranger ----------
+
+/** "Arrangieren": every track's name, its session loop (the selected scene's clip first) and where the arrangement ends. */
+function arrange() {
+  var song = new LiveAPI('live_set');
+  var info = songInfo(song);
+  var scene = -1;
+  var sel = new LiveAPI('live_set view selected_scene');
+  var sm = / scenes (\d+)$/.exec(strip(sel.path));
+  if (sm) scene = Number(sm[1]);
+  var tracks = [];
+  var arrEnd = 0;
+  clipIds = {};
+  var n = song.getcount('tracks');
+  for (var t = 0; t < n; t++) {
+    var path = 'live_set tracks ' + t;
+    var track = new LiveAPI(path);
+    var arr = ids(track, 'arrangement_clips');
+    for (var k = 0; k < arr.length; k++) {
+      var end = num(new LiveAPI('id ' + arr[k]), 'end_time');
+      if (end > arrEnd) arrEnd = end;
+    }
+    if (num(track, 'is_foldable') === 1) continue; // a group track has no clips of its own
+    var entry = { index: t, name: text(track, 'name'), midi: num(track, 'has_midi_input') === 1, clipBeats: 0, clipName: '' };
+    var count = track.getcount('clip_slots');
+    var order = [];
+    if (scene >= 0 && scene < count) order.push(scene);
+    for (var s = 0; s < count; s++) if (s !== scene) order.push(s);
+    for (var o = 0; o < order.length; o++) {
+      var slot = new LiveAPI(path + ' clip_slots ' + order[o]);
+      if (num(slot, 'has_clip') !== 1) continue;
+      var clip = new LiveAPI(path + ' clip_slots ' + order[o] + ' clip');
+      entry.clipBeats = num(clip, 'length');
+      entry.clipName = text(clip, 'name');
+      clipIds[t] = Number(clip.id);
+      break;
+    }
+    tracks.push(entry);
+  }
+  outlet(0, ['arrange', JSON.stringify({ tempo: info.tempo, bpb: info.bpb, key: info.key, arrEnd: arrEnd, tracks: tracks })]);
+}
+
+/** Copies the session loops into the arrangement and sets the locators (one undo step where Live allows it). */
+function layout(json) {
+  var plan = JSON.parse(strip(json));
+  var song = new LiveAPI('live_set');
+  var keepTime = num(song, 'current_song_time');
+  try {
+    song.call('begin_undo_step');
+  } catch (e) {}
+  var made = 0;
+  var tracks = {};
+  for (var i = 0; i < plan.placements.length; i++) {
+    var p = plan.placements[i];
+    var id = clipIds[p.index];
+    if (!id) continue;
+    var track = tracks[p.index] || (tracks[p.index] = new LiveAPI('live_set tracks ' + p.index));
+    var before = ids(track, 'arrangement_clips').length;
+    track.call('duplicate_clip_to_arrangement', 'id', id, p.at);
+    if (ids(track, 'arrangement_clips').length > before) made++;
+  }
+  for (var c = 0; c < plan.cues.length; c++) {
+    var cue = plan.cues[c];
+    var found = null;
+    var cues = ids(song, 'cue_points');
+    for (var k = 0; k < cues.length; k++) {
+      var cp = new LiveAPI('id ' + cues[k]);
+      if (Math.abs(num(cp, 'time') - cue.at) < 0.01) found = cp;
+    }
+    if (!found) {
+      song.set('current_song_time', cue.at);
+      song.call('set_or_delete_cue');
+      cues = ids(song, 'cue_points');
+      for (var j = 0; j < cues.length; j++) {
+        var cq = new LiveAPI('id ' + cues[j]);
+        if (Math.abs(num(cq, 'time') - cue.at) < 0.01) found = cq;
+      }
+    }
+    if (found) found.set('name', cue.name);
+  }
+  song.set('current_song_time', keepTime);
+  try {
+    song.call('end_undo_step');
+  } catch (e) {}
+  outlet(0, ['done', made, plan.placements.length]);
+}

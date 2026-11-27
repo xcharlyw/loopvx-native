@@ -20,6 +20,15 @@ export function elevenAccess(req: Request): { apiKey: string | null; own: boolea
   return own ? { apiKey: own, own: true } : { apiKey: process.env.ELEVENLABS_API_KEY ?? null, own: false };
 }
 
+/** Header the Ableton devices send with their plugin key ("lvx_" + 48 hex characters, made in the app). */
+export const PLUGIN_KEY_HEADER = 'x-loopvx-plugin';
+
+/** The caller's plugin key, or null when the header is missing or malformed. */
+export function pluginKey(req: Request): string | null {
+  const key = req.headers.get(PLUGIN_KEY_HEADER)?.trim() ?? '';
+  return /^lvx_[0-9a-f]{48}$/.test(key) ? key : null;
+}
+
 export const NO_ELEVEN_KEY = 'Kein ElevenLabs-Key: trage deinen eigenen Key ein (Optionen → ElevenLabs-Account …).';
 
 /**
@@ -31,10 +40,23 @@ export async function authorize(req: Request, opts: { anyUser?: boolean } = {}):
   const anon = process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
   if (!url || !anon) return 'Supabase ist auf dem Server nicht konfiguriert';
   const token = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-  if (!token) return 'Bitte zuerst anmelden';
-  const res = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: `Bearer ${token}` } });
-  if (!res.ok) return 'Sitzung ungültig, bitte neu anmelden';
-  const user = (await res.json()) as { email?: string };
+  const plugin = pluginKey(req);
+  let email: string | undefined;
+  if (token) {
+    const res = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: `Bearer ${token}` } });
+    if (!res.ok) return 'Sitzung ungültig, bitte neu anmelden';
+    email = ((await res.json()) as { email?: string }).email;
+  } else if (plugin) {
+    // The Ableton devices sign in with a plugin key made in the app (supabase/plugin.sql): the database trades it for the owner's e-mail.
+    const res = await fetch(`${url}/rest/v1/rpc/plugin_email`, {
+      method: 'POST',
+      headers: { apikey: anon, Authorization: `Bearer ${anon}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_token: plugin }),
+    });
+    email = res.ok ? ((await res.json()) as string | null) ?? undefined : undefined;
+    if (!email) return 'Plugin-Schlüssel ungültig: erstelle in der App einen neuen (Optionen → Ableton-Plugins …)';
+  } else return 'Bitte zuerst anmelden';
+  const user = { email };
   const allowed = (process.env.ALLOWED_EMAILS ?? '')
     .split(',')
     .map((s) => s.trim().toLowerCase())

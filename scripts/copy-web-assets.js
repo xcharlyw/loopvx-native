@@ -15,3 +15,7 @@ const mjs = fs.readFileSync(path.join(src, 'SignalsmithStretch.mjs'), 'utf8').re
 fs.writeFileSync(path.join(dest, 'signalsmithStretch.mjs'), mjs);
 fs.copyFileSync(path.join(src, 'LICENSE.txt'), path.join(dest, 'LICENSE-signalsmith-stretch.txt'));
 console.log('copied signalsmithStretch.mjs to public/react-native-audio-api');
+
+// The Max for Live devices (Optionen → Ableton-Plugins …) as a download: public/ableton/LOOPVX-Ableton.zip.
+const { out } = require('./build-ableton').build();
+console.log('built', path.relative(path.join(__dirname, '..'), out));

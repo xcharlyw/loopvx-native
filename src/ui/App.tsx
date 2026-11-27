@@ -40,6 +40,7 @@ import { MENU_BAR_H, MenuBar, MenuPanel, ShortcutsPanel } from './MenuBar';
 import { SlicePanel } from './SlicePanel';
 import { RecordPanel } from './RecordPanel';
 import { ElevenPanel } from './ElevenPanel';
+import { PluginPanel } from './PluginPanel';
 import { MidiPanel } from './MidiPanel';
 import { bootMidi, setRemoteRunner } from '../lib/midiControl';
 import type { Panel } from '../lib/store';
@@ -92,6 +93,7 @@ function panelBody(panel: Panel) {
       {panel === 'record' && <RecordPanel />}
       {panel === 'midi' && <MidiPanel />}
       {panel === 'eleven' && <ElevenPanel />}
+      {panel === 'plugins' && <PluginPanel />}
       {panel === 'community' && <CommunityPanel />}
     </>
   );

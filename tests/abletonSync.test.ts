@@ -33,6 +33,9 @@ describe('Bridge ↔ LOOPVX database', () => {
         if (fn === 'plugin_templates') return res.end(JSON.stringify(remote));
         if (fn === 'plugin_save_template') return res.end('true');
         if (fn === 'plugin_delete_template') return res.end('true');
+        if (fn === 'plugin_songtexts') return res.end(JSON.stringify([{ id: 's1', title: 'Dark Desire', text: 'Feel it\nBurn', language: 'de' }]));
+        if (fn === 'plugin_save_songtext') return res.end(JSON.stringify('abl-1'));
+        if (fn === 'plugin_exports') return res.end(JSON.stringify([{ name: 'Afterglow Project', folder: 'LOOPVX/Ableton/Afterglow Project', at: '2026-11-27T10:00:00Z' }]));
         if (fn === 'plugin_send_project') return res.end(JSON.stringify('3f2c0d6e-0000-4000-8000-000000000001'));
         res.end('null');
       });
@@ -96,5 +99,28 @@ describe('Bridge ↔ LOOPVX database', () => {
     await wait(() => /ist in LOOPVX/.test(status()));
     expect(calls[0]).toMatchObject({ fn: 'plugin_send_project', body: { p_token: KEY, p_name: 'Afterglow' } });
     expect(status()).toMatch(/„Afterglow“ ist in LOOPVX \(1 Spuren\)/);
+  });
+
+  it('song texts saved in LOOPVX show in the Songtext menu, and the Vocals text is saved there', async () => {
+    outlets.length = 0;
+    handlers.songrefresh();
+    await wait(() => outlets.some((o) => o[0] === 'ideamenu' && o[2] === '★ Dark Desire'));
+    handlers.ideasel(0);
+    expect([...outlets].reverse().find((o) => o[0] === 'ideatext')).toEqual(['ideatext', 'Feel it / Burn']);
+    handlers.ideause();
+    calls.length = 0;
+    await handlers.songsave();
+    const up = calls.find((c) => c.fn === 'plugin_save_songtext')!;
+    expect(up.body).toMatchObject({ p_text: 'Feel it\nBurn', p_title: 'Feel it' });
+    expect(status()).toMatch(/in LOOPVX gespeichert/);
+  });
+
+  it('lists the exports the app made, even before Google Drive brought them to this Mac', async () => {
+    outlets.length = 0;
+    await handlers.projscan();
+    expect(outlets.filter((o) => o[0] === 'projmenu').map((o) => o.slice(1).join(' '))).toContain('append Afterglow (noch nicht auf dem Mac)');
+    handlers.projsel(0);
+    handlers.projopen();
+    expect(status()).toMatch(/noch nicht auf diesem Mac/);
   });
 });

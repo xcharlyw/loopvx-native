@@ -20,12 +20,12 @@ describe('Bridge page Projekte', () => {
   });
   afterAll(() => delete process.env.LOOPVX_HOME);
 
-  it('says when Google Drive for desktop is not there', () => {
-    handlers.projscan();
+  it('says when Google Drive for desktop is not there', async () => {
+    await handlers.projscan();
     expect(status()).toMatch(/Google Drive für Desktop nicht gefunden/);
   });
 
-  it('lists the exported projects, newest first, and opens the chosen one in Live', () => {
+  it('lists the exported projects, newest first, and opens the chosen one in Live', async () => {
     const base = path.join(home, 'Library', 'CloudStorage', 'GoogleDrive-karl@example.com', 'Meine Ablage', 'LOOPVX', 'Ableton');
     const mk = (name: string, t: number) => {
       const dir = path.join(base, `${name} Project`);
@@ -38,7 +38,7 @@ describe('Bridge page Projekte', () => {
     mk('Afterglow', 2000);
     fs.mkdirSync(path.join(base, 'No Set Project'), { recursive: true }); // a folder without a .als is no project
     outlets.length = 0;
-    handlers.projscan();
+    await handlers.projscan();
     expect(outlets.filter((o) => o[0] === 'projmenu').map((o) => o.slice(1).join(' '))).toEqual(['clear', 'append Afterglow', 'append Old Tune', 'set 0']);
     expect(status()).toMatch(/2 LOOPVX-Projekte in Google Drive/);
     handlers.projsel(1);

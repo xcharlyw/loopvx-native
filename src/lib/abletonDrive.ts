@@ -1,4 +1,5 @@
 import { childrenOf, createFile, folder, trash, uploadLarge } from './drive';
+import { recordAbletonExport } from './songTextSync';
 
 // The Ableton export (actions.ts exportForAbleton) written into Google Drive as a Live project folder, LOOPVX/Ableton/<name> Project/…,
 // instead of a ZIP: with Google Drive for desktop it appears on the Mac, and the LOOPVX Bridge (page "Projekte") opens the .als in Live.
@@ -62,5 +63,6 @@ export async function saveExportToDrive(files: ExportFile[], onFile: (done: numb
     if (f.file.data.byteLength > LARGE) await uploadLarge(meta, f.file.data, mime);
     else await createFile(meta, f.file.data, mime);
   }
+  await recordAbletonExport(projectDir, `LOOPVX/Ableton/${projectDir}`);
   return `LOOPVX/Ableton/${projectDir}`;
 }

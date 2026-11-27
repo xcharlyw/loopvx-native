@@ -11,6 +11,7 @@ import { pickFile } from '../lib/samples';
 import { listSongTextFiles, readSongTextFile, saveSongTextToDrive } from '../lib/songFiles';
 import type { DriveFile } from '../lib/drive';
 import { transcribeSample } from '../lib/transcribe';
+import { syncSongTexts } from '../lib/songTextSync';
 import { getSession } from '../lib/supabase';
 import { useSmall } from './hooks';
 import { Btn, Chip, Section, Txt } from './kit';
@@ -84,10 +85,18 @@ export function SongtextPanel() {
     void Promise.all([db.getKv<SongText[]>('songTexts'), db.getKv<string[]>('inspoIds')]).then(([list, ids]) => {
       setSongTexts(list ?? []);
       setInspo((ids ?? []).filter((id) => (list ?? []).some((t) => t.id === id)));
+      // the texts saved in the Ableton Bridge come in too
+      void syncSongTexts(list ?? []).then((merged) => {
+        if (merged.length === (list ?? []).length) return;
+        setSongTexts(merged);
+        void db.setKv('songTexts', merged);
+      });
     });
   }, []);
 
   const storeTexts = (list: SongText[], ids: string[]) => {
+    const removed = songTexts.filter((t) => !list.some((x) => x.id === t.id)).map((t) => t.id);
+    void syncSongTexts(list, removed);
     setSongTexts(list);
     setInspo(ids);
     void db.setKv('songTexts', list);

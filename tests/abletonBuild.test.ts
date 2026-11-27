@@ -20,7 +20,7 @@ describe('Ableton device files', () => {
     const len = buf.readUInt32LE(28);
     expect(32 + len).toBe(buf.length);
     const json = buf.subarray(32, buf.length - 2).toString('utf8');
-    expect(JSON.parse(json).patcher.devicewidth).toBe(520);
+    expect(JSON.parse(json).patcher.devicewidth).toBe(620);
     expect(buf.subarray(buf.length - 1)[0]).toBe(0);
   });
 
@@ -94,6 +94,16 @@ describe('Ableton device files', () => {
     for (const t of ['mgenre', 'mlen', 'mtarget']) expect(lines.some((l) => l.patchline.source[0] === 'readyt' && l.patchline.destination[0] === t)).toBe(true);
     const readyHello = lines.find((l) => l.patchline.source[0] === 'readyt' && l.patchline.destination[0] === 'hello')!;
     expect(readyHello.patchline.source[1]).toBe(9); // hello first (a trigger fires right to left)
+  });
+
+  it('hides the key row behind ⚙ and keeps the page tabs in the left sidebar', () => {
+    const boxes: Box[] = devices.bridge.patcher.boxes;
+    const b = (id: string) => boxes.find((x) => x.box.id === id)!.box as Box['box'] & { hidden?: number };
+    for (const id of ['keylabel', 'keyfield', 'keysave']) expect(b(id).hidden).toBe(1);
+    expect(b('pagetab').presentation_rect![0]).toBeLessThan(100);
+    expect(b('keytoggle').hidden).toBeUndefined();
+    // every page box sits right of the sidebar
+    for (const x of boxes) if (/^pg_/.test(x.box.varname ?? '')) expect(x.box.presentation_rect![0]).toBeGreaterThanOrEqual(100);
   });
 
   it('keeps the Live-side scripts in ES5 (Max\'s classic [js])', () => {

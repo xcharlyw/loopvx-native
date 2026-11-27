@@ -3,7 +3,8 @@ import { engine } from '../audio/engine';
 import { sampleLengthBars } from '../audio/timing';
 import { VOCALS_ENDPOINT } from '../config';
 import type { Sample } from '../types';
-import { addClip, createTrack, trackKind, uid } from './project';
+import { addClip, createTrack, uid } from './project';
+import { newVocalName, vocalTarget } from './vocalTarget';
 import { calmSplit, pauseSeconds } from './vocalCalm';
 import { storeSampleAudio } from './samples';
 import { getState, setSamples, setState, updateProject } from './store';
@@ -77,18 +78,16 @@ export async function generateVocal(req: VocalRequest): Promise<{ sample: Sample
   const matchDb = vocalGainDb(Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)));
   // generated vocals are cut to the chosen bars; spoken ones keep their natural length (rounded up to whole bars)
   const length = req.voiceId ? Math.max(1, Math.ceil(sampleLengthBars(buffer.duration, project.bpm, sample.bpm))) : Math.min(req.bars, sampleLengthBars(buffer.duration, project.bpm, sample.bpm));
-  // The vocal goes onto the selected track at the playhead (the lime line). Without an audio track selected (none, or a MIDI track)
-  // it goes onto the first empty vocal track, else onto a new one.
+  // The vocal goes onto the selected vocal track at the playhead (the lime line), else the first empty vocal track, else a new one (vocalTarget).
   let trackName = '';
   updateProject((p) => {
-    const selected = p.tracks.find((t) => t.id === getState().selectedTrackId);
-    const target = selected && trackKind(selected) === 'audio' ? selected : p.tracks.find((t) => t.category === 'vocal' && trackKind(t) === 'audio' && t.clips.length === 0);
+    const target = vocalTarget(p, getState().selectedTrackId);
     const clip = { id: uid(), sampleId: id, start: Math.floor(cursor), length, offset: 0, ...(matchDb ? { gainDb: matchDb } : {}) };
     if (target) {
       trackName = target.name;
       return addClip(p, target.id, clip);
     }
-    const track = createTrack('vocal', p.sceneCount, p.tracks.some((t) => t.category === 'vocal') ? `Vocals ${p.tracks.filter((t) => t.category === 'vocal').length + 1}` : 'Vocals');
+    const track = createTrack('vocal', p.sceneCount, newVocalName(p));
     trackName = track.name;
     return addClip({ ...p, tracks: [...p.tracks, track] }, track.id, clip);
   });

@@ -15,11 +15,12 @@ import { transcribeSample } from '../lib/transcribe';
 import { getSession } from '../lib/supabase';
 import { MAX_CALM } from '../lib/vocalCalm';
 import { MAX_SPEAK_CHARS, generateVocal } from '../lib/vocals';
+import { newVocalName, vocalTarget } from '../lib/vocalTarget';
 import { SamplePicker } from './SamplePicker';
 import { FACTORY_PRESETS, presetVoice, removePreset, upsertPreset, type VocalPreset } from '../lib/vocalPresets';
 import { stockChoices } from '../lib/stockVoices';
 import { addStockVoice, cloneVoice, listStockVoices, loadVoices, removeVoice, type StockVoice, type Voice } from '../lib/voices';
-import { useAppDims, useSmall } from './hooks';
+import { useAppDims, useBarInset, useSmall } from './hooks';
 import { ArrowUp, Close, Sparkle, Wave } from './icons';
 import { Btn, Chip, IconBtn, Spacer, Txt } from './kit';
 import { RecordButton } from './RecordButton';
@@ -39,11 +40,13 @@ export function PromptBar() {
   const project = useStore((st) => st.project);
   const cursor = useStore((st) => st.cursor);
   const selectedTrackId = useStore((st) => st.selectedTrackId);
-  const selectedTrack = project.tracks.find((t) => t.id === selectedTrackId);
   // where the vocal lands: the selected audio track, else a vocal track
-  const targetName = selectedTrack && selectedTrack.kind !== 'midi' && !selectedTrack.synth ? selectedTrack.name : 'neue Vocal-Spur';
+  const target = vocalTarget(project, selectedTrackId);
+  const targetName = target ? target.name : `neue Spur „${newVocalName(project)}“`;
   const { width, height } = useAppDims();
   const small = useSmall();
+  // The phone's frosted bottom bar floats over the content: stay above it, not under it.
+  const inset = useBarInset();
   const panelOpen = useStore((st) => st.panel !== 'none');
   const open = useStore((st) => st.vocalsOpen);
   const setOpen = (v: boolean) => setState({ vocalsOpen: v });
@@ -291,7 +294,7 @@ export function PromptBar() {
     if (small && panelOpen) return null;
     // On a phone the buttons stay round and small: wide pills covered the tracks and the session rows.
     return small ? (
-      <View style={[s.fab, s.fabSm]}>
+      <View style={[s.fab, s.fabSm, { bottom: 10 + inset }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })} style={s.fabRound}>
           <Sparkle size={18} />
         </Pressable>
@@ -306,7 +309,7 @@ export function PromptBar() {
           <Sparkle size={16} />
           AI Arranger
         </Btn>
-        <Btn kind="primary" onPress={() => setOpen(true)}>
+        <Btn kind="primary" accessibilityLabel="AI Vocals" onPress={() => setOpen(true)}>
           <Sparkle size={16} color={C.accentInk} />
           AI Vocals
         </Btn>
@@ -395,7 +398,7 @@ export function PromptBar() {
   const boxW = Math.min(600, width - 24);
 
   return (
-    <View style={[s.wrap, { width: boxW, left: (width - boxW) / 2, bottom: small ? 8 : 12 }]}>
+    <View style={[s.wrap, { width: boxW, left: (width - boxW) / 2, bottom: (small ? 8 : 12) + inset }]}>
       <View style={s.prompt}>
         <View style={s.top}>
           <Chip variant="solid">
@@ -411,7 +414,7 @@ export function PromptBar() {
             <Close size={16} />
           </IconBtn>
         </View>
-        <ScrollView style={{ maxHeight: Math.round(height * 0.66) }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+        <ScrollView style={{ maxHeight: Math.round(Math.min(height * 0.66, height - inset - 200)) }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
         <View style={s.promptRow}>
           <TextInput
             style={[s.input, s.textarea]}

@@ -190,8 +190,10 @@ export function Shell({ page }: { page?: Tab } = {}) {
           </View>
         ) : (
           <View style={[s.main, docked && { marginBottom: (layout.height ?? 0) + (floatBar ? bottomH : 0) }]}>
-            <BarInsetContext.Provider value={floatBar && !docked ? bottomH : 0}>{view === 'arrange' ? <ArrangeView /> : <SessionView />}</BarInsetContext.Provider>
-            <PromptBar />
+            <BarInsetContext.Provider value={floatBar && !docked ? bottomH : 0}>
+              {view === 'arrange' ? <ArrangeView /> : <SessionView />}
+              <PromptBar />
+            </BarInsetContext.Provider>
           </View>
         )}
       </View>

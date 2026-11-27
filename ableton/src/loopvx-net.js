@@ -47,6 +47,15 @@ const joined = (args) => {
   return a.join(' ').replace(/^"|"$/g, '').trim();
 };
 
+/** A network failure in German: no internet, the server not reachable, a dropped connection. */
+function netText(e) {
+  const code = (e && e.code) || '';
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'Keine Internetverbindung (loopvx-native.vercel.app nicht gefunden).';
+  if (code === 'ECONNREFUSED' || code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return 'Der LOOPVX-Server ist gerade nicht erreichbar. Später noch einmal versuchen.';
+  if (code === 'ECONNRESET' || code === 'EPIPE') return 'Die Verbindung ist abgebrochen. Noch einmal versuchen.';
+  return (e && e.message) || 'Netzwerkfehler';
+}
+
 /** A POST to one of the app's functions; resolves with the status, headers and body bytes. */
 function post(route, body, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -65,7 +74,7 @@ function post(route, body, timeoutMs) {
       },
     );
     req.on('timeout', () => req.destroy(new Error('Zeitüberschreitung: der Server hat nicht geantwortet')));
-    req.on('error', reject);
+    req.on('error', (e) => reject(new Error(netText(e))));
     req.end(data);
   });
 }

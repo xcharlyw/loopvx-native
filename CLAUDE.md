@@ -1036,7 +1036,8 @@ arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, pane
   loops and build again. Devices, instruments and the mixer are not copied (not possible through the LOM): Live's own "Save Live Set as Template" does that.
 Tests: `abletonLayout`, `abletonNet` (net script against a local server, max-api mocked), `abletonLive` (live script in a vm against a fake LiveAPI set), `abletonBuild` (header,
 every wire on real inlets/outlets, presentation inside 169 px, scripts ES5, ZIP). Checked in Chromium: panel, key, download. **Never opened in Max or Live** (no Mac in the
-sandbox): if a device does not load or a button does nothing, look at the Max Console first (object attributes are the likeliest suspects: textedit `outputmode`, `live.text`
+sandbox; compared on 2026-11-27 with real public devices: chrono_grid.amxd (saved by Max: the same `ampf`/`meta`/`ptch` header; its `textedit` output goes into `route text`, so the
+word "text" leads the message, which `joined` strips; `umenu` items as an array), Loom-Control.amxd (`node.script <file>` beside the device, `live.text` parameters)): if a device does not load or a button does nothing, look at the Max Console first (object attributes are the likeliest suspects: textedit `outputmode`, `live.text`
 button mode); `Track.create_audio_clip` is from the Live 12 LOM as documented, not tried.
 
 ## Not done yet

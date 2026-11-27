@@ -187,9 +187,9 @@ function arrangerDevice() {
   // Aufbau-Vorlagen: up to 20 saved arrangements to build new sets from
   const X = A + 8;
   const CW = W - X - 8;
-  p.obj('tplbg', null, [1100, 600, 100, 100], 1, 0, 'panel', [X - 4, 18, CW + 8, 126], { bgcolor: [0.15, 0.15, 0.17, 1], border: 0, rounded: 4 });
+  p.obj('tplbg', null, [1100, 600, 100, 100], 1, 0, 'panel', [X - 4, 18, CW + 8, 126], { bgcolor: [0.15, 0.15, 0.17, 1], bgfillcolor_type: 'color', bgfillcolor_color: [0.15, 0.15, 0.17, 1], border: 0, rounded: 4 });
   p.comment('ltpl', 'Aufbau-Vorlagen (bis 20)', [X, 20, CW, 14], { textcolor: LIME });
-  p.obj('tplmenu', null, [1100, 420, 200, 18], 1, 3, 'umenu', [X, 36, CW, 18], { fontsize: 10, items: '(noch keine Vorlage)' });
+  p.obj('tplmenu', null, [1100, 420, 200, 18], 1, 3, 'umenu', [X, 36, CW, 18], { fontsize: 10, items: ['(noch keine Vorlage)'] });
   p.obj('ptplsel', 'prepend tplsel', [1100, 445, 90, 22]);
   p.wire('tplmenu', 'ptplsel', 0);
   p.wire('ptplsel', 'node');
@@ -233,6 +233,7 @@ function finish(p, width) {
   return {
     patcher: {
       fileversion: 1,
+      classnamespace: 'box',
       appversion: { major: 9, minor: 1, revision: 5, architecture: 'x64', modernui: 1 },
       rect: [60, 60, 1400, 900],
       openrect: [0, 0, width, 169],

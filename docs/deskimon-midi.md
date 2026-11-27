@@ -40,3 +40,33 @@ Die App antwortet auf Kanal 16 an Geräte, die „Deskimon“, „ESP32“ oder 
 CC 20 = Tempo − 100, CC 21 = Index der gewählten Spur.
 
 Rückmeldung bekommt nur ein Ausgang, dessen Name „Deskimon“, „ESP32“ oder „LOOPVX Remote“ enthält. Nicht mit einem echten Deskimon ausprobiert.
+
+## Deskimon in Ableton Live (LOOPVX Bridge, Seite „MIDI“)
+
+Die Bridge legt mit einem Knopfdruck Basis-MIDI-Clips auf die ausgewählte MIDI-Spur (Kick 4/4, Offbeat, Hats 16tel, Clap 2+4,
+Ride 8tel, Perc, Beat, Snare Roll; Synth: Riff, Bass, Akkorde, Arp, Genre, Länge, Ziel). Alle Knöpfe sind Live-Parameter, also
+geht das vom Deskimon über Live's MIDI-Zuweisung:
+
+1. Live → Einstellungen → Link, Tempo & MIDI: beim Deskimon-Eingang **Fernsteuerung** (Remote) einschalten.
+2. Cmd+M, einen Bridge-Knopf anklicken, am Deskimon die Taste drücken (Live merkt sich Kanal und Note), Cmd+M aus.
+
+Vorschlag für die Firmware, damit dieselben Tasten in der App nichts anderes auslösen: **Kanal 16, Noten 32–47**
+(die App benutzt auf Kanal 16 nur die Noten 0–17 und ignoriert die anderen):
+
+| Note (Kanal 16) | Bridge-Knopf |
+| --- | --- |
+| 32 | Kick 4/4 |
+| 33 | Offbeat |
+| 34 | Hats 16tel |
+| 35 | Clap 2+4 |
+| 36 | Ride 8tel |
+| 37 | Perc |
+| 38 | Beat |
+| 39 | Snare Roll |
+| 40 | Riff |
+| 41 | Bass |
+| 42 | Akkorde |
+| 43 | Arp |
+
+Die Zuordnung macht Live, nicht die Firmware: andere Noten gehen genauso, sie müssen nur einmal mit Cmd+M zugewiesen werden.
+Nicht mit einem echten Deskimon in Live ausprobiert.

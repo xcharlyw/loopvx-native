@@ -10,6 +10,7 @@ const path = require('path');
 const https = require('https');
 const { execFile } = require('child_process');
 const layout = require('./loopvx-layout.js');
+const patterns = require('./loopvx-patterns.js');
 
 // LOOPVX_BASE only for tests (tests/abletonNet.test.ts runs this file against a local server).
 const BASE = process.env.LOOPVX_BASE || 'https://loopvx-native.vercel.app';
@@ -493,6 +494,49 @@ maxAPI.addHandler('sendset', async (json) => {
   } catch (e) {
     status(e.message);
   }
+});
+
+// ---------- MIDI page: basic drum and synth clips (no network) ----------
+const PLEN = [1, 2, 4, 8];
+maxAPI.addHandler('genre', (i) => {
+  conf.genre = patterns.GENRES[Math.max(0, Math.min(patterns.GENRES.length - 1, Number(i) || 0))];
+});
+maxAPI.addHandler('plen', (i) => {
+  conf.plen = PLEN[Math.max(0, Math.min(PLEN.length - 1, Number(i) || 0))];
+});
+maxAPI.addHandler('ptarget', (i) => {
+  conf.ptarget = Number(i) === 1 ? 'arrangement' : 'session';
+});
+let seed = (Date.now() % 100000) + 1;
+/** js has read the selected track: make the notes and send the clip back. */
+maxAPI.addHandler('pattern', (json) => {
+  let c;
+  try {
+    c = JSON.parse(String(json));
+  } catch (e) {
+    return status('Live-Daten nicht lesbar.');
+  }
+  const synth = patterns.SYNTH_KINDS.indexOf(c.kind) >= 0;
+  if (!synth && patterns.DRUM_KINDS.indexOf(c.kind) < 0) return status('Unbekanntes Muster: ' + c.kind);
+  const bars = conf.plen || 4;
+  const genre = conf.genre || 'hard-techno';
+  const bpb = c.bpb || 4;
+  // drums sit on the Drum Rack's pads or on C3 (a Simpler); a synth clip follows the set's key (Live's Scale, else C minor)
+  const notes = synth ? patterns.synthPattern(genre, c.kind, c.root, c.minor !== false, bars, seed++) : patterns.drumPattern(c.kind, bars, !!c.rack);
+  const out = {
+    track: c.track,
+    trackName: c.name,
+    slot: c.slot || 0,
+    target: conf.ptarget || 'session',
+    time: c.time || 0,
+    bpb,
+    beats: bars * 4, // the patterns are 4/4 (hard techno is): quarter-note beats
+    rack: !!c.rack,
+    synth,
+    name: patterns.clipName(c.kind, genre, synth ? c.key : null),
+    notes: notes.map((n) => ({ pitch: n.pitch, time: n.time, duration: n.duration, velocity: n.velocity })),
+  };
+  maxAPI.outlet('placeclip', JSON.stringify(out));
 });
 
 maxAPI.outlet('ready');

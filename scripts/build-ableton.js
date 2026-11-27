@@ -54,11 +54,11 @@ function common(p, width, area = width) {
   p.wire('plugin', 'plugout', 1, 1);
 
   p.obj('node', 'node.script loopvx-net.js @autostart 1 @watch 0', [20, 200, 330, 22], 1, 2);
-  p.obj('nroute', 'route ready status place layout keyset promptset lyricsset arrpromptset tplmenu tplscan tplensure projmenu', [20, 240, 760, 22], 1, 13);
+  p.obj('nroute', 'route ready status place layout keyset promptset lyricsset arrpromptset tplmenu tplscan tplensure projmenu placeclip', [20, 240, 820, 22], 1, 14);
   p.obj('js', 'js loopvx-live.js', [620, 200, 120, 22], 1, 1);
   p.obj('defer', 'deferlow', [620, 170, 60, 22], 1, 1);
   p.wire('defer', 'js');
-  p.obj('jroute', 'route vocal arrange status done capture tplctx sendset', [620, 240, 340, 22], 1, 8);
+  p.obj('jroute', 'route vocal arrange status done capture tplctx sendset pattern', [620, 240, 380, 22], 1, 9);
   p.wire('node', 'nroute');
   p.wire('js', 'jroute');
   p.obj('pvocal', 'prepend vocal', [620, 280, 90, 22]);
@@ -79,6 +79,12 @@ function common(p, width, area = width) {
   p.obj('psendset', 'prepend sendset', [1130, 280, 100, 22]);
   p.wire('jroute', 'psendset', 6);
   p.wire('psendset', 'node');
+  p.obj('ppattern', 'prepend pattern', [1240, 280, 100, 22]);
+  p.wire('jroute', 'ppattern', 7);
+  p.wire('ppattern', 'node');
+  p.obj('pplaceclip', 'prepend placeclip', [1350, 280, 110, 22]);
+  p.wire('nroute', 'pplaceclip', 13);
+  p.wire('pplaceclip', 'defer');
 
   // status line (from node and from js)
   p.obj('pstatus', 'prepend set', [140, 280, 70, 22]);
@@ -102,10 +108,11 @@ function common(p, width, area = width) {
   p.wire('pkeyset', 'keyfield');
 
   // node is up: ask for the saved texts (and re-send the Live parameters, which were output before node listened)
-  p.obj('readyt', 't b b b b', [20, 280, 70, 22], 1, 4);
+  // outlets right to left: 6 hello, 5 Ziel, 4 Länge, 3 Genre, 2 Takte, 1 Nur Vocals, 0 the page
+  p.obj('readyt', 't b b b b b b b', [20, 280, 110, 22], 1, 7);
   p.wire('nroute', 'readyt', 0);
   p.msg('hello', 'hello', [20, 310, 40, 22]);
-  p.wire('readyt', 'hello', 3);
+  p.wire('readyt', 'hello', 6);
   p.wire('hello', 'node');
 }
 
@@ -118,7 +125,7 @@ function bridgeDevice() {
   const W = 520;
   const p = patch();
   common(p, W);
-  const pages = { v: [], a: [], t: [], p: [] };
+  const pages = { v: [], a: [], t: [], p: [], m: [] };
   let page = 'v';
   // a box of the current page: a scripting name (live.* keep their parameter name) and hidden unless it is on the first page
   const on = (extra = {}) => {
@@ -131,7 +138,7 @@ function bridgeDevice() {
   const button = (id, text, pres, rect) => ui(id, rect, 1, 2, 'live.text', pres, Object.assign({ text, texton: text, mode: 0 }, param(text, text.slice(0, 8), 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
 
   p.comment('title', 'LOOPVX BRIDGE', [8, 2, 110, 16], { textcolor: LIME, fontface: 1 });
-  p.obj('pagetab', null, [700, 360, 240, 18], 1, 3, 'live.tab', [306, 2, 206, 16], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Seite', 'Seite', 2, { parameter_enum: ['Vocals', 'Arranger', 'Vorlagen', 'Projekte'], parameter_mmax: 3, parameter_initial: [0], parameter_initial_enable: 1 })));
+  p.obj('pagetab', null, [700, 360, 240, 18], 1, 3, 'live.tab', [150, 2, 362, 16], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Seite', 'Seite', 2, { parameter_enum: ['Vocals', 'Arranger', 'Vorlagen', 'Projekte', 'MIDI'], parameter_mmax: 4, parameter_initial: [0], parameter_initial_enable: 1 })));
 
   // ---------- Vocals ----------
   page = 'v';
@@ -261,12 +268,46 @@ function bridgeDevice() {
   p.wire('projopen', 'projopenmsg');
   p.wire('projopenmsg', 'node');
 
+  // ---------- MIDI: basic drum and synth clips on the selected MIDI track (no network; Deskimon via Live's MIDI mapping) ----------
+  page = 'm';
+  const tab = (id, name, short, items, pres, rect, initial = 0) =>
+    ui(id, rect, 1, 3, 'live.tab', pres, Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param(name, short, 2, { parameter_enum: items, parameter_mmax: items.length - 1, parameter_initial: [initial], parameter_initial_enable: 1 })));
+  const pat = (id, text, kind, pres, rect) => {
+    button(id, text, pres, rect);
+    p.msg(`${id}msg`, `patternctx ${kind}`, [rect[0], rect[1] + 24, 110, 22]);
+    p.wire(id, `${id}msg`);
+    p.wire(`${id}msg`, 'defer');
+  };
+  label('ldrums', 'Drums → ausgewählte MIDI-Spur (Drum Rack oder Sample auf C3)', [8, 18, 290, 14], { fontsize: 9 });
+  const drums = [['mkick', 'Kick 4/4', 'kick'], ['moff', 'Offbeat', 'offbeat'], ['mhats', 'Hats 16tel', 'hats16'], ['mclap', 'Clap 2+4', 'clap'], ['mride', 'Ride 8tel', 'ride'], ['mperc', 'Perc', 'perc'], ['mbeat', 'Beat', 'beat'], ['mroll', 'Snare Roll', 'roll']];
+  drums.forEach(([id, text, kind], i) => pat(id, text, kind, [8 + (i % 4) * 74, 34 + Math.floor(i / 4) * 22, 70, 18], [1900 + i * 120, 420, 110, 20]));
+  label('lsynth', 'Synth in der Tonart des Sets (Scale in Live)', [8, 80, 290, 14], { fontsize: 9 });
+  tab('mgenre', 'Genre', 'Genre', ['Hard Techno', 'Techno', 'Melodic', 'Trance', 'Schranz'], [8, 96, 290, 16], [1900, 520, 300, 18]);
+  p.obj('pgenre', 'prepend genre', [1900, 545, 90, 22]);
+  p.wire('mgenre', 'pgenre');
+  p.wire('pgenre', 'node');
+  const synths = [['mriff', 'Riff', 'riff'], ['mbass', 'Bass', 'bass'], ['mchords', 'Akkorde', 'chords'], ['marp', 'Arp', 'arp']];
+  synths.forEach(([id, text, kind], i) => pat(id, text, kind, [8 + i * 74, 118, 70, 20], [1900 + i * 120, 600, 110, 20]));
+  label('lplen', 'Länge', [306, 20, 40, 14]);
+  tab('mlen', 'Länge', 'Länge', ['1 Takt', '2', '4', '8'], [346, 20, 166, 16], [2300, 520, 160, 18], 2);
+  p.obj('pplen', 'prepend plen', [2300, 545, 80, 22]);
+  p.wire('mlen', 'pplen');
+  p.wire('pplen', 'node');
+  label('lptarget', 'Ziel', [306, 40, 40, 14]);
+  tab('mtarget', 'Ziel', 'Ziel', ['Session', 'Arrangement'], [346, 40, 166, 16], [2300, 580, 160, 18]);
+  p.obj('pptarget', 'prepend ptarget', [2300, 605, 90, 22]);
+  p.wire('mtarget', 'pptarget');
+  p.wire('pptarget', 'node');
+  p.wire('readyt', 'mgenre', 3);
+  p.wire('readyt', 'mlen', 4);
+  p.wire('readyt', 'mtarget', 5);
+
   // ---------- page switch ----------
-  p.obj('pagesel', 'sel 0 1 2 3', [700, 385, 90, 22], 2, 5);
+  p.obj('pagesel', 'sel 0 1 2 3 4', [700, 385, 100, 22], 2, 6);
   p.wire('pagetab', 'pagesel');
   p.wire('pagesel', 'projscanmsg', 3); // opening the page looks for projects
   p.obj('thisp', 'thispatcher', [700, 470, 80, 22], 1, 2);
-  const keys = ['v', 'a', 't', 'p'];
+  const keys = ['v', 'a', 't', 'p', 'm'];
   keys.forEach((k, i) => {
     const text = keys.flatMap((o) => pages[o].map((n) => `script ${o === k ? 'show' : 'hide'} ${n}`)).join(', ');
     p.msg(`page_${k}`, text, [700 + i * 90, 420, 80, 22]);
@@ -376,7 +417,7 @@ function zip(entries) {
 const README = `LOOPVX Bridge für Ableton Live (Max for Live)
 ============================================
 
-Ein Gerät für Live 12 Suite (Max for Live), Mac, mit drei Seiten (oben umschalten):
+Ein Gerät für Live 12 Suite (Max for Live), Mac, mit fünf Seiten (oben umschalten):
 
   Vocals     erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur, auf der die
              Bridge liegt (an die Abspielposition, Arrangement).
@@ -384,6 +425,8 @@ Ein Gerät für Live 12 Suite (Max for Live), Mac, mit drei Seiten (oben umschal
              deine Session-Loops ins Arrangement, mit Locators.
   Vorlagen   bis zu 20 deiner fertigen Arrangements als Vorlage, neue Projekte danach bauen.
   Projekte   deine LOOPVX-Projekte aus der App, über Google Drive, direkt in Live öffnen.
+  MIDI       Kick-, Hihat-, Clap-, Ride-, Perc-MIDIs und Synth-Riffs, -Bässe, -Akkorde, -Arps mit
+             einem Klick auf die ausgewählte MIDI-Spur (ohne Piano Roll, ohne Internet).
 
 Einrichten
 ----------
@@ -448,6 +491,28 @@ Tempo, Tonart, Locators) in die App. Dort unter Projekte → "Aus Ableton" öffn
 bekommen das Sample aus deiner LOOPVX-Library mit demselben Dateinamen (Samples, die dort fehlen,
 nennt die App; zuerst importieren, dann noch einmal senden). Braucht den Plugin-Schlüssel.
 
+MIDI (Basis-Drums und -Synths mit einem Klick)
+----------------------------------------------
+Seite "MIDI". Eine MIDI-Spur auswählen (in der Session den Slot markieren, in den der Clip soll),
+"Länge" (1, 2, 4, 8 Takte) und "Ziel" (Session oder Arrangement an der Abspielposition) wählen,
+dann einen Knopf drücken:
+  Drums   Kick 4/4, Offbeat (offene Hihat), Hats 16tel, Clap 2+4, Ride 8tel, Perc, Beat (Kick +
+          Offbeat + Hats + Clap zusammen), Snare Roll (Halbe → Viertel → Achtel → 16tel, lauter
+          werdend, für den Build vor dem Drop).
+          Liegt ein Drum Rack auf der Spur, landen die Noten auf den Standard-Pads (Kick C1, Snare D1,
+          Clap D#1, Hihat F#1, Open Hat A#1, Perc B1, Ride D#2). Sonst liegt alles auf C3: ein Simpler
+          mit deinem Kick- oder Hihat-Sample spielt es in Originalhöhe.
+  Synth   Genre wählen (Hard Techno, Techno, Melodic, Trance, Schranz), dann Riff, Bass, Akkorde
+          oder Arp. Die Noten sind in der Tonart deines Sets (Live 12: Scale oben links einschalten,
+          sonst C-Moll). Jeder weitere Klick macht eine neue Variante in einen neuen Slot.
+Ist der markierte Slot belegt, nimmt die Bridge den nächsten freien darunter. Rückgängig mit Cmd+Z.
+
+Deskimon / MIDI-Controller: alle Knöpfe und Umschalter der Bridge sind Live-Parameter. In Live
+Cmd+M drücken (MIDI-Zuweisung), einen Bridge-Knopf anklicken, am Deskimon die Taste drücken,
+Cmd+M wieder aus. Dann legt z. B. eine Deskimon-Taste die Kick, eine andere die Hats 16tel.
+Dafür den Deskimon in Live unter Einstellungen → Link, Tempo & MIDI als Eingang mit "Fernsteuerung"
+einschalten. Mehr in docs/deskimon-midi.md im LOOPVX-Projekt.
+
 Deine Samples aus Google Drive in Live
 --------------------------------------
 Am schnellsten ohne Umweg: "Google Drive für Desktop" (drive.google.com/drive/download) auf dem
@@ -472,6 +537,7 @@ function build(outDir = path.join(ROOT, 'public', 'ableton')) {
     { name: `${FOLDER}/loopvx-net.js`, data: read('loopvx-net.js') },
     { name: `${FOLDER}/loopvx-layout.js`, data: read('loopvx-layout.js') },
     { name: `${FOLDER}/loopvx-live.js`, data: read('loopvx-live.js') },
+    { name: `${FOLDER}/loopvx-patterns.js`, data: read('loopvx-patterns.js') },
     { name: `${FOLDER}/LIES MICH.txt`, data: Buffer.from(README, 'utf8') },
   ];
   fs.mkdirSync(outDir, { recursive: true });

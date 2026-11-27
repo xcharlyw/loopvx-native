@@ -87,7 +87,7 @@ describe('Ableton device files', () => {
     const boxes: Box[] = dev.patcher.boxes;
     const lines: { patchline: { source: [string, number]; destination: [string, number] } }[] = dev.patcher.lines;
     const msgs = boxes.filter((b) => b.box.text?.startsWith('patternctx ')).map((b) => b.box.text!.split(' ')[1]);
-    expect(msgs.sort()).toEqual(['arp', 'bass', 'beat', 'chords', 'clap', 'hats16', 'kick', 'offbeat', 'perc', 'ride', 'riff', 'roll']);
+    expect(msgs.sort()).toEqual(['acid', 'arp', 'bass', 'beat', 'chords', 'clap', 'hats16', 'kick', 'offbeat', 'perc', 'ride', 'riff', 'roll', 'screech']);
     for (const b of boxes.filter((x) => x.box.text?.startsWith('patternctx '))) {
       expect(lines.some((l) => l.patchline.source[0] === b.box.id && l.patchline.destination[0] === 'defer')).toBe(true);
     }

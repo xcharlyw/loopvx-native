@@ -13,8 +13,8 @@ var DRUM_LABEL = { kick: 'Kick 4/4', offbeat: 'Offbeat Hat', hats16: 'Hats 16tel
 
 var GENRES = ['hard-techno', 'techno', 'melodic', 'trance', 'schranz'];
 var GENRE_LABEL = { 'hard-techno': 'Hard Techno', techno: 'Techno', melodic: 'Melodic Techno', trance: 'Trance', schranz: 'Schranz' };
-var SYNTH_KINDS = ['riff', 'bass', 'chords', 'arp'];
-var SYNTH_LABEL = { riff: 'Riff', bass: 'Bass', chords: 'Akkorde', arp: 'Arp' };
+var SYNTH_KINDS = ['riff', 'bass', 'chords', 'arp', 'acid', 'screech'];
+var SYNTH_LABEL = { riff: 'Riff', bass: 'Bass', chords: 'Akkorde', arp: 'Arp', acid: 'Acid', screech: 'Screech' };
 
 var MINOR = [0, 2, 3, 5, 7, 8, 10];
 var MAJOR = [0, 2, 4, 5, 7, 9, 11];
@@ -143,6 +143,31 @@ function synthPattern(genre, kind, root, minor, bars, seed) {
         var hits = g === 'schranz' ? [0.75, 1.75, 2.75, 3.25] : [0.5, 1.5, 2.5, 3.5];
         for (var h = 0; h < hits.length; h++) for (i = 0; i < chord.length; i++) out.push(note(chord[i], b * 4 + hits[h], 0.2, 108));
       }
+    }
+  } else if (kind === 'acid') {
+    // a 303 line: 16ths on root / octave / b3 / b7, rests, accents; a slide = the note holds into the next one (legato glides on a mono synth)
+    var steps = [];
+    for (i = 0; i < 16; i++) steps.push(rand() < 0.72);
+    steps[0] = true;
+    var degs = [0, 0, 0, 7, 2, 0, -1, 0];
+    var line = [];
+    for (i = 0; i < 16; i++) line.push(degs[Math.floor(rand() * degs.length)] + (rand() < 0.18 ? 7 : 0));
+    line[0] = 0;
+    for (b = 0; b < n; b++) {
+      for (i = 0; i < 16; i++) {
+        if (!steps[i]) continue;
+        var slide = rand() < 0.25 && i < 15 && steps[i + 1];
+        out.push(note(degree(base, sc, line[i]), b * 4 + i * 0.25, slide ? 0.3 : 0.14, i % 4 === 2 || rand() < 0.2 ? 120 : 84));
+      }
+    }
+  } else if (kind === 'screech') {
+    // one long high note, from step 6 or 8, held 2-6 beats, back every two bars, with an octave pickup before it
+    var start = rand() < 0.5 ? 6 : 8;
+    var hold = 8 + Math.floor(rand() * 4) * 4;
+    for (b = 0; b < n; b += 2) {
+      var at = b * 4 + start * 0.25;
+      out.push(note(lead, at - 0.25, 0.2, 96));
+      out.push(note(lead + 12, at, Math.min(hold * 0.25, n * 4 - at), 118));
     }
   } else if (kind === 'arp') {
     var shapes = [[0, 2, 4, 7], [0, 4, 2, 7], [0, 7, 4, 2], [0, 2, 4, 2]];

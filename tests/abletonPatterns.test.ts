@@ -62,4 +62,14 @@ describe('Bridge MIDI patterns', () => {
     expect(P.clipName('hats16')).toBe('Hats 16tel');
     expect(P.clipName('riff', 'trance', 'A minor')).toBe('Trance Riff (A minor)');
   });
+
+  it('acid is a 16th line with some slides, screech holds long high notes every two bars', () => {
+    const acid: N[] = P.synthPattern('hard-techno', 'acid', 5, true, 2, 4);
+    expect(acid.length).toBeGreaterThan(10);
+    expect(acid.some((n) => n.duration > 0.25)).toBe(true);
+    const scr: N[] = P.synthPattern('schranz', 'screech', 5, true, 4, 9);
+    const long = scr.filter((n) => n.duration >= 2);
+    expect(long).toHaveLength(2);
+    expect(long[1].time - long[0].time).toBe(8);
+  });
 });

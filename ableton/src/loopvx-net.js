@@ -159,6 +159,8 @@ maxAPI.addHandler('hello', () => {
   if (conf.prompt) maxAPI.outlet('promptset', conf.prompt);
   if (conf.lyrics) maxAPI.outlet('lyricsset', conf.lyrics);
   if (conf.arrPrompt) maxAPI.outlet('arrpromptset', conf.arrPrompt);
+  if (conf.songTheme) maxAPI.outlet('themeset', conf.songTheme);
+  sendIdeas();
   sendMenu();
   void pullTemplates();
   status(conf.key ? 'Bereit.' : 'Vorlagen gehen sofort, auch offline. Für Vocals und Gemini den Plugin-Schlüssel eintragen (App → Optionen → Ableton-Plugins …).');
@@ -495,6 +497,94 @@ maxAPI.addHandler('sendset', async (json) => {
     status(e.message);
   }
 });
+
+// ---------- Songtext page: hook ideas from Gemini (api/lyrics), then onto the Vocals page ----------
+const LANGS = ['de', 'en', 'es', 'pt'];
+const SONG_GENRES = ['hard-techno', 'techno', 'schranz', 'melodic-techno', 'trance'];
+const SONG_LINES = [4, 8, 16];
+let ideas = [];
+let ideaSel = 0;
+let ideasBusy = false;
+maxAPI.addHandler('theme', (...args) => {
+  conf.songTheme = joined(args);
+  save();
+});
+maxAPI.addHandler('slang', (i) => {
+  conf.songLang = LANGS[Math.max(0, Math.min(LANGS.length - 1, Number(i) || 0))];
+});
+maxAPI.addHandler('sgenre', (i) => {
+  conf.songGenre = SONG_GENRES[Math.max(0, Math.min(SONG_GENRES.length - 1, Number(i) || 0))];
+});
+maxAPI.addHandler('slines', (i) => {
+  conf.songLines = SONG_LINES[Math.max(0, Math.min(SONG_LINES.length - 1, Number(i) || 0))];
+});
+/** The ideas in the menu, the chosen one's lines in the text box. */
+function sendIdeas() {
+  maxAPI.outlet('ideamenu', 'clear');
+  if (!ideas.length) maxAPI.outlet('ideamenu', 'append', '(noch keine Ideen: „Ideen“ drücken)');
+  for (const i of ideas) maxAPI.outlet('ideamenu', 'append', i.title);
+  ideaSel = Math.max(0, Math.min(ideas.length - 1, ideaSel));
+  maxAPI.outlet('ideamenu', 'set', ideaSel);
+  maxAPI.outlet('ideatext', ideas.length ? ideas[ideaSel].lines.join(' / ') : '');
+}
+async function askIdeas(more) {
+  if (ideasBusy || needKey()) return;
+  ideasBusy = true;
+  const lines = conf.songLines || 4;
+  status('Gemini schreibt Text-Ideen …');
+  try {
+    const res = await post(
+      '/api/lyrics',
+      {
+        theme: conf.songTheme || '',
+        language: conf.songLang || 'de',
+        genre: conf.songGenre || 'hard-techno',
+        vocalsOnly: conf.vocalsOnly !== false,
+        lines,
+        count: lines <= 4 ? 4 : lines <= 8 ? 3 : 2,
+        avoid: more ? ideas.map((i) => i.title) : [],
+      },
+      90000,
+    );
+    if (res.status !== 200) throw new Error(errorText(res));
+    const got = (JSON.parse(res.body.toString('utf8')).ideas || []).filter((i) => i && i.title && Array.isArray(i.lines) && i.lines.length);
+    if (!got.length) throw new Error('Keine Ideen erhalten, bitte noch einmal.');
+    if (more) ideas = ideas.concat(got);
+    else {
+      ideas = got;
+      ideaSel = 0;
+    }
+    if (more) ideaSel = ideas.length - got.length;
+    sendIdeas();
+    status(`${got.length} Ideen. Im Menü wählen, dann „Übernehmen“ (ersetzt den Text auf der Seite Vocals) oder „Anhängen“.`);
+  } catch (e) {
+    status(e.message);
+  } finally {
+    ideasBusy = false;
+  }
+}
+maxAPI.addHandler('ideas', () => askIdeas(false));
+maxAPI.addHandler('moreideas', () => askIdeas(true));
+maxAPI.addHandler('ideasel', (i) => {
+  if (!ideas.length) return;
+  ideaSel = Math.max(0, Math.min(ideas.length - 1, Number(i) || 0));
+  maxAPI.outlet('ideatext', ideas[ideaSel].lines.join(' / '));
+});
+/** "Übernehmen" (replace) / "Anhängen": the idea's lines into the Vocals page's text, its style prompt into "Stil" when that is empty or on replace. */
+function useIdea(append) {
+  const i = ideas[ideaSel];
+  if (!i) return status('Erst Ideen holen und eine im Menü wählen.');
+  const text = i.lines.join(' / ');
+  const had = (conf.lyrics || '').trim();
+  conf.lyrics = append && had ? `${had} / ${text}` : text;
+  if (i.stylePrompt && (!append || !(conf.prompt || '').trim())) conf.prompt = i.stylePrompt;
+  save();
+  maxAPI.outlet('lyricsset', conf.lyrics);
+  if (conf.prompt) maxAPI.outlet('promptset', conf.prompt);
+  status(`„${i.title}“ liegt auf der Seite Vocals${append && had ? ' (angehängt)' : ''}: dort „Generieren“.`);
+}
+maxAPI.addHandler('ideause', () => useIdea(false));
+maxAPI.addHandler('ideaappend', () => useIdea(true));
 
 // ---------- MIDI page: basic drum and synth clips (no network) ----------
 const PLEN = [1, 2, 4, 8];

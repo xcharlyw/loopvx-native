@@ -134,7 +134,7 @@ export async function POST(req: Request): Promise<Response> {
   }
   const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
   const answer = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
-  const ideas = parseIdeas(extractJson(answer), clamp(body.lines, 2, 8, 4));
+  const ideas = parseIdeas(extractJson(answer), clamp(body.lines, 2, 16, 4));
   if (!ideas.length) return text(502, 'Gemini hat keine brauchbaren Ideen geliefert, bitte nochmal versuchen');
   return new Response(JSON.stringify({ ideas, model }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }

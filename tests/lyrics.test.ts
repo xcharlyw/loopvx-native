@@ -101,6 +101,13 @@ describe('POST /api/lyrics', () => {
     expect((gemini.init!.headers as Record<string, string>)['x-goog-api-key']).toBe('g-key');
   });
 
+  it('keeps all 16 lines of a 16-line idea (it used to cut them at 8)', async () => {
+    const sixteen = Array.from({ length: 16 }, (_, i) => `line ${i + 1}`);
+    setup(JSON.stringify({ ideas: [{ title: 'LONG', genre: 'Rave', lines: sixteen, stylePrompt: 'x' }] }));
+    const body = (await (await POST(request({ lines: 16 }))).json()) as { ideas: { lines: string[] }[] };
+    expect(body.ideas[0].lines).toHaveLength(16);
+  });
+
   it('reports a useless answer', async () => {
     setup('not json');
     expect((await POST(request({}))).status).toBe(502);

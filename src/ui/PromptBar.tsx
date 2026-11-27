@@ -6,12 +6,7 @@ import { uid } from '../lib/project';
 import { NATIVE_TABS } from '../lib/nativeTabs';
 import { errorText, setState, toast, useStore } from '../lib/store';
 import { db } from '../storage/db';
-import { GENRES, ideaText, requestLyrics, type Genre, type LyricIdea } from '../lib/lyrics';
-import { inspirationOf, lyricsFromFile, removeSongText, titleFromText, upsertSongText, type SongText } from '../lib/songTexts';
-import { pickFile } from '../lib/samples';
-import { listSongTextFiles, readSongTextFile, saveSongTextToDrive } from '../lib/songFiles';
-import type { DriveFile } from '../lib/drive';
-import { transcribeSample } from '../lib/transcribe';
+import { GENRES, type Genre } from '../lib/lyrics';
 import { getSession } from '../lib/supabase';
 import { MAX_CALM } from '../lib/vocalCalm';
 import { MAX_SPEAK_CHARS, generateVocal } from '../lib/vocals';
@@ -29,9 +24,8 @@ import { Knob, KnobRow } from './synth/Knob';
 const LENGTHS = [4, 8, 16, 32];
 
 /** Suno-style floating prompt box for AI vocals, same layout as the original web app. */
-type Section = 'text' | 'style' | 'voice';
+type Section = 'style' | 'voice';
 const SECTIONS: { id: Section; label: string }[] = [
-  { id: 'text', label: 'Text-Ideen' },
   { id: 'style', label: 'Stil & Sprache' },
   { id: 'voice', label: 'AI-Stimme' },
 ];
@@ -65,15 +59,6 @@ export function PromptBar() {
   const [gender, setGender] = useState<'male' | 'female' | null>(null);
   const [style, setStyle] = useState<'rap' | 'spoken' | 'sing' | null>(null);
   const [language, setLanguage] = useState<'de' | 'es' | 'en' | 'pt' | null>(null);
-  const [songTexts, setSongTexts] = useState<SongText[]>([]);
-  const [inspo, setInspo] = useState<string[]>([]);
-  const [tOpen, setTOpen] = useState(false);
-  const [tSource, setTSource] = useState<string | null>(null);
-  const [tMode, setTMode] = useState<'vocals' | 'load'>('vocals');
-  const [tText, setTText] = useState('');
-  const [tTitle, setTTitle] = useState('');
-  const [tBusy, setTBusy] = useState(false);
-  const [lineCount, setLineCount] = useState<4 | 8 | 16>(4);
   const [genre, setGenre] = useState<Genre | null>(null);
   const [menu, setMenu] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -82,9 +67,6 @@ export function PromptBar() {
   const [similarity, setSimilarity] = useState(0.9);
   const [seed, setSeed] = useState<number | null>(null);
   const [denoise, setDenoise] = useState(false);
-  const [theme, setTheme] = useState('');
-  const [ideas, setIdeas] = useState<LyricIdea[]>([]);
-  const [ideasBusy, setIdeasBusy] = useState(false);
   const [presets, setPresets] = useState<VocalPreset[]>([]);
   const [presetId, setPresetId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -98,153 +80,12 @@ export function PromptBar() {
     void db.getKv<VocalPreset[]>('vocalPresets').then((p) => setPresets(p ?? []));
   }, []);
   useEffect(() => {
-    void Promise.all([db.getKv<SongText[]>('songTexts'), db.getKv<string[]>('inspoIds')]).then(([list, ids]) => {
-      setSongTexts(list ?? []);
-      setInspo((ids ?? []).filter((id) => (list ?? []).some((t) => t.id === id)));
-    });
-  }, []);
-  useEffect(() => {
     // the chosen voice is remembered, otherwise every restart goes back to the AI voice
     void Promise.all([loadVoices(), db.getKv<string>('voiceId')]).then(([list, chosen]) => {
       setVoices(list);
       if (chosen && list.some((v) => v.id === chosen)) setVoiceId(chosen);
     });
   }, []);
-  // endless ideas: every round asks for new ones and tells Gemini which titles it already showed
-  const moreIdeas = async (fresh: boolean) => {
-    if (ideasBusy) return;
-    if (!(await getSession())) {
-      toast('Bitte zuerst mit Google anmelden.');
-      setState({ panel: 'projects' });
-      return;
-    }
-    setIdeasBusy(true);
-    try {
-      const list = await requestLyrics({
-        theme,
-        language: language ?? 'de',
-        ...(voiceId === null && gender ? { gender } : {}),
-        ...(style ? { style } : {}),
-        ...(genre ? { genre } : {}),
-        ...(inspo.length ? { inspiration: inspirationOf(songTexts, inspo) } : {}),
-        vocalsOnly,
-        lines: lineCount,
-        // longer texts, fewer ideas per round
-        count: lineCount === 4 ? 4 : lineCount === 8 ? 3 : 2,
-        avoid: (fresh ? [] : ideas).map((i) => i.title),
-      });
-      setIdeas((old) => (fresh ? list : [...old, ...list]));
-    } catch (e) {
-      toast(errorText(e), 'error');
-    } finally {
-      setIdeasBusy(false);
-    }
-  };
-  const storeTexts = (list: SongText[], ids: string[]) => {
-    setSongTexts(list);
-    setInspo(ids);
-    void db.setKv('songTexts', list);
-    void db.setKv('inspoIds', ids);
-  };
-  const toggleInspo = (id: string) => storeTexts(songTexts, inspo.includes(id) ? inspo.filter((x) => x !== id) : [...inspo, id]);
-  const toText = async () => {
-    if (!tSource || tBusy) return;
-    setTBusy(true);
-    try {
-      const r = await transcribeSample(tSource);
-      setTText(r.lines.join('\n'));
-      setTTitle(titleFromText(r.lines.join('\n')));
-      if (r.language === 'de' || r.language === 'en' || r.language === 'es' || r.language === 'pt') setLanguage(r.language);
-      toast(`${r.lines.length} Zeilen erkannt: prüf den Text kurz, bevor du ihn speicherst.`);
-      // the transcript is also kept as a text file in Drive (LOOPVX / Songtexte); "Lyrics laden" lists it
-      const title = titleFromText(r.lines.join('\n'));
-      void saveSongTextToDrive(title, r.lines.join('\n')).then(
-        (name) => toast(`„${name}“ liegt in Google Drive unter LOOPVX / Songtexte.`),
-        () => undefined,
-      );
-    } catch (e) {
-      toast(errorText(e), 'error');
-    } finally {
-      setTBusy(false);
-    }
-  };
-  const loadLyrics = async () => {
-    try {
-      const f = await pickFile();
-      if (!f) return;
-      if (f.data.byteLength > 512_000) throw new Error('Die Datei ist zu groß für einen Songtext (max. 500 KB).');
-      const { title, text } = lyricsFromFile(f.name, new TextDecoder().decode(f.data));
-      if (!text) throw new Error('In der Datei steht kein Text. Nimm eine .txt- oder .lrc-Datei.');
-      setTText(text);
-      setTTitle(title);
-      toast(`„${title}“ geladen: ${text.split('\n').filter((l) => l.trim()).length} Zeilen.`);
-    } catch (e) {
-      toast(errorText(e), 'error');
-    }
-  };
-  const [driveTexts, setDriveTexts] = useState<DriveFile[] | null>(null);
-  const [driveBusy, setDriveBusy] = useState(false);
-  const saveToDrive = async () => {
-    if (!tText.trim() || driveBusy) return;
-    setDriveBusy(true);
-    try {
-      const name = await saveSongTextToDrive(tTitle.trim() || titleFromText(tText), tText);
-      setDriveTexts(null);
-      toast(`„${name}“ liegt in Google Drive unter LOOPVX / Songtexte. Unter „Lyrics laden“ kannst du sie wieder wählen.`);
-    } catch (e) {
-      toast(errorText(e), 'error');
-    } finally {
-      setDriveBusy(false);
-    }
-  };
-  const showDriveTexts = async () => {
-    if (driveBusy) return;
-    setDriveBusy(true);
-    try {
-      setDriveTexts(await listSongTextFiles());
-    } catch (e) {
-      toast(errorText(e), 'error');
-    } finally {
-      setDriveBusy(false);
-    }
-  };
-  const loadDriveText = async (f: DriveFile) => {
-    if (driveBusy) return;
-    setDriveBusy(true);
-    try {
-      const { title, text } = lyricsFromFile(f.name, await readSongTextFile(f.id));
-      if (!text) throw new Error('In der Datei steht kein Text.');
-      setTText(text);
-      setTTitle(title);
-      setDriveTexts(null);
-      toast(`„${title}“ geladen: ${text.split('\n').filter((l) => l.trim()).length} Zeilen.`);
-    } catch (e) {
-      toast(errorText(e), 'error');
-    } finally {
-      setDriveBusy(false);
-    }
-  };
-  const openTexts = (mode: 'vocals' | 'load') => {
-    if (tOpen && tMode === mode) setTOpen(false);
-    else {
-      setTMode(mode);
-      setTOpen(true);
-    }
-  };
-  const saveText = () => {
-    if (!tText.trim()) return;
-    const item: SongText = { id: uid(), title: tTitle.trim() || titleFromText(tText), text: tText.trim(), ...(language ? { language } : {}), addedAt: Date.now() };
-    const list = upsertSongText(songTexts, item);
-    const saved = list.find((t) => t.title.toLowerCase() === item.title.toLowerCase());
-    storeTexts(list, saved && !inspo.includes(saved.id) ? [...inspo, saved.id] : inspo);
-    toast(`Songtext „${item.title}“ gespeichert und als Inspiration eingeschaltet.`);
-  };
-  const useIdea = (i: LyricIdea) => {
-    setLyrics(ideaText(i));
-    // spoken in a cloned voice, the style prompt is not needed; for the AI vocal it is the music description
-    if (voiceId === null) setPrompt(i.stylePrompt);
-    toast(`„${i.title}“ übernommen`);
-  };
   const storePresets = (list: VocalPreset[]) => {
     setPresets(list);
     void db.setKv('vocalPresets', list);
@@ -288,6 +129,18 @@ export function PromptBar() {
     setVoiceId(id);
     void db.setKv('voiceId', id);
   };
+  // the AI Songtext tool sent a text ("In AI Vocals"): into the fields, the style prompt only for the AI voice
+  const draft = useStore((st) => st.vocalDraft);
+  useEffect(() => {
+    if (!draft) return;
+    setLyrics(draft.lyrics);
+    if (draft.prompt && voiceId === null) setPrompt(draft.prompt);
+    if (draft.language) setLanguage(draft.language);
+    if (draft.genre) setGenre(draft.genre);
+    setState({ vocalDraft: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft]);
+  const openSongtext = () => setState({ panel: 'songtext', ...(small ? { vocalsOpen: false } : {}) });
 
   if (!open) {
     // A phone with a panel open (e.g. the docked mixer) keeps its small arrangement free of floating buttons.
@@ -297,6 +150,9 @@ export function PromptBar() {
       <View style={[s.fab, s.fabSm, { bottom: 10 + inset }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })} style={s.fabRound}>
           <Sparkle size={18} />
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="AI Songtext" onPress={openSongtext} style={s.fabRound}>
+          <Txt style={[font(700), { color: C.text, fontSize: 16 }]}>✎</Txt>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="AI Vocals" onPress={() => setOpen(true)} style={[s.fabRound, s.fabMain]}>
           <Sparkle size={16} color={C.accentInk} />
@@ -308,6 +164,9 @@ export function PromptBar() {
         <Btn accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })}>
           <Sparkle size={16} />
           AI Arranger
+        </Btn>
+        <Btn accessibilityLabel="AI Songtext" onPress={openSongtext}>
+          ✎ AI Songtext
         </Btn>
         <Btn kind="primary" accessibilityLabel="AI Vocals" onPress={() => setOpen(true)}>
           <Sparkle size={16} color={C.accentInk} />
@@ -437,6 +296,11 @@ export function PromptBar() {
             value={lyrics}
             onChangeText={setLyrics}
           />
+          <View style={[s.row, { marginTop: 6 }]}>
+            <Chip variant="ghost" onPress={openSongtext}>
+              ✎ AI Songtext: Ideen, Text aus Vocals, Lyrics laden
+            </Chip>
+          </View>
           {voiceId !== null && (lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS * 0.8 && (
             <Txt style={[s.small, (lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS && { color: C.danger }]}>
               {(lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS
@@ -535,119 +399,6 @@ export function PromptBar() {
             </Pressable>
           ))}
         </View>
-        {section === 'text' && (
-          <>
-            <View style={s.row}>
-              <TextInput style={[s.input, s.textInput]} placeholder="Thema für Text-Ideen (optional), z. B. Hitze, Nacht, Kontrolle" placeholderTextColor={C.dim} value={theme} onChangeText={setTheme} />
-              <Btn onPress={() => void moreIdeas(true)} disabled={ideasBusy}>
-                {ideasBusy ? 'denkt …' : 'Text-Ideen'}
-              </Btn>
-              {ideas.length > 0 && (
-                <Btn onPress={() => void moreIdeas(false)} disabled={ideasBusy}>
-                  Mehr Ideen
-                </Btn>
-              )}
-            </View>
-            <View style={s.row}>
-              <Txt style={s.small}>Textlänge:</Txt>
-              {([4, 8, 16] as const).map((n) => (
-                <Chip key={n} variant={lineCount === n ? 'on' : 'ghost'} onPress={() => setLineCount(n)}>
-                  {`${n} Zeilen`}
-                </Chip>
-              ))}
-            </View>
-            <View style={s.row}>
-              <Txt style={s.small}>Songtexte:</Txt>
-              <Chip variant={tOpen && tMode === 'vocals' ? 'on' : 'ghost'} onPress={() => openTexts('vocals')}>
-                Text aus Vocals
-              </Chip>
-              <Chip variant={tOpen && tMode === 'load' ? 'on' : 'ghost'} onPress={() => openTexts('load')}>
-                Lyrics laden
-              </Chip>
-              {songTexts.length > 0 && <Txt style={s.small}>{`${songTexts.length} gespeichert, ${inspo.length} als Inspiration an`}</Txt>}
-            </View>
-            {tOpen && (
-              <View style={s.lyrics}>
-                {tMode === 'vocals' ? (
-                    <View>
-                    <Txt style={s.small}>Wandelt Gesang oder Rap in Text um. Wähle ein Sample oder nimm direkt auf. Den Text kannst du prüfen, als Songtext speichern und als Inspiration für die Text-Ideen verwenden (die KI übernimmt nur den Stil, keine Zeilen).</Txt>
-                    <View style={s.row}>
-                      <RecordButton hidePlace onSaved={(x) => setTSource(x.id)} />
-                    </View>
-                    <SamplePicker samples={samples} value={tSource} onChange={setTSource} />
-                    <View style={s.row}>
-                      <Btn kind="primary" onPress={() => void toText()} disabled={!tSource || tBusy}>
-                        {tBusy ? 'hört zu …' : 'In Text umwandeln'}
-                      </Btn>
-                  </View>
-                  </View>
-                ) : (
-                  <View>
-                    <Txt style={s.small}>Lade einen Songtext als Datei (.txt, .lrc mit Zeitstempeln geht auch) oder füg ihn unten ein. Dann kannst du ihn als Songtext speichern, als Inspiration für die Text-Ideen nutzen oder direkt ins Textfeld übernehmen.</Txt>
-                    <View style={s.row}>
-                      <Btn kind="primary" onPress={() => void loadLyrics()}>
-                        Textdatei wählen
-                      </Btn>
-                      <Btn onPress={() => void showDriveTexts()} disabled={driveBusy}>
-                        Aus Google Drive
-                      </Btn>
-                    </View>
-                    {driveTexts && (
-                      <View>
-                        <Txt style={s.small}>{driveTexts.length ? 'Google Drive › LOOPVX › Songtexte:' : 'In LOOPVX / Songtexte liegt noch keine Datei. Wandle Vocals in Text um und speichere sie in Drive.'}</Txt>
-                        {driveTexts.map((f) => (
-                          <Chip key={f.id} onPress={() => void loadDriveText(f)}>
-                            {f.name}
-                          </Chip>
-                        ))}
-                      </View>
-                    )}
-                  </View>
-                )}
-                {(tText !== '' || tMode === 'load') && (
-                  <View>
-                    <TextInput style={[s.input, s.textInput, { minHeight: Math.max(90, textHeight(tText)), maxHeight: 320, textAlignVertical: 'top' }]} multiline placeholder={tMode === 'load' ? 'Songtext hier einfügen' : 'Erkannter Text'} placeholderTextColor={C.dim} value={tText} onChangeText={setTText} />
-                    <TextInput style={[s.input, s.textInput, { marginTop: 6 }]} placeholder="Titel" placeholderTextColor={C.dim} value={tTitle} onChangeText={setTTitle} />
-                    <View style={s.row}>
-                      <Chip variant="solid" onPress={saveText}>
-                        Als Songtext speichern
-                      </Chip>
-                      <Chip onPress={() => setLyrics(tText)}>Ins Textfeld</Chip>
-                      <Chip onPress={() => void saveToDrive()}>{driveBusy ? 'speichert …' : 'Als Textdatei in Drive speichern'}</Chip>
-                    </View>
-                  </View>
-                )}
-                {songTexts.map((t) => (
-                  <View key={t.id} style={s.idea}>
-                    <Txt style={s.ideaTitle}>{t.title}</Txt>
-                    <Txt style={s.ideaLines} numberOfLines={3}>
-                      {t.text}
-                    </Txt>
-                    <View style={s.row}>
-                      <Chip variant={inspo.includes(t.id) ? 'on' : 'ghost'} onPress={() => toggleInspo(t.id)}>
-                        {inspo.includes(t.id) ? '✓ Inspiration' : 'Als Inspiration'}
-                      </Chip>
-                      <Chip onPress={() => setLyrics(t.text)}>Ins Textfeld</Chip>
-                      <Chip onPress={() => storeTexts(removeSongText(songTexts, t.id), inspo.filter((x) => x !== t.id))}>Löschen</Chip>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            )}
-            {ideas.map((i) => (
-              <View key={i.title + i.lines[0]} style={s.idea}>
-                <Txt style={s.ideaTitle}>{`${i.title}${i.genre ? ` · ${i.genre}` : ''}`}</Txt>
-                <Txt style={s.ideaLines}>{i.lines.join('\n')}</Txt>
-                <View style={s.row}>
-                  <Chip variant="solid" onPress={() => useIdea(i)}>
-                    Übernehmen
-                  </Chip>
-                  <Chip onPress={() => setIdeas((old) => old.filter((x) => x !== i))}>Weg</Chip>
-                </View>
-              </View>
-            ))}
-          </>
-        )}
         {section === 'style' && (
           <>
             <View style={s.row}>

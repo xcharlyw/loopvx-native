@@ -61,6 +61,7 @@ import { initSocial, openChatWith, watchSocialAuth } from '../lib/social';
 import { CallDock } from './CallDock';
 import { IncomingCall } from './IncomingCall';
 import { CommunityPanel } from './CommunityPanel';
+import { SongtextPanel } from './SongtextPanel';
 
 const getStateBrowserW = () => getState().browserW;
 
@@ -86,6 +87,7 @@ function panelBody(panel: Panel) {
       {panel === 'notefx' && <NoteFxPanel />}
       {panel === 'automation' && <AutomationPanel />}
       {panel === 'arranger' && <ArrangerPanel />}
+      {panel === 'songtext' && <SongtextPanel />}
       {panel === 'markers' && <MarkersPanel />}
       {panel === 'shortcuts' && <ShortcutsPanel />}
       {panel === 'menu' && <MenuPanel />}

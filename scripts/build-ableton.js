@@ -54,7 +54,7 @@ function common(p, width, area = width) {
   p.wire('plugin', 'plugout', 1, 1);
 
   p.obj('node', 'node.script loopvx-net.js @autostart 1 @watch 0', [20, 200, 330, 22], 1, 2);
-  p.obj('nroute', 'route ready status place layout keyset promptset lyricsset arrpromptset tplmenu tplscan tplensure projmenu placeclip', [20, 240, 820, 22], 1, 14);
+  p.obj('nroute', 'route ready status place layout keyset promptset lyricsset arrpromptset tplmenu tplscan tplensure projmenu placeclip ideamenu ideatext themeset', [20, 240, 960, 22], 1, 17);
   p.obj('js', 'js loopvx-live.js', [620, 200, 120, 22], 1, 1);
   p.obj('defer', 'deferlow', [620, 170, 60, 22], 1, 1);
   p.wire('defer', 'js');
@@ -108,11 +108,11 @@ function common(p, width, area = width) {
   p.wire('pkeyset', 'keyfield');
 
   // node is up: ask for the saved texts (and re-send the Live parameters, which were output before node listened)
-  // outlets right to left: 6 hello, 5 Ziel, 4 Länge, 3 Genre, 2 Takte, 1 Nur Vocals, 0 the page
-  p.obj('readyt', 't b b b b b b b', [20, 280, 110, 22], 1, 7);
+  // outlets right to left: 9 hello, 8 Zeilen, 7 Text-Genre, 6 Sprache, 5 Ziel, 4 Länge, 3 Genre, 2 Takte, 1 Nur Vocals, 0 the page
+  p.obj('readyt', 't b b b b b b b b b b', [20, 280, 150, 22], 1, 10);
   p.wire('nroute', 'readyt', 0);
   p.msg('hello', 'hello', [20, 310, 40, 22]);
-  p.wire('readyt', 'hello', 6);
+  p.wire('readyt', 'hello', 9);
   p.wire('hello', 'node');
 }
 
@@ -125,7 +125,7 @@ function bridgeDevice() {
   const W = 520;
   const p = patch();
   common(p, W);
-  const pages = { v: [], a: [], t: [], p: [], m: [] };
+  const pages = { v: [], s: [], a: [], t: [], p: [], m: [] };
   let page = 'v';
   // a box of the current page: a scripting name (live.* keep their parameter name) and hidden unless it is on the first page
   const on = (extra = {}) => {
@@ -138,7 +138,7 @@ function bridgeDevice() {
   const button = (id, text, pres, rect) => ui(id, rect, 1, 2, 'live.text', pres, Object.assign({ text, texton: text, mode: 0 }, param(text, text.slice(0, 8), 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
 
   p.comment('title', 'LOOPVX BRIDGE', [8, 2, 110, 16], { textcolor: LIME, fontface: 1 });
-  p.obj('pagetab', null, [700, 360, 240, 18], 1, 3, 'live.tab', [150, 2, 362, 16], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Seite', 'Seite', 2, { parameter_enum: ['Vocals', 'Arranger', 'Vorlagen', 'Projekte', 'MIDI'], parameter_mmax: 4, parameter_initial: [0], parameter_initial_enable: 1 })));
+  p.obj('pagetab', null, [700, 360, 240, 18], 1, 3, 'live.tab', [150, 2, 362, 16], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Seite', 'Seite', 2, { parameter_enum: ['Vocals', 'Songtext', 'Arranger', 'Vorlagen', 'Projekte', 'MIDI'], parameter_mmax: 5, parameter_initial: [0], parameter_initial_enable: 1 })));
 
   // ---------- Vocals ----------
   page = 'v';
@@ -181,6 +181,57 @@ function bridgeDevice() {
   p.obj('pplace', 'prepend place', [460, 280, 90, 22]);
   p.wire('nroute', 'pplace', 2);
   p.wire('pplace', 'defer');
+
+  // ---------- Songtext: hook ideas from Gemini, onto the Vocals page (Karl: "a song text tool of its own, for the overview") ----------
+  page = 's';
+  label('ltheme', 'Thema (optional)', [8, 20, 120, 14]);
+  ui('theme', [2600, 300, 260, 30], 1, 4, 'textedit', [8, 34, 290, 26], { keymode: 0, wordwrap: 1, fontsize: 10, outputmode: 1 });
+  p.obj('ptheme', 'prepend theme', [2600, 340, 90, 22]);
+  p.wire('theme', 'ptheme');
+  p.wire('ptheme', 'node');
+  p.obj('pthemeset', 'prepend set', [2700, 340, 70, 22]);
+  p.wire('nroute', 'pthemeset', 16);
+  p.wire('pthemeset', 'theme');
+  ui('slang', [2600, 380, 290, 18], 1, 3, 'live.tab', [8, 64, 290, 16], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Sprache', 'Sprache', 2, { parameter_enum: ['Deutsch', 'Englisch', 'Spanisch', 'Portug.'], parameter_mmax: 3, parameter_initial: [0], parameter_initial_enable: 1 })));
+  p.obj('pslang', 'prepend slang', [2600, 405, 90, 22]);
+  p.wire('slang', 'pslang');
+  p.wire('pslang', 'node');
+  ui('ideamenu', [2600, 440, 290, 18], 1, 3, 'umenu', [8, 84, 290, 18], { fontsize: 10, items: ['(noch keine Ideen)'] });
+  p.obj('pideasel', 'prepend ideasel', [2600, 465, 90, 22]);
+  p.wire('ideamenu', 'pideasel', 0);
+  p.wire('pideasel', 'node');
+  p.wire('nroute', 'ideamenu', 14);
+  ui('ideatext', [2600, 500, 214, 40], 1, 4, 'textedit', [8, 106, 214, 38], { keymode: 1, wordwrap: 1, fontsize: 9, outputmode: 1, readonly: 1 });
+  p.obj('pideatext', 'prepend set', [2820, 500, 70, 22]);
+  p.wire('nroute', 'pideatext', 15);
+  p.wire('pideatext', 'ideatext');
+  ui('sgenre', [2900, 300, 100, 18], 1, 3, 'live.menu', [306, 20, 100, 16], param('Text-Genre', 'Genre', 2, { parameter_enum: ['Hard Techno', 'Techno', 'Schranz', 'Melodic Techno', 'Trance'], parameter_mmax: 4, parameter_initial: [0], parameter_initial_enable: 1 }));
+  p.obj('psgenre', 'prepend sgenre', [2900, 325, 90, 22]);
+  p.wire('sgenre', 'psgenre');
+  p.wire('psgenre', 'node');
+  ui('slines', [3000, 300, 100, 18], 1, 3, 'live.tab', [410, 20, 102, 16], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Zeilen', 'Zeilen', 2, { parameter_enum: ['4', '8', '16'], parameter_mmax: 2, parameter_initial: [0], parameter_initial_enable: 1 })));
+  p.obj('pslines', 'prepend slines', [3000, 325, 90, 22]);
+  p.wire('slines', 'pslines');
+  p.wire('pslines', 'node');
+  const send = (id, text, msg, pres, rect, before) => {
+    button(id, text, pres, rect);
+    p.msg(`${id}msg`, msg, [rect[0], rect[1] + 50, 80, 22]);
+    if (before) {
+      // the theme field sends its text first (a textedit only outputs on a bang or Return)
+      p.obj(`${id}t`, 't b b', [rect[0], rect[1] + 25, 40, 22], 1, 2);
+      p.wire(id, `${id}t`);
+      p.wire(`${id}t`, 'theme', 1);
+      p.wire(`${id}t`, `${id}msg`, 0);
+    } else p.wire(id, `${id}msg`);
+    p.wire(`${id}msg`, 'node');
+  };
+  send('ideasbtn', 'Ideen', 'ideas', [306, 40, 100, 22], [2900, 400, 100, 20], true);
+  send('moreideas', 'Mehr Ideen', 'moreideas', [410, 40, 102, 22], [3020, 400, 100, 20], true);
+  send('ideause', 'Übernehmen', 'ideause', [226, 106, 72, 18], [2900, 500, 100, 20]);
+  send('ideaappend', 'Anhängen', 'ideaappend', [226, 126, 72, 18], [3020, 500, 100, 20]);
+  p.wire('readyt', 'slang', 6);
+  p.wire('readyt', 'sgenre', 7);
+  p.wire('readyt', 'slines', 8);
 
   // ---------- Arranger ----------
   page = 'a';
@@ -303,11 +354,11 @@ function bridgeDevice() {
   p.wire('readyt', 'mtarget', 5);
 
   // ---------- page switch ----------
-  p.obj('pagesel', 'sel 0 1 2 3 4', [700, 385, 100, 22], 2, 6);
+  p.obj('pagesel', 'sel 0 1 2 3 4 5', [700, 385, 110, 22], 2, 7);
   p.wire('pagetab', 'pagesel');
-  p.wire('pagesel', 'projscanmsg', 3); // opening the page looks for projects
+  p.wire('pagesel', 'projscanmsg', 4); // opening the page looks for projects
   p.obj('thisp', 'thispatcher', [700, 470, 80, 22], 1, 2);
-  const keys = ['v', 'a', 't', 'p', 'm'];
+  const keys = ['v', 's', 'a', 't', 'p', 'm'];
   keys.forEach((k, i) => {
     const text = keys.flatMap((o) => pages[o].map((n) => `script ${o === k ? 'show' : 'hide'} ${n}`)).join(', ');
     p.msg(`page_${k}`, text, [700 + i * 90, 420, 80, 22]);
@@ -417,10 +468,12 @@ function zip(entries) {
 const README = `LOOPVX Bridge für Ableton Live (Max for Live)
 ============================================
 
-Ein Gerät für Live 12 Suite (Max for Live), Mac, mit fünf Seiten (oben umschalten):
+Ein Gerät für Live 12 Suite (Max for Live), Mac, mit sechs Seiten (oben umschalten):
 
   Vocals     erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur, auf der die
              Bridge liegt (an die Abspielposition, Arrangement).
+  Songtext   Gemini schreibt Hook-Ideen (Thema, Sprache, Genre, 4/8/16 Zeilen); eine Idee mit
+             "Übernehmen" oder "Anhängen" auf die Seite Vocals legen.
   Arranger   Gemini plant den Aufbau (Intro, Build-up, Drops, Break, Outro) und die Bridge kopiert
              deine Session-Loops ins Arrangement, mit Locators.
   Vorlagen   bis zu 20 deiner fertigen Arrangements als Vorlage, neue Projekte danach bauen.
@@ -446,6 +499,16 @@ Seite "Vocals": "Stil" beschreiben (z. B. dunkle Frauenstimme, Rave-Hook, hallig
 den Text, Länge wählen, "Generieren". Tempo und Tonart nimmt die Bridge aus deinem Live-Set.
 Nach bis zu 2 Minuten liegt der Vocal an der Abspielposition (auf den Takt gerundet). Die
 Dateien landen in Musik/LOOPVX/AI Vocals. Es zählen deine ElevenLabs-Credits wie in der App.
+
+Songtext
+--------
+Seite "Songtext": optional ein Thema (z. B. Hitze, Nacht, Kontrolle), Sprache, Genre und Länge
+wählen, "Ideen". Gemini schreibt 2 bis 4 Hook-Ideen, jede mit passendem Stil. Im Menü eine wählen
+(die Zeilen stehen darunter), dann "Übernehmen" (ersetzt Text und Stil auf der Seite Vocals) oder
+"Anhängen" (hängt die Zeilen an den Text dort an, z. B. Hook + Strophe). "Mehr Ideen" holt neue,
+ohne die alten zu wiederholen. Danach auf der Seite Vocals "Generieren". Braucht den Plugin-Schlüssel.
+Den ganzen Song schreiben, Text aus Vocals umwandeln und Songtexte speichern geht in der App:
+AI Songtext.
 
 Arranger
 --------

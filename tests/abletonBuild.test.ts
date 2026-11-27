@@ -55,12 +55,12 @@ describe('Ableton device files', () => {
     });
   }
 
-  it('switches five pages: every page box has a scripting name, only the Vocals page shows at first, each page message shows its own boxes and hides the rest', () => {
+  it('switches six pages: every page box has a scripting name, only the Vocals page shows at first, each page message shows its own boxes and hides the rest', () => {
     const dev = devices.bridge;
     const boxes: Box[] = dev.patcher.boxes;
     const byName = new Map(boxes.map((b) => [(b.box as { varname?: string }).varname, b.box as { hidden?: number; varname?: string }]));
     const pages: Record<string, string[]> = dev.pages;
-    expect(Object.keys(pages)).toEqual(['v', 'a', 't', 'p', 'm']);
+    expect(Object.keys(pages)).toEqual(['v', 's', 'a', 't', 'p', 'm']);
     for (const [k, names] of Object.entries(pages)) {
       expect(names.length).toBeGreaterThan(3);
       for (const n of names) {
@@ -93,7 +93,7 @@ describe('Ableton device files', () => {
     }
     for (const t of ['mgenre', 'mlen', 'mtarget']) expect(lines.some((l) => l.patchline.source[0] === 'readyt' && l.patchline.destination[0] === t)).toBe(true);
     const readyHello = lines.find((l) => l.patchline.source[0] === 'readyt' && l.patchline.destination[0] === 'hello')!;
-    expect(readyHello.patchline.source[1]).toBe(6); // hello first (a trigger fires right to left)
+    expect(readyHello.patchline.source[1]).toBe(9); // hello first (a trigger fires right to left)
   });
 
   it('keeps the Live-side scripts in ES5 (Max\'s classic [js])', () => {

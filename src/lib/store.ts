@@ -13,11 +13,12 @@ import { DEFAULT_REC_SETTINGS, clampRecSettings, type RecSettings } from './reco
 import type { WinRect } from './windows';
 import type { BrowserCat } from './browser';
 import { cleanUserPresets, type UserDevicePreset } from './userPresets';
+import type { VocalDraft } from './songtext';
 
 export type View = 'arrange' | 'session';
 /** Size of the open panel: full, half (docked below, the arrangement stays usable) or only its title bar. */
 export type SheetSize = 'full' | 'half' | 'bar';
-export type Panel = 'none' | 'library' | 'mixer' | 'projects' | 'clip' | 'track' | 'export' | 'piano' | 'instrument' | 'devices' | 'notefx' | 'automation' | 'arranger' | 'markers' | 'shortcuts' | 'menu' | 'slice' | 'record' | 'midi' | 'eleven' | 'community' | 'plugins';
+export type Panel = 'none' | 'library' | 'mixer' | 'projects' | 'clip' | 'track' | 'export' | 'piano' | 'instrument' | 'devices' | 'notefx' | 'automation' | 'arranger' | 'markers' | 'shortcuts' | 'menu' | 'slice' | 'record' | 'midi' | 'eleven' | 'community' | 'plugins' | 'songtext';
 /** Tabs of the Community panel. */
 export type CommunityTab = 'chats' | 'samples' | 'people';
 
@@ -71,6 +72,8 @@ export interface AppState {
   multiSelect: boolean;
   /** The AI Vocals sheet (PromptBar) is open. */
   vocalsOpen: boolean;
+  /** A song text the AI Songtext tool sent to AI Vocals ("In AI Vocals"); the PromptBar takes it into its fields. */
+  vocalDraft: VocalDraft | null;
   /** Ableton's automation mode (A): every track shows a curve over its clips, and touches edit the curve instead of the clips. */
   autoMode: boolean;
   /** Ableton's draw mode (B): a drag over an automation curve draws the line freehand instead of moving points. */
@@ -148,6 +151,7 @@ let state: AppState = {
   extraHead: null,
   multiSelect: false,
   vocalsOpen: false,
+  vocalDraft: null,
   autoMode: false,
   drawMode: false,
   windows: [],

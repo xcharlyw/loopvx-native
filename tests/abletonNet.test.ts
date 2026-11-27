@@ -28,6 +28,11 @@ describe('Ableton devices, network side', () => {
           res.writeHead(401);
           return res.end('Plugin-Schlüssel ungültig');
         }
+        if (req.url === '/api/lyrics') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          const n = (body.avoid as string[]).length;
+          return res.end(JSON.stringify({ ideas: [{ title: `HEAT ${n}`, genre: 'Hard Techno', lines: ['Feel the heat', 'Burn the night'], stylePrompt: 'dark female rave hook' }, { title: `NIGHT ${n}`, genre: 'Hard Techno', lines: ['Into the night', 'Lose control'], stylePrompt: 'cold whisper' }] }));
+        }
         if (req.url === '/api/vocals') {
           res.writeHead(200, { 'Content-Type': 'audio/mpeg' });
           return res.end(Buffer.from('ID3fake-mp3'));
@@ -145,6 +150,31 @@ describe('Ableton devices, network side', () => {
     expect(String(last('status')![1])).toBe('Vorlage „T19“ gelöscht.');
   });
 
+  it('Songtext page: ideas from Gemini with theme, language, genre and length, then onto the Vocals page (replace or append)', async () => {
+    handlers.theme('text', 'Hitze');
+    handlers.slang(1); // Englisch
+    handlers.sgenre(2); // Schranz
+    handlers.slines(1); // 8 lines
+    let since = outlets.length;
+    await handlers.ideas();
+    const req = seen.filter((x) => x.url === '/api/lyrics').pop()!;
+    expect(req.key).toBe(KEY);
+    expect(req.body).toMatchObject({ theme: 'Hitze', language: 'en', genre: 'schranz', lines: 8, count: 3, avoid: [] });
+    expect(outlets.slice(since).filter((o) => o[0] === 'ideamenu').map((o) => o.slice(1).join(' '))).toEqual(['clear', 'append HEAT 0', 'append NIGHT 0', 'set 0']);
+    expect(last('ideatext')).toEqual(['ideatext', 'Feel the heat / Burn the night']);
+    handlers.ideasel(1);
+    expect(last('ideatext')).toEqual(['ideatext', 'Into the night / Lose control']);
+    handlers.ideause();
+    expect(last('lyricsset')).toEqual(['lyricsset', 'Into the night / Lose control']);
+    expect(last('promptset')).toEqual(['promptset', 'cold whisper']);
+    since = outlets.length;
+    await handlers.moreideas();
+    expect(seen.filter((x) => x.url === '/api/lyrics').pop()!.body.avoid).toEqual(['HEAT 0', 'NIGHT 0']);
+    expect(outlets.slice(since).filter((o) => o[0] === 'ideamenu').map((o) => o.slice(1).join(' '))).toContain('set 2');
+    handlers.ideaappend();
+    expect(last('lyricsset')).toEqual(['lyricsset', 'Into the night / Lose control / Feel the heat / Burn the night']);
+    expect(last('promptset')).toEqual(['promptset', 'cold whisper']); // appending keeps the style
+  });
   it('shows the server\'s refusal of a wrong key', async () => {
     handlers.key('text', `lvx_${'ef'.repeat(24)}`);
     const since = outlets.length;
@@ -187,4 +217,5 @@ describe('Ableton devices, network side', () => {
     expect(d.notes[0].pitch).toBe(42);
     expect(seen.length).toBe(before); // no request
   });
+
 });

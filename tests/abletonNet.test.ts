@@ -152,4 +152,15 @@ describe('Ableton devices, network side', () => {
     for (let i = 0; i < 200 && !outlets.slice(since).some((o) => o[0] === 'status' && /401/.test(String(o[1]))); i++) await new Promise((r) => setTimeout(r, 10));
     expect(outlets.slice(since).map((o) => String(o[1])).join(' | ')).toMatch(/Server 401: Plugin-Schlüssel ungültig/);
   });
+
+  it('says in German when the server cannot be reached', async () => {
+    const real = process.env.LOOPVX_BASE;
+    server.close();
+    const since = outlets.length;
+    handlers.key('text', KEY);
+    handlers.vocal(JSON.stringify({ track: 'Vox', midi: false, tempo: 155, bpb: 4, time: 0 }));
+    for (let i = 0; i < 200 && !outlets.slice(since).some((o) => o[0] === 'status' && /erreichbar|Verbindung/.test(String(o[1]))); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(outlets.slice(since).map((o) => String(o[1])).join(' | ')).toMatch(/Der LOOPVX-Server ist gerade nicht erreichbar/);
+    process.env.LOOPVX_BASE = real;
+  });
 });

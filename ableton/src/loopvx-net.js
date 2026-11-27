@@ -125,7 +125,7 @@ maxAPI.addHandler('hello', () => {
   if (conf.lyrics) maxAPI.outlet('lyricsset', conf.lyrics);
   if (conf.arrPrompt) maxAPI.outlet('arrpromptset', conf.arrPrompt);
   sendMenu();
-  status(conf.key ? 'Bereit.' : 'Plugin-Schlüssel eintragen (App → Optionen → Ableton-Plugins …).');
+  status(conf.key ? 'Bereit.' : 'Aufbau-Vorlagen gehen sofort, auch offline. Für Gemini und AI Vocals den Plugin-Schlüssel eintragen (App → Optionen → Ableton-Plugins …).');
 });
 
 // ---------- AI Vocals ----------
@@ -179,7 +179,9 @@ maxAPI.addHandler('done', (made, total) => {
   status(m ? `${m} Clips angelegt. ${lastSummary}` : 'Live hat keine Clips angelegt (Session-Clips nötig, Live 11 oder neuer).');
 });
 maxAPI.addHandler('arrange', async (json) => {
-  if (busy || needKey()) return;
+  if (busy) return;
+  // Without a key (or offline) there is no Gemini, but the club default still arranges the loops.
+  const online = /^lvx_[0-9a-f]{48}$/.test(conf.key || '');
   let ctx;
   try {
     ctx = JSON.parse(String(json));
@@ -190,11 +192,11 @@ maxAPI.addHandler('arrange', async (json) => {
   const playing = tracks.filter((t) => t.role && t.clipBeats > 0);
   if (!playing.length) return status('Keine Loops gefunden: leg pro Spur einen Clip in die Session (am besten in die ausgewählte Szene).');
   busy = true;
-  status('Gemini plant den Aufbau …');
+  status(online ? 'Gemini plant den Aufbau …' : 'Ohne Plugin-Schlüssel: Standard-Clubaufbau …');
   try {
     let sections = null;
-    let summary = '';
-    try {
+    let summary = online ? '' : 'Standard-Aufbau (ohne Gemini).';
+    if (online) try {
       const res = await post(
         '/api/arrange',
         {

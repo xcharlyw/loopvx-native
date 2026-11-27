@@ -373,7 +373,9 @@ Session legen und noch einmal "Mit Vorlage bauen": die Loops landen genau in den
 in der Vorlage (Spuren mit gleichem Namen, sonst gleicher Rolle, z. B. Hats = Top Loop).
 Instrumente, Effekte und Mixer kann ein Max-for-Live-Gerät nicht kopieren: dafür in Live
 Datei → "Live-Set als Vorlage speichern" benutzen, beides zusammen geht gut.
-Gespeichert in ~/Library/Application Support/LOOPVX/ableton.json.
+Vorlagen brauchen weder Internet noch Plugin-Schlüssel: Speichern, Bauen und Löschen laufen nur
+auf deinem Mac. Gespeichert in ~/Library/Application Support/LOOPVX/ableton.json.
+(Ohne Internet nimmt auch "Arrangieren" einen Standard-Aufbau statt Gemini.)
 
 Wenn etwas nicht geht
 ---------------------

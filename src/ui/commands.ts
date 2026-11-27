@@ -143,6 +143,7 @@ export const COMMANDS: Command[] = [
   { id: 'stems', label: 'Tune in Stems trennen …', group: 'Datei', keys: [], run: () => void startStemSeparation() },
   { id: 'export', label: 'Audio exportieren …', group: 'Datei', separator: true, keys: [{ letter: 'r', mod: true, shift: true }], run: () => setState({ panel: 'export' }) },
   { id: 'abletonExport', label: 'Für Ableton exportieren', group: 'Datei', keys: [], enabled: () => getState().project.tracks.some((t) => t.clips.length > 0), run: () => void exportForAbleton() },
+  { id: 'abletonDrive', label: 'Für Ableton in Google Drive speichern', group: 'Datei', keys: [], enabled: () => getState().project.tracks.some((t) => t.clips.length > 0), run: () => void exportForAbleton('drive') },
 
   // Bearbeiten
   { id: 'undo', label: 'Rückgängig', group: 'Bearbeiten', keys: [{ letter: 'z', mod: true }], run: undo },

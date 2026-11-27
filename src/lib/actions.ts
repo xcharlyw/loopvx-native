@@ -18,6 +18,7 @@ import { detectTempo, snapTempo, toMono, type TempoGuess } from '../audio/tempo'
 import { withSamplerSample } from '../audio/presets';
 import { readMidiFile, writeMidiFile } from './midi';
 import { clipNotes, exportableTracks, hasEffects, liveColor, midiTrackNotes, projectInfoText, readmeText, samplerFileName, samplerSample, trackFileName, wavInfo, wetProject } from './abletonExport';
+import { saveExportToDrive, type ExportFile } from './abletonDrive';
 import { ZipParts, joinParts } from './zipParts';
 import { startProgress } from './exportProgressRun';
 import { buildLiveSet, type AlsTrack } from './als/liveSet';
@@ -623,7 +624,11 @@ export async function exportStems() {
  * and the closest Live device. A track that cannot be rendered is left out and named in the info file, it does not stop the rest.
  * The ZIP is written in chunks without compression so a long project does not need its size twice in memory.
  */
-export async function exportForAbleton() {
+/**
+ * The Ableton Live project of the open project: as a ZIP to save (`'zip'`), or written into Google Drive as LOOPVX/Ableton/<name> Project
+ * (`'drive'`), where Google Drive for desktop puts it on the Mac and the LOOPVX Bridge opens it in Live (Karl: "import my LOOPVX projects").
+ */
+export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
   const { samples } = getState();
   const project = withoutReferences(thawProject(getState().project));
   const tracks = exportableTracks(project);
@@ -641,6 +646,8 @@ export async function exportForAbleton() {
   const bar = startProgress('Ableton-Export', tracks.length + wetCount + Math.max(1, tracks.length * 0.6) + 0.5);
   try {
     const zip = new ZipParts();
+    const driveFiles: ExportFile[] = [];
+    const sink = target === 'drive' ? { add: (path: string, data: Uint8Array) => void driveFiles.push({ path, data }) } : zip;
     const listed: { track: (typeof tracks)[number]; file: string }[] = [];
     const alsTracks: AlsTrack[] = [];
     const now = Math.floor(Date.now() / 1000);
@@ -656,14 +663,14 @@ export async function exportForAbleton() {
       await bar.step(`Spur ${i + 1} von ${tracks.length}: ${track.name}`);
       const base = { name: track.name, color: liveColor(i), volume: track.volume, pan: track.fx?.pan ?? 0, sends: [track.fx?.reverb ?? 0, track.fx?.delay ?? 0] as [number, number] };
       const addAudio = (file: string, wav: Uint8Array, name: string, clips: { start: number; length: number }[], extra: Partial<AlsTrack> = {}) => {
-        zip.add(`${folder}/Samples/Imported/${file}`, wav);
+        sink.add(`${folder}/Samples/Imported/${file}`, wav);
         const { frames, sampleRate } = wavInfo(wav);
         alsTracks.push({ ...base, ...extra, name, audio: { relPath: `Samples/Imported/${file}`, bytes: wav.byteLength, frames, sampleRate, modDate: now, totalBars: bars, clips } });
       };
       try {
         if (trackKind(track) === 'midi') {
           const file = trackFileName(i, track.name, 'mid');
-          zip.add(`${folder}/MIDI/${file}`, writeMidiFile(midiTrackNotes(track), { bpm: project.bpm, lengthBars: Math.ceil(bars), name: track.name }));
+          sink.add(`${folder}/MIDI/${file}`, writeMidiFile(midiTrackNotes(track), { bpm: project.bpm, lengthBars: Math.ceil(bars), name: track.name }));
           listed.push({ track, file });
           alsTracks.push({ ...base, midi: { clips: track.clips.filter((c) => !c.muted && c.notes).map((c) => ({ start: c.start, length: c.length, notes: clipNotes(track, c) })) } });
           // the sample of a sampler goes along, so it can be dropped on the MIDI track (Live makes a Simpler of it)
@@ -671,7 +678,7 @@ export async function exportForAbleton() {
           if (sample && !samplerDone.has(sample.id)) {
             samplerDone.add(sample.id);
             try {
-              zip.add(`${folder}/Samples/Sampler/${samplerFileName(sample)}`, new Uint8Array(await sampleData(sample)));
+              sink.add(`${folder}/Samples/Sampler/${samplerFileName(sample)}`, new Uint8Array(await sampleData(sample)));
             } catch {
               problems.push(`Sampler-Sample „${sample.name}“ (Spur „${track.name}“): Audio fehlt auf diesem Gerät. Datei → „Fehlende Samples laden“, dann noch einmal exportieren.`);
             }
@@ -715,17 +722,24 @@ export async function exportForAbleton() {
     if (!alsTracks.length) throw new Error(problems[0] ?? 'Es konnte keine Spur exportiert werden.');
     await bar.step('Referenz-Mixdown (alle Spuren mit Effekten)');
     try {
-      zip.add(`${folder}/Referenz Mixdown.wav`, await renderWav(project, region));
+      sink.add(`${folder}/Referenz Mixdown.wav`, await renderWav(project, region));
     } catch (e) {
       problems.push(`Referenz-Mixdown nicht gerendert (${errorText(e)}).`);
     }
     bar.advance(Math.max(1, tracks.length * 0.6));
     await bar.step('Live-Set und ZIP schreiben');
-    zip.add(`${folder}/${setName}`, buildLiveSet({ bpm: project.bpm, tracks: alsTracks, markers: (project.markers ?? []).map((m) => ({ bar: m.bar, name: m.name })) }));
-    zip.add(`${folder}/Projekt-Info.txt`, strToU8(projectInfoText(project, samples, listed, problems)));
-    zip.add(`${folder}/LIES MICH.txt`, strToU8(readmeText(project, bars, folder)));
+    sink.add(`${folder}/${setName}`, buildLiveSet({ bpm: project.bpm, tracks: alsTracks, markers: (project.markers ?? []).map((m) => ({ bar: m.bar, name: m.name })) }));
+    sink.add(`${folder}/Projekt-Info.txt`, strToU8(projectInfoText(project, samples, listed, problems)));
+    sink.add(`${folder}/LIES MICH.txt`, strToU8(readmeText(project, bars, folder)));
+    const issues = problems.length ? `, aber ${problems.length} Problem${problems.length > 1 ? 'e' : ''} (siehe Projekt-Info.txt)` : '';
+    if (target === 'drive') {
+      const where = await saveExportToDrive(driveFiles, (done, total, name) => bar.step(`In Google Drive: ${done + 1} von ${total}: ${name}`));
+      bar.finish(`Fertig${issues || ': in Google Drive'}`);
+      toast(`In Google Drive gespeichert: ${where}${issues}. Mit Google Drive für Desktop liegt es auf dem Mac: in der LOOPVX Bridge (Seite „Projekte“) öffnen.`, problems.length ? 'error' : undefined);
+      return;
+    }
     await saveParts(zip.finish(), `${fileSafe(project.name, 'loopvx')} ${project.bpm}bpm Ableton.zip`, 'application/zip', 'public.zip-archive');
-    bar.finish(problems.length ? `Fertig, aber ${problems.length} Problem${problems.length > 1 ? 'e' : ''} (siehe Projekt-Info.txt)` : 'Fertig: ZIP gespeichert');
+    bar.finish(problems.length ? `Fertig${issues}` : 'Fertig: ZIP gespeichert');
     toast(problems.length ? `Ableton-Paket fertig, aber ${problems.length} Problem${problems.length > 1 ? 'e' : ''}: siehe „Projekt-Info.txt“.` : 'Ableton-Paket fertig: ZIP entpacken, die .als in Live 12 öffnen (siehe „LIES MICH.txt“).', problems.length ? 'error' : undefined);
   } catch (e) {
     toast(errorText(e), 'error');

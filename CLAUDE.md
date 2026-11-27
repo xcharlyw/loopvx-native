@@ -1016,6 +1016,13 @@ arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, pane
   Status line and key row are on every page. Vocals go to the track the Bridge sits on (on the master only Arranger/Vorlagen work); several Bridges share key and templates
   (one `ableton.json`). The text below about two devices describes the same parts, now pages of the Bridge. The readme tells how to get Drive samples into Live: Google Drive
   for desktop + Live's browser "Orte → Ordner hinzufügen" (Karl: "my samples under Drive right away").
+- **Page "Projekte"** (Karl: "and import my LOOPVX projects"): the app's Ableton export can go into Drive instead of a ZIP: `exportForAbleton('drive')` (ExportPanel "In Google
+  Drive (für die Bridge)", Datei → "Für Ableton in Google Drive speichern") collects the same files (`sink`) and `saveExportToDrive` (`lib/abletonDrive.ts`, tested with a mocked
+  Drive: `drivePlan` folders parents first, an older export of the same project trashed, files > 4 MB through `uploadLarge`) writes **LOOPVX/Ableton/<name> Project/…**
+  (folder role `ableton`). Google Drive for desktop puts it on the Mac; the Bridge's `projscan` looks in `~/Library/CloudStorage/GoogleDrive-*/<My Drive | Meine Ablage …>/LOOPVX/Ableton`
+  (and `/Volumes/GoogleDrive`) for folders with a `.als`, lists them newest first in a `umenu`, and `projopen` runs macOS `open <set>.als` (Live asks to save the current set).
+  Opening the page scans. The LOOPVX project JSON / samples in LOOPVX/Projekte + Samples are **not** read directly: on disk the files carry no app properties, so sample ids cannot be
+  mapped to files; the export is the reliable route. `tests/abletonProjects.test.ts` (fake CloudStorage folder, `open` mocked).
 - **Keys** (`supabase/plugin.sql`, applied 2026-11-27): table `plugin_tokens` (only the SHA-256 hash, owner may list/delete, max 10), `create_plugin_token(label)` (signed in,
   returns "lvx_" + 48 hex once), `plugin_email(token)` (anon may call; the key is the secret; updates `last_used`). `authorize` (`api/_lib/auth.ts`) takes header
   `x-loopvx-plugin` when there is no Bearer token, trades it for the e-mail and applies the same `ALLOWED_EMAILS` / `anyUser` rules (`tests/pluginKey.test.ts`). No new function

@@ -54,7 +54,7 @@ function common(p, width, area = width) {
   p.wire('plugin', 'plugout', 1, 1);
 
   p.obj('node', 'node.script loopvx-net.js @autostart 1 @watch 0', [20, 200, 330, 22], 1, 2);
-  p.obj('nroute', 'route ready status place layout keyset promptset lyricsset arrpromptset tplmenu tplscan tplensure', [20, 240, 700, 22], 1, 12);
+  p.obj('nroute', 'route ready status place layout keyset promptset lyricsset arrpromptset tplmenu tplscan tplensure projmenu', [20, 240, 760, 22], 1, 13);
   p.obj('js', 'js loopvx-live.js', [620, 200, 120, 22], 1, 1);
   p.obj('defer', 'deferlow', [620, 170, 60, 22], 1, 1);
   p.wire('defer', 'js');
@@ -115,7 +115,7 @@ function bridgeDevice() {
   const W = 520;
   const p = patch();
   common(p, W);
-  const pages = { v: [], a: [], t: [] };
+  const pages = { v: [], a: [], t: [], p: [] };
   let page = 'v';
   // a box of the current page: a scripting name (live.* keep their parameter name) and hidden unless it is on the first page
   const on = (extra = {}) => {
@@ -128,7 +128,7 @@ function bridgeDevice() {
   const button = (id, text, pres, rect) => ui(id, rect, 1, 2, 'live.text', pres, Object.assign({ text, texton: text, mode: 0 }, param(text, text.slice(0, 8), 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
 
   p.comment('title', 'LOOPVX BRIDGE', [8, 2, 110, 16], { textcolor: LIME, fontface: 1 });
-  p.obj('pagetab', null, [700, 360, 240, 18], 1, 3, 'live.tab', [306, 2, 206, 16], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Seite', 'Seite', 2, { parameter_enum: ['Vocals', 'Arranger', 'Vorlagen'], parameter_mmax: 2, parameter_initial: [0], parameter_initial_enable: 1 })));
+  p.obj('pagetab', null, [700, 360, 240, 18], 1, 3, 'live.tab', [306, 2, 206, 16], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Seite', 'Seite', 2, { parameter_enum: ['Vocals', 'Arranger', 'Vorlagen', 'Projekte'], parameter_mmax: 3, parameter_initial: [0], parameter_initial_enable: 1 })));
 
   // ---------- Vocals ----------
   page = 'v';
@@ -232,11 +232,30 @@ function bridgeDevice() {
   p.wire('nroute', 'pensure', 10);
   p.wire('pensure', 'defer');
 
+  // ---------- Projekte ----------
+  page = 'p';
+  label('lproj', 'Deine LOOPVX-Projekte (App: Export → „In Google Drive (für die Bridge)“)', [8, 20, 290, 28], { linecount: 2, fontsize: 9 });
+  ui('projmenu', [1500, 420, 200, 18], 1, 3, 'umenu', [8, 50, 290, 18], { fontsize: 10, items: ['(Aktualisieren drücken)'] });
+  p.obj('pprojsel', 'prepend projsel', [1500, 445, 90, 22]);
+  p.wire('projmenu', 'pprojsel', 0);
+  p.wire('pprojsel', 'node');
+  p.wire('nroute', 'projmenu', 11);
+  label('lprojhow', 'Liest den Ordner LOOPVX/Ableton aus „Google Drive für Desktop“ auf diesem Mac. „In Live öffnen“ öffnet das Set (Live fragt, ob das aktuelle gespeichert werden soll).', [8, 74, 290, 50], { linecount: 4, fontsize: 9 });
+  button('projscan', 'Aktualisieren', [306, 22, 206, 18], [1700, 420, 120, 20]);
+  p.msg('projscanmsg', 'projscan', [1700, 445, 60, 22]);
+  p.wire('projscan', 'projscanmsg');
+  p.wire('projscanmsg', 'node');
+  button('projopen', 'In Live öffnen', [306, 44, 206, 20], [1700, 480, 120, 20]);
+  p.msg('projopenmsg', 'projopen', [1700, 505, 60, 22]);
+  p.wire('projopen', 'projopenmsg');
+  p.wire('projopenmsg', 'node');
+
   // ---------- page switch ----------
-  p.obj('pagesel', 'sel 0 1 2', [700, 385, 80, 22], 2, 4);
+  p.obj('pagesel', 'sel 0 1 2 3', [700, 385, 90, 22], 2, 5);
   p.wire('pagetab', 'pagesel');
+  p.wire('pagesel', 'projscanmsg', 3); // opening the page looks for projects
   p.obj('thisp', 'thispatcher', [700, 470, 80, 22], 1, 2);
-  const keys = ['v', 'a', 't'];
+  const keys = ['v', 'a', 't', 'p'];
   keys.forEach((k, i) => {
     const text = keys.flatMap((o) => pages[o].map((n) => `script ${o === k ? 'show' : 'hide'} ${n}`)).join(', ');
     p.msg(`page_${k}`, text, [700 + i * 90, 420, 80, 22]);
@@ -353,6 +372,7 @@ Ein Gerät für Live 12 Suite (Max for Live), Mac, mit drei Seiten (oben umschal
   Arranger   Gemini plant den Aufbau (Intro, Build-up, Drops, Break, Outro) und die Bridge kopiert
              deine Session-Loops ins Arrangement, mit Locators.
   Vorlagen   bis zu 20 deiner fertigen Arrangements als Vorlage, neue Projekte danach bauen.
+  Projekte   deine LOOPVX-Projekte aus der App, über Google Drive, direkt in Live öffnen.
 
 Einrichten
 ----------
@@ -398,6 +418,15 @@ Datei → "Live-Set als Vorlage speichern" benutzen, beides zusammen geht gut.
 Vorlagen brauchen weder Internet noch Plugin-Schlüssel: Speichern, Bauen und Löschen laufen nur
 auf deinem Mac. Gespeichert in ~/Library/Application Support/LOOPVX/ableton.json.
 (Ohne Internet nimmt auch "Arrangieren" einen Standard-Aufbau statt Gemini.)
+
+Projekte (deine LOOPVX-Projekte in Live)
+----------------------------------------
+In der App: Export → "In Google Drive (für die Bridge)" (oder Datei → "Für Ableton in Google
+Drive speichern"). Die App baut daraus ein Live-Projekt (Live-Set mit Spuren, Clips, MIDI,
+Tempo, Markern, Mixer) und legt es in Google Drive unter LOOPVX/Ableton/<Projekt> Project ab.
+Mit Google Drive für Desktop ist der Ordner gleich auf dem Mac. In der Bridge die Seite
+"Projekte": "Aktualisieren", Projekt wählen, "In Live öffnen". Die Audiospuren kommen ohne
+LOOPVX-Effekte (für deine Ableton-Plugins), die MIDI-Spuren noch ohne Synth.
 
 Deine Samples aus Google Drive in Live
 --------------------------------------

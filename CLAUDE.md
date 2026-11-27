@@ -1023,6 +1023,21 @@ arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, pane
   (and `/Volumes/GoogleDrive`) for folders with a `.als`, lists them newest first in a `umenu`, and `projopen` runs macOS `open <set>.als` (Live asks to save the current set).
   Opening the page scans. The LOOPVX project JSON / samples in LOOPVX/Projekte + Samples are **not** read directly: on disk the files carry no app properties, so sample ids cannot be
   mapped to files; the export is the reliable route. `tests/abletonProjects.test.ts` (fake CloudStorage folder, `open` mocked).
+- **Templates in LOOPVX, Live → LOOPVX, instruments** (Karl: "build the new things, then I test the Bridge"; `supabase/plugin.sql` second part, applied 2026-11-27):
+  tables `ableton_templates` (user, name, data jsonb; primary key user+name) and `ableton_inbox` (id, user, name, data), RLS select/delete for the owner; the Bridge reaches them
+  only through security-definer functions that take the plugin key (`plugin_user` internal; `plugin_save_template` (same name any case replaces, max 20, 1 MB),
+  `plugin_delete_template`, `plugin_templates`, `plugin_send_project` (inbox max 20, 4 MB)), called from `loopvx-net.js` `rpc()` straight on Supabase REST with the publishable
+  key (no Vercel function). **Template sync**: a saved template goes up when a key is set, `hello` pulls `plugin_templates` and merges (`mergeTemplates` in layout.js: one per name,
+  newer `savedAt` wins, max 20) and pushes this Mac's templates LOOPVX lacks; delete deletes there too; offline nothing changes. **App**: "Track bauen" → "Aufbau aus deiner
+  Ableton-Vorlage" (`lib/abletonTemplates.ts`: `loadAbletonTemplates`, `templatePlanSections` = the template's sections with `mute` for every role the template has tracks for that
+  plays in less than half the section; `buildTune(…, template)` takes that shape before references and plan, scaled to the length). **Live → LOOPVX**: Bridge page Projekte "An
+  LOOPVX senden" → `sendset()` (live.js: name from the set's file, locators, every non-group track's arrangement clips with start/end/marker/loop, audio `file_path`, MIDI notes via
+  `get_notes_extended`, else `get_notes`) → `plugin_send_project` → app Projekte panel "Aus Ableton" (`lib/abletonInbox.ts`) → `projectFromAbleton` (`lib/abletonImport.ts`, tested:
+  tempo, key, markers from the cues, the arrangement moved to bar 1, MIDI clips with their notes (looping clips repeated, notes cut at the loop and clip end), audio clips find their
+  sample in the library **by file name** (basename, any case), the missing files are named in the toast). **Instrumente einsetzen** (Projekte page): every MIDI track without a device
+  gets `Track.insert_device` by name (Drum Rack / Operator / Drift / Wavetable); that function is from Live 12.3's LOM as far as known, the status says when Live made nothing.
+  Tests: `tests/abletonSync.test.ts` (fake database), `abletonLive` (sendset, instruments), `abletonLayout` (`mergeTemplates`), `src/lib/abletonImport.test.ts`, `abletonTemplates.test.ts`;
+  checked in Chromium with a mocked database: inbox → project (155 BPM, F minor, Kick with the library sample, Lead with 8 notes, markers), the template chip and its strip.
 - **Keys** (`supabase/plugin.sql`, applied 2026-11-27): table `plugin_tokens` (only the SHA-256 hash, owner may list/delete, max 10), `create_plugin_token(label)` (signed in,
   returns "lvx_" + 48 hex once), `plugin_email(token)` (anon may call; the key is the secret; updates `last_used`). `authorize` (`api/_lib/auth.ts`) takes header
   `x-loopvx-plugin` when there is no Bearer token, trades it for the e-mail and applies the same `ALLOWED_EMAILS` / `anyUser` rules (`tests/pluginKey.test.ts`). No new function

@@ -58,7 +58,7 @@ function common(p, width, area = width) {
   p.obj('js', 'js loopvx-live.js', [620, 200, 120, 22], 1, 1);
   p.obj('defer', 'deferlow', [620, 170, 60, 22], 1, 1);
   p.wire('defer', 'js');
-  p.obj('jroute', 'route vocal arrange status done capture tplctx', [620, 240, 300, 22], 1, 7);
+  p.obj('jroute', 'route vocal arrange status done capture tplctx sendset', [620, 240, 340, 22], 1, 8);
   p.wire('node', 'nroute');
   p.wire('js', 'jroute');
   p.obj('pvocal', 'prepend vocal', [620, 280, 90, 22]);
@@ -76,6 +76,9 @@ function common(p, width, area = width) {
   p.wire('pcapture', 'node');
   p.wire('jroute', 'ptplctx', 5);
   p.wire('ptplctx', 'node');
+  p.obj('psendset', 'prepend sendset', [1130, 280, 100, 22]);
+  p.wire('jroute', 'psendset', 6);
+  p.wire('psendset', 'node');
 
   // status line (from node and from js)
   p.obj('pstatus', 'prepend set', [140, 280, 70, 22]);
@@ -240,7 +243,15 @@ function bridgeDevice() {
   p.wire('projmenu', 'pprojsel', 0);
   p.wire('pprojsel', 'node');
   p.wire('nroute', 'projmenu', 11);
-  label('lprojhow', 'Liest den Ordner LOOPVX/Ableton aus „Google Drive für Desktop“ auf diesem Mac. „In Live öffnen“ öffnet das Set (Live fragt, ob das aktuelle gespeichert werden soll).', [8, 74, 290, 50], { linecount: 4, fontsize: 9 });
+  label('lprojhow', 'Liest LOOPVX/Ableton aus „Google Drive für Desktop“. „An LOOPVX senden“ schickt dieses Arrangement in die App (Projekte → Aus Ableton).', [8, 74, 290, 44], { linecount: 3, fontsize: 9 });
+  button('sendset', 'An LOOPVX senden', [8, 122, 140, 18], [1700, 540, 120, 20]);
+  p.msg('sendsetmsg', 'sendset', [1700, 565, 60, 22]);
+  p.wire('sendset', 'sendsetmsg');
+  p.wire('sendsetmsg', 'defer');
+  button('instr', 'Instrumente einsetzen', [156, 122, 142, 18], [1700, 600, 120, 20]);
+  p.msg('instrmsg', 'instruments', [1700, 625, 70, 22]);
+  p.wire('instr', 'instrmsg');
+  p.wire('instrmsg', 'defer');
   button('projscan', 'Aktualisieren', [306, 22, 206, 18], [1700, 420, 120, 20]);
   p.msg('projscanmsg', 'projscan', [1700, 445, 60, 22]);
   p.wire('projscan', 'projscanmsg');
@@ -415,8 +426,10 @@ Session legen und noch einmal "Mit Vorlage bauen": die Loops landen genau in den
 in der Vorlage (Spuren mit gleichem Namen, sonst gleicher Rolle, z. B. Hats = Top Loop).
 Instrumente, Effekte und Mixer kann ein Max-for-Live-Gerät nicht kopieren: dafür in Live
 Datei → "Live-Set als Vorlage speichern" benutzen, beides zusammen geht gut.
-Vorlagen brauchen weder Internet noch Plugin-Schlüssel: Speichern, Bauen und Löschen laufen nur
-auf deinem Mac. Gespeichert in ~/Library/Application Support/LOOPVX/ableton.json.
+Vorlagen brauchen weder Internet noch Plugin-Schlüssel: Speichern, Bauen und Löschen laufen auf
+deinem Mac. Mit Schlüssel und Internet gehen sie zusätzlich nach LOOPVX: dann siehst du sie auf
+jedem Mac mit der Bridge, und in der App baut "Track bauen" einen Tune nach so einer Vorlage
+("Aufbau aus deiner Ableton-Vorlage"). Gespeichert in ~/Library/Application Support/LOOPVX/ableton.json.
 (Ohne Internet nimmt auch "Arrangieren" einen Standard-Aufbau statt Gemini.)
 
 Projekte (deine LOOPVX-Projekte in Live)
@@ -426,7 +439,14 @@ Drive speichern"). Die App baut daraus ein Live-Projekt (Live-Set mit Spuren, Cl
 Tempo, Markern, Mixer) und legt es in Google Drive unter LOOPVX/Ableton/<Projekt> Project ab.
 Mit Google Drive für Desktop ist der Ordner gleich auf dem Mac. In der Bridge die Seite
 "Projekte": "Aktualisieren", Projekt wählen, "In Live öffnen". Die Audiospuren kommen ohne
-LOOPVX-Effekte (für deine Ableton-Plugins), die MIDI-Spuren noch ohne Synth.
+LOOPVX-Effekte (für deine Ableton-Plugins), die MIDI-Spuren noch ohne Synth: "Instrumente
+einsetzen" gibt jeder leeren MIDI-Spur ein Live-Instrument nach ihrem Namen (Drums: Drum Rack,
+Bass: Operator, Pad: Drift, sonst Wavetable; geht erst ab Live 12.3).
+
+Andersrum, Live → LOOPVX: "An LOOPVX senden" schickt das Arrangement (Spuren, Clips, MIDI-Noten,
+Tempo, Tonart, Locators) in die App. Dort unter Projekte → "Aus Ableton" öffnen: Audio-Clips
+bekommen das Sample aus deiner LOOPVX-Library mit demselben Dateinamen (Samples, die dort fehlen,
+nennt die App; zuerst importieren, dann noch einmal senden). Braucht den Plugin-Schlüssel.
 
 Deine Samples aus Google Drive in Live
 --------------------------------------

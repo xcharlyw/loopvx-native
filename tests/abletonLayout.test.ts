@@ -149,4 +149,10 @@ describe('Ableton AI Arranger templates (Aufbau-Vorlagen)', () => {
     expect(r.cues.map((c: { at: number }) => c.at / 4)).toEqual([4, 20, 52, 68, 100]);
     expect(L.templateLabel(t)).toBe('Club · 112 Takte · 4 Spuren');
   });
+
+  it("merges this Mac's templates with the ones in LOOPVX: one per name, the newer wins, newest first", () => {
+    const t = (name: string, savedAt: string, bars = 64) => ({ name, savedAt, bars, sections: [], tracks: [] });
+    const merged = L.mergeTemplates([t('Club', '2026-01-02', 64), t('Old', '2025-01-01')], [t('club', '2026-01-05', 96), t('Mac 2', '2026-01-03'), { name: 'broken' }]);
+    expect(merged.map((x: { name: string; bars: number }) => [x.name, x.bars])).toEqual([['club', 96], ['Mac 2', 64], ['Old', 64]]);
+  });
 });

@@ -227,3 +227,105 @@ function layout(json) {
   } catch (e) {}
   outlet(0, ['done', made, plan.placements.length]);
 }
+
+// ---------- Live → LOOPVX ----------
+
+/** The notes of a MIDI clip between `from` and `from + len` beats: get_notes_extended (Live 11+, a JSON dict), else the old get_notes list. */
+function notesOf(clip, from, len) {
+  var out = [];
+  var i;
+  try {
+    var raw = [].concat(clip.call('get_notes_extended', 0, 128, from, len)).join(' ');
+    var j = JSON.parse(raw);
+    var ns = (j && j.notes) || [];
+    for (i = 0; i < ns.length; i++) out.push({ pitch: ns[i].pitch, time: ns[i].start_time, duration: ns[i].duration, velocity: ns[i].velocity, mute: !!ns[i].mute });
+    return out;
+  } catch (e) {
+    out = [];
+  }
+  try {
+    var old = [].concat(clip.call('get_notes', from, 0, len, 128));
+    for (i = 0; i < old.length; i++) {
+      if (old[i] === 'note') {
+        out.push({ pitch: Number(old[i + 1]), time: Number(old[i + 2]), duration: Number(old[i + 3]), velocity: Number(old[i + 4]), mute: Number(old[i + 5]) === 1 });
+        i += 5;
+      }
+    }
+  } catch (e2) {
+    /* no notes */
+  }
+  return out;
+}
+
+/** "An LOOPVX senden": the arrangement with its clips (audio file paths, MIDI notes), the locators, tempo and key. */
+function sendset() {
+  var song = new LiveAPI('live_set');
+  var info = songInfo(song);
+  var name = 'Aus Ableton';
+  if (String(song.info).indexOf('file_path') >= 0) {
+    var fp = text(song, 'file_path');
+    var m = /([^\/\\]+)\.als$/i.exec(fp);
+    if (m) name = m[1];
+  }
+  var cues = [];
+  var cp = ids(song, 'cue_points');
+  for (var c = 0; c < cp.length; c++) {
+    var cue = new LiveAPI('id ' + cp[c]);
+    cues.push({ time: num(cue, 'time'), name: text(cue, 'name') });
+  }
+  var tracks = [];
+  var n = song.getcount('tracks');
+  var clipsTotal = 0;
+  for (var t = 0; t < n; t++) {
+    var track = new LiveAPI('live_set tracks ' + t);
+    if (num(track, 'is_foldable') === 1) continue;
+    var midi = num(track, 'has_midi_input') === 1;
+    var clips = [];
+    var arr = ids(track, 'arrangement_clips');
+    for (var k = 0; k < arr.length; k++) {
+      var clip = new LiveAPI('id ' + arr[k]);
+      var item = { start: num(clip, 'start_time'), end: num(clip, 'end_time'), name: text(clip, 'name'), muted: num(clip, 'muted') === 1, looping: num(clip, 'looping') === 1, loopStart: num(clip, 'loop_start'), loopEnd: num(clip, 'loop_end'), startMarker: num(clip, 'start_marker') };
+      if (midi) {
+        var from = item.looping ? item.loopStart : item.startMarker;
+        var len = item.looping ? item.loopEnd - item.loopStart : item.end - item.start;
+        item.notes = notesOf(clip, from, len);
+      } else {
+        item.file = text(clip, 'file_path');
+      }
+      clips.push(item);
+      clipsTotal++;
+    }
+    tracks.push({ name: text(track, 'name'), midi: midi, color: num(track, 'color'), clips: clips });
+  }
+  if (!clipsTotal) return say('Das Arrangement ist leer: nichts zu senden.');
+  outlet(0, ['sendset', JSON.stringify({ name: name, tempo: info.tempo, bpb: info.bpb, key: info.key, cues: cues, tracks: tracks })]);
+}
+
+// ---------- Instruments for empty MIDI tracks ----------
+
+/** The Live instrument for a MIDI track by its name: drums a Drum Rack, bass Operator, pads Drift, everything else Wavetable. */
+function instrumentFor(name) {
+  var s = String(name).toLowerCase();
+  if (/kick|drum|909|808|perc|hat|clap|snare/.test(s)) return 'Drum Rack';
+  if (/bass|rumble|reese|sub/.test(s)) return 'Operator';
+  if (/pad|chord|atmo|string/.test(s)) return 'Drift';
+  return 'Wavetable';
+}
+
+/** "Instrumente einsetzen": every MIDI track without a device gets one (Track.insert_device, Live 12.3 or later). */
+function instruments() {
+  var song = new LiveAPI('live_set');
+  var n = song.getcount('tracks');
+  var made = 0;
+  var tried = 0;
+  for (var t = 0; t < n; t++) {
+    var track = new LiveAPI('live_set tracks ' + t);
+    if (num(track, 'has_midi_input') !== 1 || num(track, 'is_foldable') === 1 || track.getcount('devices') > 0) continue;
+    tried++;
+    track.call('insert_device', instrumentFor(text(track, 'name')), 0);
+    if (track.getcount('devices') > 0) made++;
+  }
+  if (!tried) return say('Keine leere MIDI-Spur: jede hat schon ein Gerät.');
+  if (!made) return say('Live hat keine Instrumente eingesetzt (geht erst ab Live 12.3). Zieh sie selbst aus dem Browser auf die Spuren.');
+  say(made + ' von ' + tried + ' leeren MIDI-Spuren haben ein Instrument bekommen (Drum Rack, Operator, Drift oder Wavetable nach dem Spurnamen).');
+}

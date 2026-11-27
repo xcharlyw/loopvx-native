@@ -1011,7 +1011,7 @@ and a state change that belongs to another tab (a sheet closed, a command openin
 Karl (Live 12 Suite, Mac): "I want AI Vocals and the AI Arranger as Ableton Live plugins, like Splice Bridge". Max for Live, not VST: a VST cannot touch the Live set, the
 arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, panel `plugins`, `lib/pluginKeys.ts`): download `/ableton/LOOPVX-Ableton.zip` and make a **plugin key**.
 - **One device, LOOPVX Bridge** (Karl, 2026-11-27: "one LOOPVX Bridge, not two plugins", like Splice Bridge): `bridgeDevice()` in `scripts/build-ableton.js`, 520 px, a
-  `live.tab` "Seite" (Vocals | Arranger | Vorlagen) → `sel 0 1 2` → one message per page of `script show/hide <varname>` → `thispatcher`; every page box has a scripting
+  `live.tab` "Seite" (Vocals | Arranger | Vorlagen | Projekte | MIDI) → `sel 0 1 2 3 4` → one message per page of `script show/hide <varname>` → `thispatcher`; every page box has a scripting
   name (`pg_<page>_<n>`, live.* keep their parameter name) and starts `hidden` unless it is on the Vocals page; `readyt` bangs the tab once node is up so the remembered page shows.
   Status line and key row are on every page. Vocals go to the track the Bridge sits on (on the master only Arranger/Vorlagen work); several Bridges share key and templates
   (one `ableton.json`). The text below about two devices describes the same parts, now pages of the Bridge. The readme tells how to get Drive samples into Live: Google Drive
@@ -1038,6 +1038,16 @@ arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, pane
   gets `Track.insert_device` by name (Drum Rack / Operator / Drift / Wavetable); that function is from Live 12.3's LOM as far as known, the status says when Live made nothing.
   Tests: `tests/abletonSync.test.ts` (fake database), `abletonLive` (sendset, instruments), `abletonLayout` (`mergeTemplates`), `src/lib/abletonImport.test.ts`, `abletonTemplates.test.ts`;
   checked in Chromium with a mocked database: inbox → project (155 BPM, F minor, Kick with the library sample, Lead with 8 notes, markers), the template chip and its strip.
+- **Page "MIDI"** (Karl: "kick MIDIs, hihat 16ths, offbeat … basic drum and synth MIDIs (trance, techno, hard techno, melodic techno) so I need not open the piano roll; my Deskimon should work too"):
+  pure `ableton/src/loopvx-patterns.js` (ES5, tested in `tests/abletonPatterns.test.ts`): `drumPattern(kind, bars, rack)` = kick / offbeat (open hat) / hats16 (accented off 16th) / clap 2+4 /
+  ride 8ths / perc / beat (kick + offbeat + hats + clap) / roll (halves → 16ths, rising velocity); on a Drum Rack the GM pads (`DRUM_RACK`: kick 36, snare 38, clap 39, hat 42, open hat 46, perc 47, ride 51), else C3 (a
+  Simpler plays the sample unchanged). `synthPattern(genre, kind, root, minor, bars, seed)` = riff (a two-bar cell like `packRiff`, a 16th fill every 4th bar) / bass (trance rolling, hard techno & schranz off-16th
+  rumble, techno/melodic offbeat 8ths) / chords (pads for trance/melodic, offbeat stabs) / arp, genres hard-techno, techno, melodic, trance, schranz (Phrygian in minor), always in the set's key, seeded (every press
+  a new seed). Flow: a button → `patternctx <kind>` (live.js: `view selected_track`, MIDI?, first device `DrumGroupDevice`, key, playhead, `view highlighted_clip_slot`) → net.js `pattern` (genre / Länge 1-2-4-8 /
+  Ziel Session-Arrangement from the page's tabs, no network) → `placeclip` (live.js: the highlighted slot or the next empty one below, `create_clip`; or `Track.create_midi_clip` at the playhead's bar; notes via
+  `add_new_notes`, else the old `set_notes … done`, checked by reading them back; clip named "Kick 4/4" / "Trance Riff (A minor)"). Patterns are 4/4. **Deskimon**: every button and tab is a Live parameter, so
+  Live's MIDI mapping (Cmd+M) triggers them; `docs/deskimon-midi.md` suggests channel 16 notes 32-43 (the app ignores them). Tests: `abletonLive` (fake set: slot, arrangement, old note API, audio track refused),
+  `abletonNet` (no request, variants), `abletonBuild` (five pages, every pattern message into `deferlow`). Not run in Live; `add_new_notes` with a JS object is the documented Max 8.2+ form.
 - **Keys** (`supabase/plugin.sql`, applied 2026-11-27): table `plugin_tokens` (only the SHA-256 hash, owner may list/delete, max 10), `create_plugin_token(label)` (signed in,
   returns "lvx_" + 48 hex once), `plugin_email(token)` (anon may call; the key is the secret; updates `last_used`). `authorize` (`api/_lib/auth.ts`) takes header
   `x-loopvx-plugin` when there is no Bearer token, trades it for the e-mail and applies the same `ALLOWED_EMAILS` / `anyUser` rules (`tests/pluginKey.test.ts`). No new function

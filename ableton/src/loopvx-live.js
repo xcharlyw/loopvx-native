@@ -329,3 +329,90 @@ function instruments() {
   if (!made) return say('Live hat keine Instrumente eingesetzt (geht erst ab Live 12.3). Zieh sie selbst aus dem Browser auf die Spuren.');
   say(made + ' von ' + tried + ' leeren MIDI-Spuren haben ein Instrument bekommen (Drum Rack, Operator, Drift oder Wavetable nach dem Spurnamen).');
 }
+
+// ---------- MIDI page: basic drum and synth clips ----------
+
+/** A pattern button: what the network side needs to make the clip (selected track, Drum Rack?, key, playhead, highlighted slot). */
+function patternctx(kind) {
+  var song = new LiveAPI('live_set');
+  var info = songInfo(song);
+  var sel = new LiveAPI('live_set view selected_track');
+  var m = /^(live_set tracks (\d+))/.exec(strip(sel.path));
+  if (!m) return say('Wähle zuerst eine MIDI-Spur aus (nicht Master oder Return).');
+  var track = new LiveAPI(m[1]);
+  if (num(track, 'has_midi_input') !== 1) return say('„' + text(track, 'name') + '“ ist eine Audiospur: wähle eine MIDI-Spur.');
+  var rack = false;
+  if (track.getcount('devices') > 0) {
+    var dev = new LiveAPI(m[1] + ' devices 0');
+    rack = text(dev, 'class_name') === 'DrumGroupDevice' || num(dev, 'can_have_drum_pads') === 1;
+  }
+  var slot = 0;
+  var hs = new LiveAPI('live_set view highlighted_clip_slot');
+  var sm = / clip_slots (\d+)$/.exec(strip(hs.path));
+  if (sm && strip(hs.path).indexOf(m[1] + ' ') === 0) slot = Number(sm[1]);
+  var root = null;
+  var minor = true;
+  try {
+    root = num(song, 'root_note');
+    minor = !/major|dur|ionian|lydian|mixolydian/i.test(text(song, 'scale_name'));
+  } catch (e) {
+    root = null;
+  }
+  outlet(0, ['pattern', JSON.stringify({ kind: String(kind), track: m[1], name: text(track, 'name'), rack: rack, root: root >= 0 && root <= 11 ? root : 0, minor: minor, key: info.key, time: info.time, bpb: info.bpb, slot: slot })]);
+}
+
+/** Puts the notes into a clip: add_new_notes (Live 11+), else the old set_notes … done list. Returns how many notes the clip has. */
+function writeNotes(clip, notes, beats) {
+  var list = [];
+  for (var i = 0; i < notes.length; i++) list.push({ pitch: notes[i].pitch, start_time: notes[i].time, duration: notes[i].duration, velocity: notes[i].velocity, mute: 0 });
+  try {
+    clip.call('add_new_notes', { notes: list });
+  } catch (e) {
+    /* older Live */
+  }
+  if (notesOf(clip, 0, beats).length >= notes.length) return notes.length;
+  clip.call('set_notes');
+  clip.call('notes', notes.length);
+  for (var k = 0; k < notes.length; k++) clip.call('note', notes[k].pitch, notes[k].time.toFixed(4), notes[k].duration.toFixed(4), notes[k].velocity, 0);
+  clip.call('done');
+  return notesOf(clip, 0, beats).length;
+}
+
+/** The clip the network side made: into the highlighted session slot (the next empty one below it) or the arrangement at the playhead. */
+function placeclip(json) {
+  var c = JSON.parse(String(json));
+  var track = new LiveAPI(c.track);
+  var clip = null;
+  var where = '';
+  if (c.target === 'arrangement') {
+    var bpb = c.bpb || 4;
+    var at = Math.floor((c.time || 0) / bpb) * bpb;
+    var before = ids(track, 'arrangement_clips');
+    try {
+      track.call('create_midi_clip', at, c.beats);
+    } catch (e) {
+      /* below Live 12 */
+    }
+    var after = ids(track, 'arrangement_clips');
+    for (var i = 0; i < after.length; i++) {
+      if (before.indexOf(after[i]) >= 0) continue;
+      clip = new LiveAPI('id ' + after[i]);
+    }
+    if (!clip) return say('Live hat keinen Arrangement-Clip angelegt (braucht Live 12). Stell „Ziel“ auf Session.');
+    where = 'im Arrangement bei Takt ' + (at / bpb + 1);
+  } else {
+    var count = track.getcount('clip_slots');
+    for (var s = c.slot || 0; s < count; s++) {
+      var slot = new LiveAPI(c.track + ' clip_slots ' + s);
+      if (num(slot, 'has_clip') === 1) continue;
+      slot.call('create_clip', c.beats);
+      clip = new LiveAPI(c.track + ' clip_slots ' + s + ' clip');
+      where = 'in Slot ' + (s + 1);
+      break;
+    }
+    if (!clip) return say('Kein freier Clip-Slot ab dem markierten: eine Szene einfügen oder einen Slot leeren.');
+  }
+  clip.set('name', c.name);
+  var made = writeNotes(clip, c.notes, c.beats);
+  say('„' + c.name + '“ ' + where + ' auf „' + c.trackName + '“ (' + made + ' Noten' + (c.rack ? ', Drum Rack' : '') + ').' + (c.synth ? ' Noch einmal drücken = neue Variante.' : ''));
+}

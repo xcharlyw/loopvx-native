@@ -55,12 +55,12 @@ describe('Ableton device files', () => {
     });
   }
 
-  it('switches four pages: every page box has a scripting name, only the Vocals page shows at first, each page message shows its own boxes and hides the rest', () => {
+  it('switches five pages: every page box has a scripting name, only the Vocals page shows at first, each page message shows its own boxes and hides the rest', () => {
     const dev = devices.bridge;
     const boxes: Box[] = dev.patcher.boxes;
     const byName = new Map(boxes.map((b) => [(b.box as { varname?: string }).varname, b.box as { hidden?: number; varname?: string }]));
     const pages: Record<string, string[]> = dev.pages;
-    expect(Object.keys(pages)).toEqual(['v', 'a', 't', 'p']);
+    expect(Object.keys(pages)).toEqual(['v', 'a', 't', 'p', 'm']);
     for (const [k, names] of Object.entries(pages)) {
       expect(names.length).toBeGreaterThan(3);
       for (const n of names) {
@@ -82,10 +82,24 @@ describe('Ableton device files', () => {
     expect(JSON.stringify(B.amxd(dev).toString())).not.toContain('"pages"');
   });
 
+  it('MIDI page: every pattern button asks the Live script, and the tabs are re-sent once node is up', () => {
+    const dev = devices.bridge;
+    const boxes: Box[] = dev.patcher.boxes;
+    const lines: { patchline: { source: [string, number]; destination: [string, number] } }[] = dev.patcher.lines;
+    const msgs = boxes.filter((b) => b.box.text?.startsWith('patternctx ')).map((b) => b.box.text!.split(' ')[1]);
+    expect(msgs.sort()).toEqual(['arp', 'bass', 'beat', 'chords', 'clap', 'hats16', 'kick', 'offbeat', 'perc', 'ride', 'riff', 'roll']);
+    for (const b of boxes.filter((x) => x.box.text?.startsWith('patternctx '))) {
+      expect(lines.some((l) => l.patchline.source[0] === b.box.id && l.patchline.destination[0] === 'defer')).toBe(true);
+    }
+    for (const t of ['mgenre', 'mlen', 'mtarget']) expect(lines.some((l) => l.patchline.source[0] === 'readyt' && l.patchline.destination[0] === t)).toBe(true);
+    const readyHello = lines.find((l) => l.patchline.source[0] === 'readyt' && l.patchline.destination[0] === 'hello')!;
+    expect(readyHello.patchline.source[1]).toBe(6); // hello first (a trigger fires right to left)
+  });
+
   it('keeps the Live-side scripts in ES5 (Max\'s classic [js])', () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const acorn = require('acorn');
-    for (const f of ['loopvx-live.js', 'loopvx-layout.js']) {
+    for (const f of ['loopvx-live.js', 'loopvx-layout.js', 'loopvx-patterns.js']) {
       expect(() => acorn.parse(fs.readFileSync(path.join(__dirname, '..', 'ableton', 'src', f), 'utf8'), { ecmaVersion: 5 })).not.toThrow();
     }
   });
@@ -98,10 +112,11 @@ describe('Ableton device files', () => {
     expect(zip.readUInt16LE(zip.length - 12)).toBe(files.length);
     const names = files.map((f: { name: string }) => f.name);
     expect(names).not.toContain('LOOPVX Ableton/LOOPVX AI Vocals.amxd');
-    expect(names).toEqual(expect.arrayContaining(['LOOPVX Ableton/LOOPVX Bridge.amxd', 'LOOPVX Ableton/loopvx-net.js', 'LOOPVX Ableton/loopvx-layout.js', 'LOOPVX Ableton/loopvx-live.js', 'LOOPVX Ableton/LIES MICH.txt']));
+    expect(names).toEqual(expect.arrayContaining(['LOOPVX Ableton/LOOPVX Bridge.amxd', 'LOOPVX Ableton/loopvx-net.js', 'LOOPVX Ableton/loopvx-layout.js', 'LOOPVX Ableton/loopvx-live.js', 'LOOPVX Ableton/loopvx-patterns.js', 'LOOPVX Ableton/LIES MICH.txt']));
     // the net script requires the layout from its own folder
     const net = files.find((f: { name: string }) => f.name.endsWith('loopvx-net.js')).data.toString();
     expect(net).toContain("require('./loopvx-layout.js')");
+    expect(net).toContain("require('./loopvx-patterns.js')");
     expect(B.crc32(Buffer.from('123456789'))).toBe(0xcbf43926);
   });
 });

@@ -12,7 +12,9 @@ interface FakeSet {
   time: number;
   scene: number;
   cues: { id: number; time: number; name: string }[];
-  tracks: { name: string; midi: boolean; group?: boolean; slots: (Clip | null)[]; arr: Clip[]; devices?: number }[];
+  tracks: { name: string; midi: boolean; group?: boolean; slots: (Clip | null)[]; arr: Clip[]; devices?: number; rack?: boolean }[];
+  sel?: [number, number];
+  oldNotesOnly?: boolean;
   filePath?: string;
   canInsert?: boolean;
   calls: string[];
@@ -33,7 +35,13 @@ function run(set: FakeSet, deviceTrack: number) {
       return set.filePath ? 'property file_path str' : 'property tempo float';
     }
     constructor(p: string) {
-      this.path = p === 'this_device' ? `"live_set tracks ${deviceTrack} devices 0"` : p === 'live_set view selected_scene' ? `"live_set scenes ${set.scene}"` : `"${p}"`;
+      const sel = set.sel ?? [0, 0];
+      this.path =
+        p === 'this_device' ? `"live_set tracks ${deviceTrack} devices 0"`
+        : p === 'live_set view selected_scene' ? `"live_set scenes ${set.scene}"`
+        : p === 'live_set view selected_track' ? `"live_set tracks ${sel[0]}"`
+        : p === 'live_set view highlighted_clip_slot' ? `"live_set tracks ${sel[0]} clip_slots ${sel[1]}"`
+        : `"${p}"`;
       const m = /clip_slots (\d+) clip$/.exec(p);
       const t = /^live_set tracks (\d+)/.exec(p);
       this.id = m && t ? String(set.tracks[+t[1]].slots[+m[1]]?.id ?? 0) : '0';
@@ -41,9 +49,18 @@ function run(set: FakeSet, deviceTrack: number) {
     private parts() {
       return this.path.replace(/"/g, '');
     }
+    private clip(): Clip | null {
+      const p = this.parts();
+      const id = /^id (\d+)$/.exec(p);
+      if (id) return byId.get(+id[1])?.obj as Clip;
+      const m = /^live_set tracks (\d+) clip_slots (\d+) clip$/.exec(p);
+      return m ? set.tracks[+m[1]].slots[+m[2]] : null;
+    }
     get(prop: string): unknown[] {
       reg();
       const p = this.parts();
+      const dev = /^live_set tracks (\d+) devices 0$/.exec(p);
+      if (dev) return [prop === 'class_name' ? (set.tracks[+dev[1]].rack ? 'DrumGroupDevice' : 'OriginalSimpler') : 0];
       if (p === 'live_set') return [({ tempo: set.tempo, signature_numerator: 4, root_note: set.root, scale_name: set.scale, current_song_time: set.time, file_path: set.filePath } as Record<string, unknown>)[prop] ?? idList(set.cues)].flat();
       const id = /^id (\d+)$/.exec(p);
       if (id) {
@@ -69,6 +86,8 @@ function run(set: FakeSet, deviceTrack: number) {
     }
     set(prop: string, v: unknown) {
       const p = this.parts();
+      const sc = /clip_slots \d+ clip$/.test(p) ? this.clip() : null;
+      if (sc) (sc as Record<string, unknown>)[prop] = v;
       if (p === 'live_set' && prop === 'current_song_time') set.time = Number(v);
       const id = /^id (\d+)$/.exec(p);
       if (id) (byId.get(+id[1])!.obj as Record<string, unknown>)[prop] = v;
@@ -81,8 +100,13 @@ function run(set: FakeSet, deviceTrack: number) {
       if (fn === 'set_or_delete_cue') set.cues.push({ id: nextId++, time: set.time, name: '' });
       const t = /^live_set tracks (\d+)$/.exec(p);
       if (t && fn === 'create_audio_clip') set.tracks[+t[1]].arr.push({ id: nextId++, start: Number(a[1]), end: Number(a[1]) + 32, length: 32, name: String(a[0]) });
-      const idm = /^id (\d+)$/.exec(p);
-      if (idm && fn === 'get_notes_extended') return [JSON.stringify({ notes: ((byId.get(+idm[1])!.obj as Clip).notes as unknown[]) ?? [] })];
+      const cl = this.clip() as (Clip & { notes?: unknown[]; pending?: number }) | null;
+      if (cl && fn === 'get_notes_extended') return [JSON.stringify({ notes: cl.notes ?? [] })];
+      if (cl && fn === 'add_new_notes' && !set.oldNotesOnly) cl.notes = [...(cl.notes ?? []), ...(a[0] as { notes: unknown[] }).notes];
+      if (cl && fn === 'note') cl.notes = [...(cl.notes ?? []), { pitch: Number(a[0]), start_time: Number(a[1]), duration: Number(a[2]), velocity: Number(a[3]) }];
+      const slot = /^live_set tracks (\d+) clip_slots (\d+)$/.exec(p);
+      if (slot && fn === 'create_clip') set.tracks[+slot[1]].slots[+slot[2]] = { id: nextId++, start: 0, end: Number(a[0]), length: Number(a[0]), name: '' };
+      if (t && fn === 'create_midi_clip') set.tracks[+t[1]].arr.push({ id: nextId++, start: Number(a[0]), end: Number(a[0]) + Number(a[1]), length: Number(a[1]), name: '' });
       if (t && fn === 'insert_device' && set.canInsert) set.tracks[+t[1]].devices = (set.tracks[+t[1]].devices ?? 0) + 1;
       if (fn === 'create_audio_track' || fn === 'create_midi_track') set.tracks.push({ name: 'neu', midi: fn === 'create_midi_track', slots: [null], arr: [] });
       if (t && fn === 'duplicate_clip_to_arrangement') {
@@ -214,5 +238,38 @@ describe('Ableton devices, Live side', () => {
     const r2 = run(old, 0);
     r2.ctx.instruments();
     expect(String(r2.out[r2.out.length - 1][1])).toMatch(/ab Live 12\.3/);
+  });
+
+  it('MIDI page: reads the selected MIDI track, its Drum Rack and the key, then fills the highlighted (or next free) slot', () => {
+    const set: FakeSet = { tempo: 155, root: 5, scale: 'Minor', time: 37, scene: 0, cues: [], calls: [], sel: [1, 0],
+      tracks: [{ name: 'Vox', midi: false, slots: [null], arr: [] }, { name: 'Drums', midi: true, rack: true, devices: 1, slots: [clip(5, 4, 'old'), null, null], arr: [] }] };
+    const { ctx, out } = run(set, 0);
+    ctx.patternctx('kick');
+    expect(out[0][0]).toBe('pattern');
+    const c = JSON.parse(String(out[0][1]));
+    expect(c).toMatchObject({ kind: 'kick', track: 'live_set tracks 1', name: 'Drums', rack: true, root: 5, minor: true, key: 'F minor', slot: 0 });
+    const notes = [{ pitch: 36, time: 0, duration: 0.25, velocity: 120 }, { pitch: 36, time: 1, duration: 0.25, velocity: 120 }];
+    ctx.placeclip(JSON.stringify({ track: 'live_set tracks 1', trackName: 'Drums', slot: 0, target: 'session', beats: 4, bpb: 4, time: 37, name: 'Kick 4/4', rack: true, notes }));
+    const made = set.tracks[1].slots[1] as Clip & { notes: { pitch: number }[] };
+    expect(made).toMatchObject({ name: 'Kick 4/4', length: 4 });
+    expect(made.notes).toHaveLength(2);
+    expect(set.tracks[1].slots[0]!.name).toBe('old'); // the taken slot stays
+    expect(String(out[out.length - 1][1])).toMatch(/Slot 2 auf „Drums“ \(2 Noten, Drum Rack\)/);
+  });
+
+  it('MIDI page: arrangement clip on the bar of the playhead, the old note API when add_new_notes is missing, audio tracks refused', () => {
+    const set: FakeSet = { tempo: 150, root: 0, scale: 'Major', time: 37, scene: 0, cues: [], calls: [], sel: [0, 0], oldNotesOnly: true,
+      tracks: [{ name: 'Lead', midi: true, slots: [null], arr: [] }, { name: 'Vox', midi: false, slots: [null], arr: [] }] };
+    const { ctx, out } = run(set, 0);
+    ctx.patternctx('riff');
+    expect(JSON.parse(String(out[0][1]))).toMatchObject({ rack: false, minor: false });
+    ctx.placeclip(JSON.stringify({ track: 'live_set tracks 0', trackName: 'Lead', slot: 0, target: 'arrangement', beats: 8, bpb: 4, time: 37, name: 'Riff', synth: true, notes: [{ pitch: 60, time: 0.5, duration: 0.25, velocity: 100 }] }));
+    expect(set.calls).toContain('live_set tracks 0: create_midi_clip 36 8');
+    expect(set.calls).toContain(`id ${set.tracks[0].arr[0].id}: set_notes`);
+    expect((set.tracks[0].arr[0] as Clip & { notes: unknown[] }).notes).toHaveLength(1);
+    expect(String(out[out.length - 1][1])).toMatch(/Arrangement bei Takt 10.*neue Variante/);
+    set.sel = [1, 0];
+    ctx.patternctx('kick');
+    expect(String(out[out.length - 1][1])).toMatch(/Audiospur/);
   });
 });

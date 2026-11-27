@@ -163,4 +163,28 @@ describe('Ableton devices, network side', () => {
     expect(outlets.slice(since).map((o) => String(o[1])).join(' | ')).toMatch(/Der LOOPVX-Server ist gerade nicht erreichbar/);
     process.env.LOOPVX_BASE = real;
   });
+
+  it('MIDI page: makes the clip from the choices without the network, a new variant on every press', () => {
+    const before = seen.length;
+    handlers.genre(3); // Trance
+    handlers.plen(1); // 2 bars
+    handlers.ptarget(1); // arrangement
+    const ctx = { kind: 'riff', track: 'live_set tracks 2', name: 'Lead', rack: false, root: 9, minor: true, key: 'A minor', time: 12, bpb: 4, slot: 3 };
+    handlers.pattern(JSON.stringify(ctx));
+    const a = JSON.parse(String(last('placeclip')![1]));
+    expect(a).toMatchObject({ track: 'live_set tracks 2', trackName: 'Lead', target: 'arrangement', beats: 8, slot: 3, synth: true, name: 'Trance Riff (A minor)' });
+    expect(a.notes.length).toBeGreaterThan(4);
+    for (const n of a.notes) expect([0, 2, 3, 5, 7, 8, 10]).toContain((((n.pitch - 9) % 12) + 12) % 12);
+    handlers.pattern(JSON.stringify(ctx));
+    handlers.pattern(JSON.stringify(ctx));
+    const variants = outlets.filter((o) => o[0] === 'placeclip').slice(-3).map((o) => JSON.stringify(JSON.parse(String(o[1])).notes));
+    expect(new Set(variants).size).toBeGreaterThan(1);
+    handlers.plen(0);
+    handlers.pattern(JSON.stringify({ ...ctx, kind: 'hats16', rack: true }));
+    const d = JSON.parse(String(last('placeclip')![1]));
+    expect(d).toMatchObject({ beats: 4, rack: true, synth: false, name: 'Hats 16tel' });
+    expect(d.notes).toHaveLength(16);
+    expect(d.notes[0].pitch).toBe(42);
+    expect(seen.length).toBe(before); // no request
+  });
 });

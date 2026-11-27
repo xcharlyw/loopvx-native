@@ -1,3 +1,4 @@
+jest.mock('./songTextSync', () => ({ recordAbletonExport: jest.fn(async () => undefined) }));
 import { drivePlan, mimeOf } from './abletonDrive';
 
 describe('Ableton export into Drive', () => {

@@ -54,7 +54,7 @@ function common(p, width, area = width) {
   p.wire('plugin', 'plugout', 1, 1);
 
   p.obj('node', 'node.script loopvx-net.js @autostart 1 @watch 0', [20, 200, 330, 22], 1, 2);
-  p.obj('nroute', 'route ready status place layout keyset promptset lyricsset arrpromptset tplmenu tplscan tplensure projmenu placeclip ideamenu ideatext themeset', [20, 240, 960, 22], 1, 17);
+  p.obj('nroute', 'route ready status place layout keyset promptset lyricsset arrpromptset tplmenu tplscan tplensure projmenu placeclip ideamenu ideatext themeset keyrow', [20, 240, 1000, 22], 1, 18);
   p.obj('js', 'js loopvx-live.js', [620, 200, 120, 22], 1, 1);
   p.obj('defer', 'deferlow', [620, 170, 60, 22], 1, 1);
   p.wire('defer', 'js');
@@ -90,13 +90,14 @@ function common(p, width, area = width) {
   p.obj('pstatus', 'prepend set', [140, 280, 70, 22]);
   p.wire('nroute', 'pstatus', 1);
   p.wire('jroute', 'pstatus', 2);
-  p.comment('status', 'Startet …', [area - 214, 68, 206, 76], { textcolor: DIM, linecount: 5 });
+  p.comment('status', 'Startet …', [area - 214, 88, 206, 56], { textcolor: DIM, linecount: 4 });
   p.wire('pstatus', 'status');
 
   // plugin key
-  p.comment('keylabel', 'Plugin-Schlüssel', [8, 148, 80, 16], { textcolor: DIM });
-  p.obj('keyfield', null, [300, 420, 260, 18], 1, 4, 'textedit', [88, 148, width - 160, 16], { keymode: 0, fontsize: 9, wordwrap: 0, outputmode: 1 });
-  p.obj('keysave', null, [570, 420, 60, 18], 1, 2, 'live.text', [width - 68, 147, 60, 18], Object.assign({ text: 'Speichern', texton: 'Speichern', mode: 0 }, param('Key', 'Key', 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
+  // the key row is hidden behind the ⚙ button (Karl: "I don't want to see the key all the time"); shown by itself while no key is saved
+  p.comment('keylabel', 'Plugin-Schlüssel', [8, 148, 80, 16], { textcolor: DIM, varname: 'keylabel', hidden: 1 });
+  p.obj('keyfield', null, [300, 420, 260, 18], 1, 4, 'textedit', [88, 148, width - 160, 16], { keymode: 0, fontsize: 9, wordwrap: 0, outputmode: 1, varname: 'keyfield', hidden: 1 });
+  p.obj('keysave', null, [570, 420, 60, 18], 1, 2, 'live.text', [width - 68, 147, 60, 18], Object.assign({ text: 'Speichern', texton: 'Speichern', mode: 0, hidden: 1 }, param('Key', 'Key', 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
   p.obj('keybang', 't b', [570, 445, 30, 22]);
   p.obj('pkey', 'prepend key', [300, 470, 80, 22]);
   p.wire('keysave', 'keybang');
@@ -122,7 +123,8 @@ function common(p, width, area = width) {
  * On an audio track the vocals land on that track; the arranger and the templates work on the whole set from any track.
  */
 function bridgeDevice() {
-  const W = 520;
+  const W = 520; // the page area; the sidebar (SIDE px) sits left of it, like Splice Bridge
+  const SIDE = 100;
   const p = patch();
   common(p, W);
   const pages = { v: [], s: [], a: [], t: [], p: [], m: [] };
@@ -137,8 +139,10 @@ function bridgeDevice() {
   const label = (id, text, pres, extra = {}) => p.obj(id, null, [pres[0] + 900, pres[1] + 600, pres[2], pres[3]], 1, 0, 'comment', pres, on(Object.assign({ text, fontsize: 10, textcolor: DIM }, extra)));
   const button = (id, text, pres, rect) => ui(id, rect, 1, 2, 'live.text', pres, Object.assign({ text, texton: text, mode: 0 }, param(text, text.slice(0, 8), 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
 
-  p.comment('title', 'LOOPVX BRIDGE', [8, 2, 110, 16], { textcolor: LIME, fontface: 1 });
-  p.obj('pagetab', null, [700, 360, 240, 18], 1, 3, 'live.tab', [150, 2, 362, 16], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Seite', 'Seite', 2, { parameter_enum: ['Vocals', 'Songtext', 'Arranger', 'Vorlagen', 'Projekte', 'MIDI'], parameter_mmax: 5, parameter_initial: [0], parameter_initial_enable: 1 })));
+  p.obj('sidebg', null, [1200, 700, 100, 169], 1, 0, 'panel', [0, 0, SIDE - 4, 169], { bgcolor: [0.075, 0.075, 0.085, 1], background: 1, border: 0 });
+  p.comment('title', 'LOOPVX', [10, 4, 80, 18], { textcolor: LIME, fontface: 1, fontsize: 13 });
+  p.comment('title2', 'BRIDGE', [10, 19, 80, 14], { textcolor: DIM, fontsize: 9 });
+  p.obj('pagetab', null, [700, 360, 240, 18], 1, 3, 'live.tab', [8, 36, SIDE - 20, 108], Object.assign({ num_lines_patching: 1, num_lines_presentation: 6, activebgoncolor: LIME, activetextoncolor: [0.07, 0.07, 0.08, 1], fontsize: 10 }, param('Seite', 'Seite', 2, { parameter_enum: ['Vocals', 'Songtext', 'Arranger', 'Vorlagen', 'Projekte', 'MIDI'], parameter_mmax: 5, parameter_initial: [0], parameter_initial_enable: 1 })));
 
   // ---------- Vocals ----------
   page = 'v';
@@ -229,6 +233,7 @@ function bridgeDevice() {
   send('moreideas', 'Mehr Ideen', 'moreideas', [410, 40, 102, 22], [3020, 400, 100, 20], true);
   send('ideause', 'Übernehmen', 'ideause', [226, 106, 72, 18], [2900, 500, 100, 20]);
   send('ideaappend', 'Anhängen', 'ideaappend', [226, 126, 72, 18], [3020, 500, 100, 20]);
+  send('songsave', 'In LOOPVX speichern', 'songsave', [306, 64, 206, 18], [3140, 500, 120, 20]);
   p.wire('readyt', 'slang', 6);
   p.wire('readyt', 'sgenre', 7);
   p.wire('readyt', 'slines', 8);
@@ -366,7 +371,23 @@ function bridgeDevice() {
     p.wire(`page_${k}`, 'thisp');
   });
   p.wire('readyt', 'pagetab', 0); // re-show the remembered page once everything is up
-  const out = finish(p, W);
+
+  // ⚙: the plugin key row, hidden unless asked for (net.js opens it by itself while no key is saved: keyrow 1)
+  p.obj('keytoggle', null, [1200, 600, 80, 18], 1, 2, 'live.text', [8, 148, SIDE - 20, 16], Object.assign({ text: '⚙ Schlüssel', texton: '⚙ Schlüssel', mode: 1 }, param('Schlüssel', 'Key', 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_initial: [0], parameter_initial_enable: 1 })));
+  p.obj('keysel', 'sel 0 1', [1200, 625, 60, 22], 2, 3);
+  p.wire('keytoggle', 'keysel');
+  p.msg('keyhide', 'script hide keylabel, script hide keyfield, script hide Key', [1200, 650, 200, 22]);
+  p.msg('keyshow', 'script show keylabel, script show keyfield, script show Key', [1410, 650, 200, 22]);
+  p.wire('keysel', 'keyhide', 0);
+  p.wire('keysel', 'keyshow', 1);
+  p.wire('keyhide', 'thisp');
+  p.wire('keyshow', 'thisp');
+  p.wire('nroute', 'keytoggle', 17);
+
+  // everything but the sidebar moves right of it
+  const sidebar = new Set(['sidebg', 'title', 'title2', 'pagetab', 'keytoggle']);
+  for (const { box } of p.boxes) if (box.presentation && !sidebar.has(box.id)) box.presentation_rect = [box.presentation_rect[0] + SIDE, ...box.presentation_rect.slice(1)];
+  const out = finish(p, W + SIDE);
   Object.defineProperty(out, 'pages', { value: pages, enumerable: false }); // for the tests, not written into the device
   return out;
 }
@@ -468,7 +489,8 @@ function zip(entries) {
 const README = `LOOPVX Bridge für Ableton Live (Max for Live)
 ============================================
 
-Ein Gerät für Live 12 Suite (Max for Live), Mac, mit sechs Seiten (oben umschalten):
+Ein Gerät für Live 12 Suite (Max for Live), Mac, mit sechs Seiten (links umschalten; der Plugin-Schlüssel
+liegt hinter "⚙ Schlüssel"):
 
   Vocals     erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur, auf der die
              Bridge liegt (an die Abspielposition, Arrangement).
@@ -507,8 +529,8 @@ wählen, "Ideen". Gemini schreibt 2 bis 4 Hook-Ideen, jede mit passendem Stil. I
 (die Zeilen stehen darunter), dann "Übernehmen" (ersetzt Text und Stil auf der Seite Vocals) oder
 "Anhängen" (hängt die Zeilen an den Text dort an, z. B. Hook + Strophe). "Mehr Ideen" holt neue,
 ohne die alten zu wiederholen. Danach auf der Seite Vocals "Generieren". Braucht den Plugin-Schlüssel.
-Den ganzen Song schreiben, Text aus Vocals umwandeln und Songtexte speichern geht in der App:
-AI Songtext.
+Im selben Menü stehen mit ★ deine in LOOPVX gespeicherten Songtexte (aus der App, AI Songtext).
+"In LOOPVX speichern" legt den Text der Seite Vocals dort ab, die App zeigt ihn dann auch.
 
 Arranger
 --------
@@ -543,7 +565,8 @@ Projekte (deine LOOPVX-Projekte in Live)
 In der App: Export → "In Google Drive (für die Bridge)" (oder Datei → "Für Ableton in Google
 Drive speichern"). Die App baut daraus ein Live-Projekt (Live-Set mit Spuren, Clips, MIDI,
 Tempo, Markern, Mixer) und legt es in Google Drive unter LOOPVX/Ableton/<Projekt> Project ab.
-Mit Google Drive für Desktop ist der Ordner gleich auf dem Mac. In der Bridge die Seite
+Mit Google Drive für Desktop ist der Ordner gleich auf dem Mac. Die Bridge listet jeden Export der App,
+auch wenn Google Drive ihn noch nicht auf den Mac geladen hat ("noch nicht auf dem Mac"). In der Bridge die Seite
 "Projekte": "Aktualisieren", Projekt wählen, "In Live öffnen". Die Audiospuren kommen ohne
 LOOPVX-Effekte (für deine Ableton-Plugins), die MIDI-Spuren noch ohne Synth: "Instrumente
 einsetzen" gibt jeder leeren MIDI-Spur ein Live-Instrument nach ihrem Namen (Drums: Drum Rack,

@@ -1050,6 +1050,14 @@ arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, pane
   `add_new_notes`, else the old `set_notes … done`, checked by reading them back; clip named "Kick 4/4" / "Trance Riff (A minor)"). Patterns are 4/4. **Deskimon**: every button and tab is a Live parameter, so
   Live's MIDI mapping (Cmd+M) triggers them; `docs/deskimon-midi.md` suggests channel 16 notes 32-43 (the app ignores them). Tests: `abletonLive` (fake set: slot, arrangement, old note API, audio track refused),
   `abletonNet` (no request, variants), `abletonBuild` (five pages, every pattern message into `deferlow`). Not run in Live; `add_new_notes` with a JS object is the documented Max 8.2+ form.
+- **Connected to the app, Splice-Bridge layout** (Karl after his first test: "vocals work, but no connection to Songtext or Projekte, I don't want to see the key all the time, better UI"):
+  `supabase/plugin.sql` third part (applied): tables `song_texts` (the app's saved song texts, RLS own rows; `lib/songTextSync.ts`: `syncSongTexts` pushes on every change of the list and
+  merges the Bridge's texts in when AI Songtext opens, `mergeSongTexts` tested) and `ableton_exports` (`recordAbletonExport` after `saveExportToDrive`); RPCs `plugin_songtexts`,
+  `plugin_save_songtext` (same title replaces), `plugin_exports`. Bridge: the Songtext menu lists Gemini ideas and then "★ <title>" for every LOOPVX song text (`menuItems`), "In LOOPVX
+  speichern" saves the Vocals page's text (`songsave`); Projekte lists the exports the app recorded, also those Google Drive for desktop has not brought to the Mac yet ("(noch nicht auf
+  dem Mac)", opening explains). Layout: device 620 px = a 100 px sidebar (LOOPVX mark, the page `live.tab` vertical with 6 rows, "⚙ Schlüssel" toggle) + the 520 px page area (every
+  presented box but the sidebar is shifted by `SIDE`); the key row (`keylabel`/`keyfield`/`Key`) starts hidden, ⚙ shows it, net.js sends `keyrow 1` on hello while no key is saved and
+  `keyrow 0` after saving. Status line at y 88..144. Tests: `abletonSync` (song texts, exports), `abletonBuild` (sidebar, hidden key row), `abletonProjects`. Not opened in Live.
 - **Keys** (`supabase/plugin.sql`, applied 2026-11-27): table `plugin_tokens` (only the SHA-256 hash, owner may list/delete, max 10), `create_plugin_token(label)` (signed in,
   returns "lvx_" + 48 hex once), `plugin_email(token)` (anon may call; the key is the secret; updates `last_used`). `authorize` (`api/_lib/auth.ts`) takes header
   `x-loopvx-plugin` when there is no Bearer token, trades it for the e-mail and applies the same `ALLOWED_EMAILS` / `anyUser` rules (`tests/pluginKey.test.ts`). No new function

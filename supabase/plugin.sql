@@ -217,3 +217,67 @@ end;
 $$;
 revoke all on function public.plugin_send_project(text, text, jsonb) from public;
 grant execute on function public.plugin_send_project(text, text, jsonb) to anon, authenticated;
+
+-- ---------- Song texts and exports shared between the app and the Bridge (2026-11-27) ----------
+-- Karl: "no connection to Songtext or Projekte". The app keeps its saved song texts here too (and reads them back), and records each
+-- Ableton export it writes to Drive, so the Bridge lists both with its plugin key.
+create table if not exists public.song_texts (
+  user_id uuid not null references auth.users on delete cascade,
+  id text not null,
+  title text not null,
+  text text not null,
+  language text,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+alter table public.song_texts enable row level security;
+drop policy if exists song_texts_own on public.song_texts;
+create policy song_texts_own on public.song_texts for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+create table if not exists public.ableton_exports (
+  user_id uuid not null references auth.users on delete cascade,
+  name text not null,
+  folder text not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, name)
+);
+alter table public.ableton_exports enable row level security;
+drop policy if exists ableton_exports_own on public.ableton_exports;
+create policy ableton_exports_own on public.ableton_exports for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+create or replace function public.plugin_songtexts(p_token text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare uid uuid := public.plugin_user(p_token);
+begin
+  if uid is null then return null; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'title', title, 'text', text, 'language', language) order by updated_at desc)
+    from (select * from public.song_texts where user_id = uid order by updated_at desc limit 50) t), '[]'::jsonb);
+end; $$;
+revoke all on function public.plugin_songtexts(text) from public;
+grant execute on function public.plugin_songtexts(text) to anon, authenticated;
+
+create or replace function public.plugin_save_songtext(p_token text, p_title text, p_text text, p_language text)
+returns text language plpgsql security definer set search_path = public as $$
+declare uid uuid := public.plugin_user(p_token); nid text;
+begin
+  if uid is null or coalesce(trim(p_text), '') = '' or length(p_text) > 20000 then return null; end if;
+  select id into nid from public.song_texts where user_id = uid and lower(title) = lower(trim(coalesce(p_title, '')));
+  nid := coalesce(nid, 'abl-' || replace(gen_random_uuid()::text, '-', ''));
+  insert into public.song_texts (user_id, id, title, text, language, updated_at)
+  values (uid, nid, left(coalesce(nullif(trim(p_title), ''), 'Songtext'), 60), p_text, p_language, now())
+  on conflict (user_id, id) do update set title = excluded.title, text = excluded.text, language = excluded.language, updated_at = now();
+  return nid;
+end; $$;
+revoke all on function public.plugin_save_songtext(text, text, text, text) from public;
+grant execute on function public.plugin_save_songtext(text, text, text, text) to anon, authenticated;
+
+create or replace function public.plugin_exports(p_token text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare uid uuid := public.plugin_user(p_token);
+begin
+  if uid is null then return null; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('name', name, 'folder', folder, 'at', updated_at) order by updated_at desc)
+    from public.ableton_exports where user_id = uid), '[]'::jsonb);
+end; $$;
+revoke all on function public.plugin_exports(text) from public;
+grant execute on function public.plugin_exports(text) to anon, authenticated;

@@ -132,6 +132,8 @@ maxAPI.addHandler('key', (...args) => {
   if (!/^lvx_[0-9a-f]{48}$/.test(k)) return status('Das ist kein LOOPVX-Plugin-Schlüssel (er beginnt mit lvx_).');
   conf.key = k;
   save();
+  maxAPI.outlet('keyrow', 0);
+  void pullSongtexts();
   status('Schlüssel gespeichert. Gilt für beide Geräte.');
 });
 maxAPI.addHandler('prompt', (...args) => {
@@ -156,6 +158,7 @@ maxAPI.addHandler('vocalsonly', (v) => {
 /** The device is ready: send the saved texts back into the fields. */
 maxAPI.addHandler('hello', () => {
   if (conf.key) maxAPI.outlet('keyset', conf.key);
+  maxAPI.outlet('keyrow', conf.key ? 0 : 1); // the key row only shows by itself while no key is saved
   if (conf.prompt) maxAPI.outlet('promptset', conf.prompt);
   if (conf.lyrics) maxAPI.outlet('lyricsset', conf.lyrics);
   if (conf.arrPrompt) maxAPI.outlet('arrpromptset', conf.arrPrompt);
@@ -163,6 +166,7 @@ maxAPI.addHandler('hello', () => {
   sendIdeas();
   sendMenu();
   void pullTemplates();
+  void pullSongtexts();
   status(conf.key ? 'Bereit.' : 'Vorlagen gehen sofort, auch offline. Für Vocals und Gemini den Plugin-Schlüssel eintragen (App → Optionen → Ableton-Plugins …).');
 });
 
@@ -431,8 +435,22 @@ function findProjects() {
 }
 
 let projects = [];
-maxAPI.addHandler('projscan', () => {
+/** The exports the app recorded in LOOPVX (plugin_exports): also listed when Drive for desktop has not brought them to this Mac yet. */
+async function cloudExports() {
+  if (!hasKey()) return [];
+  try {
+    return (await rpc('plugin_exports', {})) || [];
+  } catch (e) {
+    return [];
+  }
+}
+maxAPI.addHandler('projscan', async () => {
   projects = findProjects();
+  const local = new Set(projects.map((p) => p.name.toLowerCase()));
+  for (const e of await cloudExports()) {
+    const name = String(e.name || '').replace(/ Project$/, '');
+    if (name && !local.has(name.toLowerCase())) projects.push({ name, als: null, at: Date.parse(e.at) || 0 });
+  }
   maxAPI.outlet('projmenu', 'clear');
   if (!projects.length) {
     maxAPI.outlet('projmenu', 'append', '(keine Projekte gefunden)');
@@ -443,7 +461,7 @@ maxAPI.addHandler('projscan', () => {
         : 'Google Drive für Desktop nicht gefunden: installieren und anmelden, dann in der App Export → „In Google Drive (für die Bridge)“.',
     );
   }
-  for (const p of projects) maxAPI.outlet('projmenu', 'append', p.name);
+  for (const p of projects) maxAPI.outlet('projmenu', 'append', p.als ? p.name : `${p.name} (noch nicht auf dem Mac)`);
   conf.projSel = 0;
   maxAPI.outlet('projmenu', 'set', 0);
   status(`${projects.length} LOOPVX-Projekt${projects.length === 1 ? '' : 'e'} in Google Drive. Wählen und „In Live öffnen“.`);
@@ -454,6 +472,11 @@ maxAPI.addHandler('projsel', (i) => {
 maxAPI.addHandler('projopen', () => {
   const p = projects[conf.projSel || 0];
   if (!p) return status('Erst „Aktualisieren“ und ein Projekt wählen.');
+  if (!p.als) {
+    const again = findProjects().find((x) => x.name.toLowerCase() === p.name.toLowerCase());
+    if (!again) return status(`„${p.name}“ liegt in Google Drive (LOOPVX/Ableton), aber noch nicht auf diesem Mac: Google Drive für Desktop installieren/anmelden und kurz warten, dann „Aktualisieren“.`);
+    p.als = again.als;
+  }
   status(`Öffne „${p.name}“ in Live … (Live fragt, ob das aktuelle Set gespeichert werden soll)`);
   // A Drive file that is only in the cloud is downloaded when it is opened; Live then opens the set like a double click in the Finder.
   execFile('open', [p.als], (err) => {
@@ -503,7 +526,18 @@ const LANGS = ['de', 'en', 'es', 'pt'];
 const SONG_GENRES = ['hard-techno', 'techno', 'schranz', 'melodic-techno', 'trance'];
 const SONG_LINES = [4, 8, 16];
 let ideas = [];
+let saved = []; // the song texts saved in LOOPVX (app or Bridge)
 let ideaSel = 0;
+const menuItems = () => ideas.concat(saved.map((t) => ({ title: '★ ' + t.title, lines: String(t.text || '').split('\n').filter((l) => l.trim()), stylePrompt: '' })));
+async function pullSongtexts() {
+  if (!hasKey()) return;
+  try {
+    saved = (await rpc('plugin_songtexts', {})) || [];
+    sendIdeas();
+  } catch (e) {
+    /* offline */
+  }
+}
 let ideasBusy = false;
 maxAPI.addHandler('theme', (...args) => {
   conf.songTheme = joined(args);
@@ -520,12 +554,13 @@ maxAPI.addHandler('slines', (i) => {
 });
 /** The ideas in the menu, the chosen one's lines in the text box. */
 function sendIdeas() {
+  const items = menuItems();
   maxAPI.outlet('ideamenu', 'clear');
-  if (!ideas.length) maxAPI.outlet('ideamenu', 'append', '(noch keine Ideen: „Ideen“ drücken)');
-  for (const i of ideas) maxAPI.outlet('ideamenu', 'append', i.title);
-  ideaSel = Math.max(0, Math.min(ideas.length - 1, ideaSel));
+  if (!items.length) maxAPI.outlet('ideamenu', 'append', '(noch keine Ideen: „Ideen“ drücken)');
+  for (const i of items) maxAPI.outlet('ideamenu', 'append', i.title);
+  ideaSel = Math.max(0, Math.min(items.length - 1, ideaSel));
   maxAPI.outlet('ideamenu', 'set', ideaSel);
-  maxAPI.outlet('ideatext', ideas.length ? ideas[ideaSel].lines.join(' / ') : '');
+  maxAPI.outlet('ideatext', items.length ? items[ideaSel].lines.join(' / ') : '');
 }
 async function askIdeas(more) {
   if (ideasBusy || needKey()) return;
@@ -566,13 +601,31 @@ async function askIdeas(more) {
 maxAPI.addHandler('ideas', () => askIdeas(false));
 maxAPI.addHandler('moreideas', () => askIdeas(true));
 maxAPI.addHandler('ideasel', (i) => {
-  if (!ideas.length) return;
-  ideaSel = Math.max(0, Math.min(ideas.length - 1, Number(i) || 0));
-  maxAPI.outlet('ideatext', ideas[ideaSel].lines.join(' / '));
+  const items = menuItems();
+  if (!items.length) return;
+  ideaSel = Math.max(0, Math.min(items.length - 1, Number(i) || 0));
+  maxAPI.outlet('ideatext', items[ideaSel].lines.join(' / '));
+});
+maxAPI.addHandler('songrefresh', () => pullSongtexts());
+/** "In LOOPVX speichern": the Vocals page's text as a song text in LOOPVX (the app's AI Songtext lists it). */
+maxAPI.addHandler('songsave', async () => {
+  if (needKey()) return;
+  const text = (conf.lyrics || '').split(/\s+\/\s+/).join('\n').trim();
+  if (!text) return status('Auf der Seite Vocals steht noch kein Text.');
+  const pick = ideas.find((i) => text.indexOf(i.lines[0]) >= 0);
+  const title = pick ? pick.title : text.split('\n')[0].slice(0, 40);
+  try {
+    const id = await rpc('plugin_save_songtext', { p_title: title, p_text: text, p_language: conf.songLang || 'de' });
+    if (!id) throw new Error('LOOPVX hat den Text nicht angenommen.');
+    status(`„${title}“ ist in LOOPVX gespeichert (App: AI Songtext → Gespeicherte Songtexte).`);
+    await pullSongtexts();
+  } catch (e) {
+    status(e.message);
+  }
 });
 /** "Übernehmen" (replace) / "Anhängen": the idea's lines into the Vocals page's text, its style prompt into "Stil" when that is empty or on replace. */
 function useIdea(append) {
-  const i = ideas[ideaSel];
+  const i = menuItems()[ideaSel];
   if (!i) return status('Erst Ideen holen und eine im Menü wählen.');
   const text = i.lines.join(' / ');
   const had = (conf.lyrics || '').trim();

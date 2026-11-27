@@ -402,6 +402,24 @@ function layoutFromTemplate(tpl, tracks, startBar, beatsPerBar) {
   return { placements: placements, cues: cues, skipped: skipped, bars: tpl.bars, startBar: startBar };
 }
 
+/** This Mac's templates and the ones in LOOPVX together: one per name (any case), the newer `savedAt` wins, newest first, at most 20. */
+function mergeTemplates(local, remote) {
+  var by = {};
+  var all = (local || []).concat(remote || []);
+  for (var i = 0; i < all.length; i++) {
+    var t = all[i];
+    if (!t || typeof t.name !== 'string' || !t.sections || !t.tracks) continue;
+    var k = t.name.toLowerCase();
+    if (!by[k] || String(t.savedAt || '') > String(by[k].savedAt || '')) by[k] = t;
+  }
+  var out = [];
+  for (var key in by) if (Object.prototype.hasOwnProperty.call(by, key)) out.push(by[key]);
+  out.sort(function (a, b) {
+    return String(b.savedAt || '') < String(a.savedAt || '') ? -1 : String(b.savedAt || '') > String(a.savedAt || '') ? 1 : 0;
+  });
+  return out.slice(0, MAX_TEMPLATES);
+}
+
 /** "Hard Techno Club · 144 Takte · 9 Spuren" for the menu. */
 function templateLabel(tpl) {
   return tpl.name + ' · ' + tpl.bars + ' Takte · ' + tpl.tracks.length + ' Spuren';
@@ -416,6 +434,7 @@ module.exports = {
   missingTracks: missingTracks,
   layoutFromTemplate: layoutFromTemplate,
   templateLabel: templateLabel,
+  mergeTemplates: mergeTemplates,
   ROLES: ROLES,
   roleFromName: roleFromName,
   cleanSections: cleanSections,

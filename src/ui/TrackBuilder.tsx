@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { engine } from '../audio/engine';
 import { C } from '../constants/theme';
@@ -15,6 +15,7 @@ import { readReference, type RefAnalysis } from '../lib/refRun';
 import { withReferenceStyle } from '../lib/refStems';
 import { refStructureText } from '../lib/refTunes';
 import type { PlanSectionType } from '../lib/arrangePlan';
+import { loadAbletonTemplates, templatePlanSections, type AbletonTemplate } from '../lib/abletonTemplates';
 import { confirmDestructive } from './confirm';
 import { Fader } from './Fader';
 import { Btn, Chip, Section, Txt } from './kit';
@@ -33,6 +34,9 @@ let chosenFollow: number | null = null;
 // Build with the synth sound and melody style the references' synth stems suggest (default on).
 let chosenUseStyle = true;
 const MAX_REFS = 3;
+/** The Ableton template (LOOPVX Bridge) the tune follows, null = none; kept while the app runs. */
+let chosenTemplate: AbletonTemplate | null = null;
+
 /** The chosen references, for a free-text request in the panel ("bau mir einen Track …"). */
 export const currentRefs = () => ({ refs: chosenRefs, follow: chosenFollow });
 
@@ -47,7 +51,7 @@ export interface BuildReport {
 }
 
 /** Builds the tune of a 'track' plan: asks before replacing clips and before spending ElevenLabs credits, then builds, adds the vocal, mixes and masters. */
-export async function runBuildFlow(planIn: ArrangePlan, sources: FxSources, refs: RefAnalysis[] = [], follow: number | null = null): Promise<BuildReport | null> {
+export async function runBuildFlow(planIn: ArrangePlan, sources: FxSources, refs: RefAnalysis[] = [], follow: number | null = null, template: AbletonTemplate | null = chosenTemplate): Promise<BuildReport | null> {
   // The synth sound and the melody style of the reference (measured on its synth stem) take the place of the plan's own pick.
   const { plan, from } = withReferenceStyle(planIn, refs, follow, chosenUseStyle);
   const recipe = plan.build ?? DEFAULT_RECIPE;
@@ -58,7 +62,7 @@ export async function runBuildFlow(planIn: ArrangePlan, sources: FxSources, refs
   if (project.tracks.some((t) => t.clips.length > 0)) {
     const ok = await confirmDestructive(
       'Neuen Track bauen?',
-      `${plan.summary ? `${plan.summary}\n\n` : ''}Die App legt ${parts.join(', ')} an, verteilt alles über ${bars} Takte bei ${tempo} BPM (${durationText(bars, tempo)}), mischt und mastert. ${refs.length ? `Der Aufbau folgt ${follow !== null && refs[follow] ? `„${refs[follow].name}“` : `deinen ${refs.length} Referenzen`}, sie liegen stumm oben zum Vergleichen. ` : ''}Spuren aus einem früheren „Track bauen“ werden neu gebaut, deine eigenen Loops und Vocals bleiben und werden mitverteilt, die Master-Kette wird ersetzt. Mit „Rückgängig“ (↩) kommst du zurück.`,
+      `${plan.summary ? `${plan.summary}\n\n` : ''}Die App legt ${parts.join(', ')} an, verteilt alles über ${bars} Takte bei ${tempo} BPM (${durationText(bars, tempo)}), mischt und mastert. ${template ? `Der Aufbau folgt deiner Ableton-Vorlage „${template.name}“. ` : refs.length ? `Der Aufbau folgt ${follow !== null && refs[follow] ? `„${refs[follow].name}“` : `deinen ${refs.length} Referenzen`}, sie liegen stumm oben zum Vergleichen. ` : ''}Spuren aus einem früheren „Track bauen“ werden neu gebaut, deine eigenen Loops und Vocals bleiben und werden mitverteilt, die Master-Kette wird ersetzt. Mit „Rückgängig“ (↩) kommst du zurück.`,
       'Bauen',
     );
     if (!ok) return null;
@@ -70,7 +74,7 @@ export async function runBuildFlow(planIn: ArrangePlan, sources: FxSources, refs
   const got = await fetchMissingFx(plan.fx, getState().project, sources, (name) => confirmDestructive(`„${name}“ von Splice laden?`, 'Der erste Download eines Sounds kostet einen Splice-Credit, danach ist er kostenlos.', 'Laden'));
   const pool = sources.library ? getState().samples : got.pool;
   const report: BuildReport = { plan, notes: [...(from ? [`Synth und Melodie nach „${from.name}“: ${from.hint.label} (${from.hint.why}).`] : []), ...got.notes, ...(recipe.vocal === 'ai' && hasVocal ? ['Die Vocal-Spur hat schon ein Vocal: es wird wieder verwendet (für ein neues AI-Vocal die Clips der Vocal-Spur vorher löschen).'] : [])] };
-  report.outcome = await buildTune(plan, pool, refs, follow);
+  report.outcome = await buildTune(plan, pool, refs, follow, template ? templatePlanSections(template) : undefined);
   if (aiVocal) {
     toast('AI-Vocal wird generiert, das kann bis zu einer Minute dauern …');
     try {
@@ -137,6 +141,16 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
   const [readingText, setReadingText] = useState<string | null>(null);
   const reading = readingText !== null;
   const [useStyle, setUseStyleState] = useState(chosenUseStyle);
+  const [templates, setTemplates] = useState<AbletonTemplate[] | null>(null);
+  const [template, setTemplateState] = useState<AbletonTemplate | null>(chosenTemplate);
+  const setTemplate = (t: AbletonTemplate | null) => {
+    chosenTemplate = t;
+    setTemplateState(t);
+  };
+  useEffect(() => {
+    // The Bridge's templates (only there once a template was saved in Ableton with a plugin key); without a sign-in the block stays hidden.
+    loadAbletonTemplates().then(setTemplates, () => setTemplates([]));
+  }, []);
   const setRefs = (next: RefAnalysis[], f: number | null) => {
     chosenRefs = next;
     chosenFollow = f !== null && f < next.length ? f : null;
@@ -171,7 +185,7 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
     setBusy(true);
     try {
       const plan = await requestPlan(prompt, getState().project, getState().samples, picks, refs);
-      const report = await runBuildFlow(plan, sources, refs, follow);
+      const report = await runBuildFlow(plan, sources, refs, follow, template);
       if (!report) return;
       onReport(report);
       toast(report.mixError || report.vocalError ? 'Track gebaut, mit Hinweisen (siehe Ergebnis).' : `Track gebaut: ${durationText(report.outcome?.bars ?? bars, getState().project.bpm)}, gemischt und gemastert.${report.outcome?.keyNote ?? ''}`);
@@ -209,6 +223,28 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
   return (
     <Section title="Track bauen" style={{ marginTop: 4, marginBottom: 12 }}>
       <Txt style={s.note}>Die KI plant Aufbau, Melodie-Sound und Vocal-Text, die App baut die Spuren, verteilt sie, mischt und mastert. Das Textfeld unten ist dein Stil (z. B. „dunkel, Raveyard, Neo Rave“).</Txt>
+      {templates && templates.length > 0 && (
+        <>
+          <Txt style={s.head}>Aufbau aus deiner Ableton-Vorlage</Txt>
+          <Txt style={s.note}>Deine Aufbau-Vorlagen aus der LOOPVX Bridge in Ableton: der Track bekommt dieselben Abschnitte (auf die gewählte Länge gestreckt), und in jedem Abschnitt spielt nur, was in der Vorlage dort spielte. Geht vor den Referenz-Tunes.</Txt>
+          <View style={s.row}>
+            <Chip variant={template === null ? 'on' : 'ghost'} onPress={() => setTemplate(null)} accessibilityLabel="Keine Ableton-Vorlage">
+              Keine
+            </Chip>
+            {templates.map((t) => (
+              <Chip key={t.name} variant={template?.name === t.name ? 'on' : 'ghost'} onPress={() => setTemplate(t)} accessibilityLabel={`Ableton-Vorlage ${t.name}`}>
+                {`${t.name} · ${t.bars} Takte`}
+              </Chip>
+            ))}
+          </View>
+          {template && (
+            <>
+              <StructureStrip sections={templatePlanSections(template)} />
+              <Txt style={[s.note, { marginTop: 4 }]}>{templatePlanSections(template).map((x) => `${x.name ?? x.type} ${x.bars}`).join(' · ')}</Txt>
+            </>
+          )}
+        </>
+      )}
       <Txt style={s.head}>Referenz-Tunes</Txt>
       <Txt style={s.note}>{`Wie in Ableton: 1–${MAX_REFS} fertige Tunes aus deiner Library als Vorlage. Die App liest ihren Aufbau (wo die Kick aussetzt, Intro, Breaks, Drops) und legt sie stumm oben ins Projekt zum Vergleichen.`}</Txt>
       {refs.map((r, i) => (

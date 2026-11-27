@@ -14,6 +14,11 @@ const layout = require('./loopvx-layout.js');
 // LOOPVX_BASE only for tests (tests/abletonNet.test.ts runs this file against a local server).
 const BASE = process.env.LOOPVX_BASE || 'https://loopvx-native.vercel.app';
 const web = BASE.indexOf('http:') === 0 ? require('http') : https;
+// The LOOPVX database (public URL and publishable key, like the web app's src/config.ts): templates and "An LOOPVX senden" go through
+// functions that take the plugin key (supabase/plugin.sql). LOOPVX_SUPABASE only for tests.
+const SB = process.env.LOOPVX_SUPABASE || 'https://imjsaqqbfpyegkkqcgzf.supabase.co';
+const SB_KEY = 'sb_publishable_XlXcSoqbc0Wb5koV_b-nyg_DxhkpgPt';
+const sbWeb = SB.indexOf('http:') === 0 ? require('http') : https;
 const BARS = [4, 8, 16, 32];
 // LOOPVX_HOME only for tests.
 const HOME = process.env.LOOPVX_HOME || os.homedir();
@@ -80,6 +85,34 @@ function post(route, body, timeoutMs) {
   });
 }
 
+/** A database function with the plugin key: resolves with its JSON answer, rejects on a network error or a refusal. */
+function rpc(fn, args) {
+  return new Promise((resolve, reject) => {
+    const data = Buffer.from(JSON.stringify(Object.assign({ p_token: conf.key || '' }, args)));
+    const req = sbWeb.request(
+      `${SB}/rest/v1/rpc/${fn}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': data.length, apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` }, timeout: 30000 },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const body = Buffer.concat(chunks).toString('utf8');
+          if (res.statusCode !== 200) return reject(new Error(`Datenbank ${res.statusCode}: ${body.slice(0, 160)}`));
+          try {
+            resolve(JSON.parse(body || 'null'));
+          } catch (e) {
+            reject(new Error('Antwort der Datenbank nicht lesbar'));
+          }
+        });
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error('Zeitüberschreitung')));
+    req.on('error', (e) => reject(new Error(netText(e))));
+    req.end(data);
+  });
+}
+const hasKey = () => /^lvx_[0-9a-f]{48}$/.test(conf.key || '');
+
 function needKey() {
   if (/^lvx_[0-9a-f]{48}$/.test(conf.key || '')) return false;
   status('Erst den Plugin-Schlüssel eintragen: App → Optionen → Ableton-Plugins … → Schlüssel erstellen.');
@@ -126,6 +159,7 @@ maxAPI.addHandler('hello', () => {
   if (conf.lyrics) maxAPI.outlet('lyricsset', conf.lyrics);
   if (conf.arrPrompt) maxAPI.outlet('arrpromptset', conf.arrPrompt);
   sendMenu();
+  void pullTemplates();
   status(conf.key ? 'Bereit.' : 'Vorlagen gehen sofort, auch offline. Für Vocals und Gemini den Plugin-Schlüssel eintragen (App → Optionen → Ableton-Plugins …).');
 });
 
@@ -273,6 +307,12 @@ maxAPI.addHandler('capture', (json) => {
   conf.tplSel = 0;
   save();
   sendMenu();
+  if (hasKey()) {
+    rpc('plugin_save_template', { p_name: tpl.name, p_data: tpl }).then(
+      (ok) => ok && status(`Vorlage „${tpl.name}“ gespeichert, auch in LOOPVX (für die App und andere Macs).`),
+      () => {},
+    );
+  }
   status(
     `Vorlage „${tpl.name}“ ${replaced ? 'ersetzt' : 'gespeichert'}: ${tpl.bars} Takte, ${tpl.sections.length} Abschnitte (${tpl.sections.map((x) => x.name).join(', ')}), ${tpl.tracks.length} Spuren.` +
       (full ? ` Die älteste Vorlage ist raus (höchstens ${layout.MAX_TEMPLATES}).` : ''),
@@ -287,6 +327,7 @@ maxAPI.addHandler('tpldelete', () => {
   conf.tplSel = 0;
   save();
   sendMenu();
+  if (hasKey()) rpc('plugin_delete_template', { p_name: t.name }).catch(() => {});
   status(`Vorlage „${t.name}“ gelöscht.`);
 });
 
@@ -415,6 +456,43 @@ maxAPI.addHandler('projopen', () => {
   execFile('open', [p.als], (err) => {
     if (err) status(`Konnte „${p.name}“ nicht öffnen: ${err.message}`);
   });
+});
+
+/** The templates in LOOPVX (saved on another Mac) join this Mac's, and this Mac's that LOOPVX lacks go up. Offline nothing happens. */
+async function pullTemplates() {
+  if (!hasKey()) return;
+  try {
+    const remote = await rpc('plugin_templates', {});
+    if (!Array.isArray(remote)) return;
+    const merged = layout.mergeTemplates(templates(), remote);
+    const known = new Set(remote.map((t) => String(t.name).toLowerCase()));
+    for (const t of merged) if (!known.has(String(t.name).toLowerCase())) await rpc('plugin_save_template', { p_name: t.name, p_data: t }).catch(() => {});
+    conf.templates = merged;
+    save();
+    sendMenu();
+  } catch (e) {
+    /* offline: the templates on this Mac still work */
+  }
+}
+
+// ---------- Live → LOOPVX ----------
+maxAPI.addHandler('sendset', async (json) => {
+  if (needKey()) return;
+  let set;
+  try {
+    set = JSON.parse(String(json));
+  } catch (e) {
+    return status('Live-Daten nicht lesbar.');
+  }
+  status(`Schicke „${set.name}“ an LOOPVX …`);
+  try {
+    const id = await rpc('plugin_send_project', { p_name: set.name, p_data: set });
+    if (!id) throw new Error('LOOPVX hat das Set nicht angenommen (Schlüssel ungültig oder über 4 MB).');
+    const tracks = (set.tracks || []).filter((t) => (t.clips || []).length).length;
+    status(`„${set.name}“ ist in LOOPVX (${tracks} Spuren): in der App unter Projekte → „Aus Ableton“ öffnen.`);
+  } catch (e) {
+    status(e.message);
+  }
 });
 
 maxAPI.outlet('ready');

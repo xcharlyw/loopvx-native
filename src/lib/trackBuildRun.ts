@@ -6,7 +6,7 @@ import type { Device, Project, Sample } from '../types';
 import { setCursor } from './actions';
 import { arrange, ownMaterial, type ArrangeResult, type ArrangeStyles, type FxHit, type Section } from './arranger';
 import { buildTempo, genreOf } from './genre';
-import { planSections, type ArrangePlan } from './arrangePlan';
+import { planSections, type PlanSection, type ArrangePlan } from './arrangePlan';
 import { prepareArrange } from './arrangePrep';
 import { startProgress } from './exportProgressRun';
 import { trackKind, uid } from './project';
@@ -106,7 +106,7 @@ export async function transitionFx(sections: Section[], material: Sample[], bpm:
  * reference tunes the structure keeps their proportions (`follow` = take one reference's sections as they are, else the plan's,
  * which Gemini made from the references), and the references sit muted on top of the project.
  */
-export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnalysis[] = [], follow: number | null = null): Promise<BuildOutcome> {
+export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnalysis[] = [], follow: number | null = null, template?: PlanSection[]): Promise<BuildOutcome> {
   const recipe = plan.build ?? DEFAULT_RECIPE;
   const profile = genreOf(recipe.genre);
   const current = getState().project;
@@ -162,8 +162,9 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
     keyNote = ` Tonart ${kitK} passend zu den Loops aus deiner Library.`;
   }
   const bars = barsForMinutes(recipe.minutes, bpm);
-  const shape = follow !== null && refs[follow] ? refs[follow].sections : plan.sections;
-  const sections = planSections({ sections: refs.length ? scaleSections(shape, bars) : fitSections(shape, bars) });
+  // An Ableton template (the LOOPVX Bridge's Aufbau-Vorlagen) wins over the references and the plan: its shape, scaled to the length.
+  const shape = template?.length ? template : follow !== null && refs[follow] ? refs[follow].sections : plan.sections;
+  const sections = planSections({ sections: refs.length || template?.length ? scaleSections(shape, bars) : fitSections(shape, bars) });
   // Transitions like in Karl's sets: impact on the drop, uplifter and snare build into it (from the whole library: impacts were imported as vocals).
   const { hits, picked, rolls } = await transitionFx(sections, material, bpm, seed);
   const fx = [...plan.fx, ...hits];

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { C, font, mono } from '../constants/theme';
+import { dropInboxItem, importInboxItem, loadInbox, type InboxItem } from '../lib/abletonInbox';
 import { duplicateProject, exportProjectFile, importProjectFile } from '../lib/actions';
 import { driveLinked } from '../lib/drive';
 import { createProject } from '../lib/project';
@@ -43,6 +44,30 @@ export function ProjectsPanel() {
     await reload();
   };
 
+  // Arrangements the LOOPVX Bridge sent from Ableton (only when signed in; quietly empty otherwise).
+  const [inbox, setInbox] = useState<InboxItem[]>([]);
+  useEffect(() => {
+    loadInbox().then(setInbox, () => setInbox([]));
+  }, []);
+  const importFromAbleton = async (it: InboxItem) => {
+    try {
+      toast(await importInboxItem(it));
+      setInbox((list) => list.filter((x) => x.id !== it.id));
+      await reload();
+    } catch (e) {
+      toast(errorText(e), 'error');
+    }
+  };
+  const discard = async (it: InboxItem) => {
+    if (!(await confirmDestructive(`„${it.name}“ verwerfen?`, 'Das aus Ableton geschickte Arrangement wird gelöscht (in Live bleibt alles).', 'Verwerfen'))) return;
+    try {
+      await dropInboxItem(it.id);
+      setInbox((list) => list.filter((x) => x.id !== it.id));
+    } catch (e) {
+      toast(errorText(e), 'error');
+    }
+  };
+
   return (
     <Sheet title="Projekte">
       <Section title="Aktuelles Projekt">
@@ -63,6 +88,28 @@ export function ProjectsPanel() {
           </Btn>
         </View>
       </Section>
+
+      {inbox.length > 0 && (
+        <Section title="Aus Ableton">
+          <Txt style={[s.note, { marginBottom: 4 }]}>Von der LOOPVX Bridge geschickt („An LOOPVX senden“): Spuren, Clips, MIDI-Noten, Tempo und Locators. Audio-Clips bekommen das Sample aus deiner Library mit demselben Dateinamen.</Txt>
+          {inbox.map((it) => (
+            <View key={it.id} style={s.item}>
+              <View style={{ flex: 1 }}>
+                <Txt style={{ color: C.text, fontSize: 14 }} numberOfLines={1}>
+                  {it.name}
+                </Txt>
+                <Txt style={s.meta}>{`${(it.data.tracks ?? []).length} Spuren · ${Math.round(it.data.tempo ?? 0)} BPM · ${new Date(it.created_at).toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' })}`}</Txt>
+              </View>
+              <Btn small accessibilityLabel={`${it.name} importieren`} onPress={() => void importFromAbleton(it)}>
+                Öffnen
+              </Btn>
+              <IconBtn accessibilityLabel={`${it.name} verwerfen`} onPress={() => void discard(it)}>
+                <Trash size={16} />
+              </IconBtn>
+            </View>
+          ))}
+        </Section>
+      )}
 
       <Section title="Alle Projekte">
         <Txt style={[s.note, { marginBottom: 4 }]}>Doppel-Symbol: Kopie des Projekts anlegen. Pfeil-Symbol: Projekt samt Samples als .loopvx-Datei sichern (Backup, auch ohne Google Drive).</Txt>

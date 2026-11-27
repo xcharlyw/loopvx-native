@@ -62,7 +62,7 @@ export function PluginPanel() {
       <Section title="LOOPVX in Ableton Live">
         <Txt style={s.note}>
           <Txt style={s.strong}>LOOPVX Bridge</Txt>: ein Max-for-Live-Gerät für Live 12 Suite (Mac) mit drei Seiten, wie Splice Bridge. <Txt style={s.strong}>Vocals</Txt> erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur, auf der die Bridge liegt.{' '}
-          <Txt style={s.strong}>Arranger</Txt> lässt Gemini den Aufbau planen und kopiert deine Session-Loops ins Arrangement, mit Locators. <Txt style={s.strong}>Vorlagen</Txt> speichert bis zu 20 deiner fertigen Projekte (Spuren, Abschnitte, wann welche Spur spielt) und baut neue danach, auch offline. Tempo und Tonart kommen aus deinem Live-Set.
+          <Txt style={s.strong}>Arranger</Txt> lässt Gemini den Aufbau planen und kopiert deine Session-Loops ins Arrangement, mit Locators. <Txt style={s.strong}>Vorlagen</Txt> speichert bis zu 20 deiner fertigen Projekte (Spuren, Abschnitte, wann welche Spur spielt) und baut neue danach, auch offline; „Track bauen“ hier in der App kann sie auch nutzen. <Txt style={s.strong}>Projekte</Txt> öffnet deine LOOPVX-Projekte in Live und schickt ein Arrangement aus Live hierher (Projekte → Aus Ableton). Tempo und Tonart kommen aus deinem Live-Set.
         </Txt>
         <View style={s.row}>
           <Btn kind="primary" small accessibilityLabel="LOOPVX Bridge herunterladen" onPress={download}>

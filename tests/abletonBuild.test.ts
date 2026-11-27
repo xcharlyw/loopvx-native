@@ -55,12 +55,12 @@ describe('Ableton device files', () => {
     });
   }
 
-  it('switches three pages: every page box has a scripting name, only the Vocals page shows at first, each page message shows its own boxes and hides the rest', () => {
+  it('switches four pages: every page box has a scripting name, only the Vocals page shows at first, each page message shows its own boxes and hides the rest', () => {
     const dev = devices.bridge;
     const boxes: Box[] = dev.patcher.boxes;
     const byName = new Map(boxes.map((b) => [(b.box as { varname?: string }).varname, b.box as { hidden?: number; varname?: string }]));
     const pages: Record<string, string[]> = dev.pages;
-    expect(Object.keys(pages)).toEqual(['v', 'a', 't']);
+    expect(Object.keys(pages)).toEqual(['v', 'a', 't', 'p']);
     for (const [k, names] of Object.entries(pages)) {
       expect(names.length).toBeGreaterThan(3);
       for (const n of names) {

@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const https = require('https');
+const { execFile } = require('child_process');
 const layout = require('./loopvx-layout.js');
 
 // LOOPVX_BASE only for tests (tests/abletonNet.test.ts runs this file against a local server).
@@ -326,6 +327,94 @@ maxAPI.addHandler('tplctx', (json) => {
     status(`Spuren und Locators aus „${tpl.name}“ stehen. Leg pro Spur einen Loop in die Session und drück noch einmal „Mit Vorlage bauen“.` + skipped);
   } else status(`Lege ${out.placements.length} Clips nach „${tpl.name}“ an …`);
   maxAPI.outlet('layout', JSON.stringify({ placements: out.placements, cues: out.cues }));
+});
+
+// ---------- Projekte (LOOPVX projects exported to Google Drive, on the Mac through Google Drive for desktop) ----------
+const DRIVE_TOP = ['My Drive', 'Meine Ablage', 'Mi unidad', 'Mon Drive', 'Il mio Drive', 'Meu Drive'];
+
+/** The LOOPVX/Ableton folders Google Drive for desktop has on this Mac (CloudStorage, the older /Volumes mount). */
+function abletonDirs() {
+  const bases = [];
+  const cloud = path.join(HOME, 'Library', 'CloudStorage');
+  try {
+    for (const d of fs.readdirSync(cloud)) if (/^GoogleDrive/i.test(d)) bases.push(path.join(cloud, d));
+  } catch (e) {
+    /* no CloudStorage */
+  }
+  bases.push(path.join('/Volumes', 'GoogleDrive'));
+  const out = [];
+  for (const b of bases) {
+    let tops = DRIVE_TOP;
+    try {
+      tops = Array.from(new Set(DRIVE_TOP.concat(fs.readdirSync(b))));
+    } catch (e) {
+      continue;
+    }
+    for (const t of tops) {
+      const dir = path.join(b, t, 'LOOPVX', 'Ableton');
+      try {
+        if (fs.statSync(dir).isDirectory()) out.push(dir);
+      } catch (e) {
+        /* not here */
+      }
+    }
+  }
+  return out;
+}
+
+/** Every exported project (a folder with a .als in it), the newest first. */
+function findProjects() {
+  const list = [];
+  for (const dir of abletonDirs()) {
+    let names = [];
+    try {
+      names = fs.readdirSync(dir);
+    } catch (e) {
+      continue;
+    }
+    for (const n of names) {
+      const folder = path.join(dir, n);
+      try {
+        if (!fs.statSync(folder).isDirectory()) continue;
+        const als = fs.readdirSync(folder).find((f) => /\.als$/i.test(f));
+        if (als) list.push({ name: n.replace(/ Project$/, ''), als: path.join(folder, als), at: fs.statSync(path.join(folder, als)).mtimeMs });
+      } catch (e) {
+        /* skip */
+      }
+    }
+  }
+  return list.sort((a, b) => b.at - a.at).slice(0, 40);
+}
+
+let projects = [];
+maxAPI.addHandler('projscan', () => {
+  projects = findProjects();
+  maxAPI.outlet('projmenu', 'clear');
+  if (!projects.length) {
+    maxAPI.outlet('projmenu', 'append', '(keine Projekte gefunden)');
+    const dirs = abletonDirs();
+    return status(
+      dirs.length
+        ? 'Noch kein Projekt in LOOPVX/Ableton. In der App: Export → „In Google Drive (für die Bridge)“.'
+        : 'Google Drive für Desktop nicht gefunden: installieren und anmelden, dann in der App Export → „In Google Drive (für die Bridge)“.',
+    );
+  }
+  for (const p of projects) maxAPI.outlet('projmenu', 'append', p.name);
+  conf.projSel = 0;
+  maxAPI.outlet('projmenu', 'set', 0);
+  status(`${projects.length} LOOPVX-Projekt${projects.length === 1 ? '' : 'e'} in Google Drive. Wählen und „In Live öffnen“.`);
+});
+maxAPI.addHandler('projsel', (i) => {
+  conf.projSel = Number(i) || 0;
+});
+maxAPI.addHandler('projopen', () => {
+  const p = projects[conf.projSel || 0];
+  if (!p) return status('Erst „Aktualisieren“ und ein Projekt wählen.');
+  status(`Öffne „${p.name}“ in Live … (Live fragt, ob das aktuelle Set gespeichert werden soll)`);
+  // A Drive file that is only in the cloud is downloaded when it is opened; Live then opens the set like a double click in the Finder.
+  execFile('open', [p.als], (err) => {
+    if (err) status(`Konnte „${p.name}“ nicht öffnen: ${err.message}`);
+  });
 });
 
 maxAPI.outlet('ready');

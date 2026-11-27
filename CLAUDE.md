@@ -1026,6 +1026,14 @@ arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, pane
   is shown), copies with `duplicate_clip_to_arrangement` behind everything already in the arrangement (never overwrites), loops tiled at their own length and left out where
   they would run past a section (Live cannot cut a copied clip), FX tracks with a clip of up to 2 bars on each drop, locators named after the sections, inside
   `begin_undo_step` / `end_undo_step`; the Live side counts the clips Live really made.
+- **Aufbau-Vorlagen** (Karl: "the AI Arranger should save my Ableton project as a template so I have 20 presets and build new projects like that"): a column right of the
+  arranger (device 700 px wide: `umenu` of templates, name field, "Als Vorlage speichern" / "Mit Vorlage bauen" / "Vorlage löschen"). Save = `capture()` in the Live script
+  (locators, every non-group track's name / MIDI / colour and its unmuted arrangement clips' spans) → `templateFromSet` (layout.js): origin = the first clip's bar, per track
+  merged **bar ranges**, sections from the locators inside the arrangement (else 8-bar phrases where the playing set changes, `sectionType` from names or what plays). Kept in
+  `ableton.json` (`upsertTemplate`: same name replaces, newest first, max 20 = `MAX_TEMPLATES`). Build = `tplscan` → `missingTracks` → `ensure()` creates them
+  (`create_audio_track` / `create_midi_track` -1, name, colour) and scans again → `layoutFromTemplate` (`matchTemplate`: same name, else same role) tiles each session loop into
+  its template track's bar ranges (gaps kept) behind the arrangement's end, plus the locators; with no loops yet only tracks and locators are made and the status says to add
+  loops and build again. Devices, instruments and the mixer are not copied (not possible through the LOM): Live's own "Save Live Set as Template" does that.
 Tests: `abletonLayout`, `abletonNet` (net script against a local server, max-api mocked), `abletonLive` (live script in a vm against a fake LiveAPI set), `abletonBuild` (header,
 every wire on real inlets/outlets, presentation inside 169 px, scripts ES5, ZIP). Checked in Chromium: panel, key, download. **Never opened in Max or Live** (no Mac in the
 sandbox): if a device does not load or a button does nothing, look at the Max Console first (object attributes are the likeliest suspects: textedit `outputmode`, `live.text`

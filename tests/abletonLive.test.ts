@@ -43,7 +43,7 @@ function run(set: FakeSet, deviceTrack: number) {
       const id = /^id (\d+)$/.exec(p);
       if (id) {
         const o = byId.get(+id[1])!.obj as Record<string, unknown>;
-        return [prop === 'end_time' ? (o as Clip).end : o[prop]];
+        return [prop === 'end_time' ? (o as Clip).end : prop === 'start_time' ? (o as Clip).start : prop === 'muted' ? 0 : o[prop]];
       }
       const m = /^live_set tracks (\d+)(?: clip_slots (\d+))?( clip)?$/.exec(p)!;
       const tr = set.tracks[+m[1]];
@@ -53,6 +53,7 @@ function run(set: FakeSet, deviceTrack: number) {
       if (prop === 'has_midi_input') return [tr.midi ? 1 : 0];
       if (prop === 'is_foldable') return [tr.group ? 1 : 0];
       if (prop === 'arrangement_clips') return idList(tr.arr);
+      if (prop === 'color') return [(tr as unknown as { color?: number }).color ?? 0];
       return [];
     }
     getcount(prop: string) {
@@ -65,6 +66,8 @@ function run(set: FakeSet, deviceTrack: number) {
       if (p === 'live_set' && prop === 'current_song_time') set.time = Number(v);
       const id = /^id (\d+)$/.exec(p);
       if (id) (byId.get(+id[1])!.obj as Record<string, unknown>)[prop] = v;
+      const tr = /^live_set tracks (\d+)$/.exec(p);
+      if (tr) (set.tracks[+tr[1]] as unknown as Record<string, unknown>)[prop] = v;
     }
     call(fn: string, ...a: unknown[]) {
       const p = this.parts();
@@ -72,6 +75,7 @@ function run(set: FakeSet, deviceTrack: number) {
       if (fn === 'set_or_delete_cue') set.cues.push({ id: nextId++, time: set.time, name: '' });
       const t = /^live_set tracks (\d+)$/.exec(p);
       if (t && fn === 'create_audio_clip') set.tracks[+t[1]].arr.push({ id: nextId++, start: Number(a[1]), end: Number(a[1]) + 32, length: 32, name: String(a[0]) });
+      if (fn === 'create_audio_track' || fn === 'create_midi_track') set.tracks.push({ name: 'neu', midi: fn === 'create_midi_track', slots: [null], arr: [] });
       if (t && fn === 'duplicate_clip_to_arrangement') {
         const src = byId.get(Number(a[1]))!.obj as Clip;
         set.tracks[+t[1]].arr.push({ id: nextId++, start: Number(a[2]), end: Number(a[2]) + src.length, length: src.length, name: src.name });
@@ -137,5 +141,28 @@ describe('Ableton devices, Live side', () => {
     expect(set.calls[0]).toBe('live_set: begin_undo_step');
     expect(set.calls[set.calls.length - 1]).toBe('live_set: end_undo_step');
     expect(out[out.length - 1]).toEqual(['done', 3, 3]);
+  });
+
+  it('captures the arrangement for a template and creates missing tracks before scanning again', () => {
+    const set: FakeSet = {
+      tempo: 155, root: 5, scale: 'Minor', time: 0, scene: 0, cues: [{ id: 901, time: 0, name: 'Intro' }, { id: 902, time: 32, name: 'Drop' }],
+      tracks: [
+        { name: 'Kick', midi: false, slots: [clip(1, 4, 'K')], arr: [clip(51, 28, 'K', 0), clip(52, 64, 'K', 32)] },
+        { name: 'Group', midi: false, group: true, slots: [null], arr: [] },
+      ],
+      calls: [],
+    };
+    const { ctx, out } = run(set, 0);
+    ctx.capture();
+    const cap = JSON.parse(String(out[0][1]));
+    expect(out[0][0]).toBe('capture');
+    expect(cap.cues).toEqual([{ time: 0, name: 'Intro' }, { time: 32, name: 'Drop' }]);
+    expect(cap.tracks).toEqual([{ name: 'Kick', midi: false, color: 0, clips: [[0, 28], [32, 96]] }]);
+    ctx.ensure(JSON.stringify([{ name: 'Lead', midi: true, color: 255 }, { name: 'Vox', midi: false, color: 0 }]));
+    expect(set.calls).toEqual(expect.arrayContaining(['live_set: create_midi_track -1', 'live_set: create_audio_track -1']));
+    expect(set.tracks.slice(2).map((t) => [t.name, t.midi, (t as unknown as { color?: number }).color])).toEqual([['Lead', true, 255], ['Vox', false, undefined]]);
+    const again = out[out.length - 1];
+    expect(again[0]).toBe('tplctx');
+    expect(JSON.parse(String(again[1])).tracks.map((t: { name: string }) => t.name)).toEqual(['Kick', 'Lead', 'Vox']);
   });
 });

@@ -93,8 +93,8 @@ function place() {
 
 // ---------- AI Arranger ----------
 
-/** "Arrangieren": every track's name, its session loop (the selected scene's clip first) and where the arrangement ends. */
-function arrange() {
+/** Every track's name, its session loop (the selected scene's clip first) and where the arrangement ends. */
+function collect() {
   var song = new LiveAPI('live_set');
   var info = songInfo(song);
   var scene = -1;
@@ -130,7 +130,57 @@ function arrange() {
     }
     tracks.push(entry);
   }
-  outlet(0, ['arrange', JSON.stringify({ tempo: info.tempo, bpb: info.bpb, key: info.key, arrEnd: arrEnd, tracks: tracks })]);
+  return { tempo: info.tempo, bpb: info.bpb, key: info.key, arrEnd: arrEnd, tracks: tracks };
+}
+
+/** "Arrangieren": the set for Gemini's plan. */
+function arrange() {
+  outlet(0, ['arrange', JSON.stringify(collect())]);
+}
+
+/** "Mit Vorlage bauen": the same scan, for the template. */
+function tplscan() {
+  outlet(0, ['tplctx', JSON.stringify(collect())]);
+}
+
+/** Creates the template's missing tracks (name, colour, audio or MIDI) at the end, then scans again. */
+function ensure(json) {
+  var list = JSON.parse(strip(json));
+  var song = new LiveAPI('live_set');
+  for (var i = 0; i < list.length; i++) {
+    song.call(list[i].midi ? 'create_midi_track' : 'create_audio_track', -1);
+    var track = new LiveAPI('live_set tracks ' + (song.getcount('tracks') - 1));
+    track.set('name', list[i].name);
+    if (list[i].color) track.set('color', list[i].color);
+  }
+  tplscan();
+}
+
+/** "Als Vorlage speichern": the arrangement as it is (locators, tracks with their clips' spans in beats). */
+function capture() {
+  var song = new LiveAPI('live_set');
+  var info = songInfo(song);
+  var cues = [];
+  var cp = ids(song, 'cue_points');
+  for (var c = 0; c < cp.length; c++) {
+    var cue = new LiveAPI('id ' + cp[c]);
+    cues.push({ time: num(cue, 'time'), name: text(cue, 'name') });
+  }
+  var tracks = [];
+  var n = song.getcount('tracks');
+  for (var t = 0; t < n; t++) {
+    var track = new LiveAPI('live_set tracks ' + t);
+    if (num(track, 'is_foldable') === 1) continue;
+    var clips = [];
+    var arr = ids(track, 'arrangement_clips');
+    for (var k = 0; k < arr.length; k++) {
+      var clip = new LiveAPI('id ' + arr[k]);
+      if (num(clip, 'muted') === 1) continue;
+      clips.push([num(clip, 'start_time'), num(clip, 'end_time')]);
+    }
+    tracks.push({ name: text(track, 'name'), midi: num(track, 'has_midi_input') === 1, color: num(track, 'color'), clips: clips });
+  }
+  outlet(0, ['capture', JSON.stringify({ tempo: info.tempo, bpb: info.bpb, key: info.key, cues: cues, tracks: tracks })]);
 }
 
 /** Copies the session loops into the arrangement and sets the locators (one undo step where Live allows it). */

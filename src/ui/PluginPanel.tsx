@@ -62,7 +62,7 @@ export function PluginPanel() {
       <Section title="LOOPVX in Ableton Live">
         <Txt style={s.note}>
           Zwei Max-for-Live-Geräte für Live 12 Suite (Mac): <Txt style={s.strong}>AI Vocals</Txt> erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur, auf der das Gerät liegt.{' '}
-          <Txt style={s.strong}>AI Arranger</Txt> lässt Gemini den Aufbau planen und kopiert deine Session-Loops ins Arrangement, mit Locators. Tempo und Tonart kommen aus deinem Live-Set.
+          <Txt style={s.strong}>AI Arranger</Txt> lässt Gemini den Aufbau planen und kopiert deine Session-Loops ins Arrangement, mit Locators, und speichert bis zu 20 deiner fertigen Projekte als <Txt style={s.strong}>Aufbau-Vorlagen</Txt> (Spuren, Abschnitte, wann welche Spur spielt), nach denen er neue Projekte baut. Tempo und Tonart kommen aus deinem Live-Set.
         </Txt>
         <View style={s.row}>
           <Btn kind="primary" small accessibilityLabel="Ableton-Geräte herunterladen" onPress={download}>

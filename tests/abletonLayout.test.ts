@@ -83,3 +83,70 @@ describe('Ableton AI Arranger layout', () => {
     expect(L.keyName(undefined, '')).toBeNull();
   });
 });
+
+describe('Ableton AI Arranger templates (Aufbau-Vorlagen)', () => {
+  // A finished arrangement starting at bar 9 (beat 32): intro 16, drop 32 with a 1-bar gap before it, break 16, drop 32, outro 16.
+  const B = (bar: number) => 32 + bar * 4;
+  const set = {
+    bpb: 4,
+    tempo: 155,
+    key: 'F minor',
+    cues: [{ time: B(0), name: 'Intro' }, { time: B(16), name: 'Drop 1' }, { time: B(48), name: 'Break' }, { time: B(64), name: 'Drop 2' }, { time: B(96), name: 'Outro' }, { time: 0, name: 'old song' }],
+    tracks: [
+      { name: 'Kick', midi: false, color: 16711680, clips: [[B(0), B(15)], [B(16), B(48)], [B(64), B(112)]] },
+      { name: 'Top Loop', midi: false, color: 0, clips: [[B(8), B(48)], [B(64), B(104)]] },
+      { name: 'Lead', midi: true, color: 255, clips: [[B(16), B(32)], [B(32), B(48)], [B(48), B(96)]] },
+      { name: 'Empty', midi: false, color: 0, clips: [] },
+    ],
+  };
+
+  it('reads tracks, sections and bar ranges from the arrangement', () => {
+    const t = L.templateFromSet(set, ' Mein Club ');
+    expect(t.name).toBe('Mein Club');
+    expect(t.bars).toBe(112);
+    expect(t.sections.map((s: { name: string; type: string; start: number; bars: number }) => [s.name, s.type, s.start, s.bars])).toEqual([
+      ['Intro', 'intro', 0, 16], ['Drop 1', 'drop', 16, 32], ['Break', 'break', 48, 16], ['Drop 2', 'drop', 64, 32], ['Outro', 'outro', 96, 16],
+    ]);
+    expect(t.tracks[0]).toMatchObject({ name: 'Kick', role: 'kickLoop', midi: false, color: 16711680, ranges: [[0, 15], [16, 32], [64, 48]] });
+    // touching clips merge into one range
+    expect(t.tracks[2].ranges).toEqual([[16, 80]]);
+    expect(t.tracks[3].ranges).toEqual([]);
+  });
+
+  it('finds sections without locators from where what plays changes', () => {
+    const t = L.templateFromSet({ ...set, cues: [] }, 'x');
+    expect(t.sections.map((s: { start: number; type: string }) => [s.start, s.type])).toEqual([[0, 'intro'], [8, 'drop'], [16, 'drop'], [48, 'break'], [64, 'drop'], [96, 'drop'], [104, 'outro']]);
+    expect(L.templateFromSet({ ...set, tracks: [{ name: 'a', clips: [] }] }, 'x')).toBeNull();
+  });
+
+  it('keeps 20 templates, the newest first, the same name replacing', () => {
+    let list: { name: string }[] = [];
+    for (let i = 0; i < 25; i++) list = L.upsertTemplate(list, { name: `T${i}` });
+    expect(list).toHaveLength(20);
+    expect(list[0].name).toBe('T24');
+    list = L.upsertTemplate(list, { name: 't10', v: 2 });
+    expect(list.filter((x) => x.name.toLowerCase() === 't10')).toHaveLength(1);
+    expect(list[0]).toEqual({ name: 't10', v: 2 });
+  });
+
+  it('builds a new set from a template: missing tracks, the same bars for each loop, gaps kept, locators', () => {
+    const t = L.templateFromSet(set, 'Club');
+    const live = [
+      { index: 0, name: 'kick', midi: false, clipBeats: 4, clipName: 'K' },
+      { index: 1, name: 'Hats', midi: false, clipBeats: 8, clipName: 'H' },
+      { index: 2, name: 'Vox', midi: false, clipBeats: 8, clipName: 'V' },
+    ];
+    expect(L.missingTracks(t, live).map((x: { name: string }) => x.name)).toEqual(['Top Loop', 'Lead', 'Empty']);
+    const r = L.layoutFromTemplate(t, live, 4, 4);
+    const kick = r.placements.filter((p: { index: number }) => p.index === 0).map((p: { at: number }) => p.at / 4 - 4);
+    expect(kick).toContain(14);
+    expect(kick).not.toContain(15); // the 1-bar gap before the drop is kept
+    expect(kick).not.toContain(50); // no kick in the break
+    expect(kick.length).toBe(15 + 32 + 48);
+    // "Hats" plays the template's Top Loop (same role), 2-bar loop in its ranges
+    expect(r.placements.filter((p: { index: number }) => p.index === 1).map((p: { at: number }) => p.at / 4 - 4).slice(0, 3)).toEqual([8, 10, 12]);
+    expect(r.skipped).toEqual([{ index: 2, name: 'Vox', reason: 'nicht in der Vorlage' }]);
+    expect(r.cues.map((c: { at: number }) => c.at / 4)).toEqual([4, 20, 52, 68, 100]);
+    expect(L.templateLabel(t)).toBe('Club · 112 Takte · 4 Spuren');
+  });
+});

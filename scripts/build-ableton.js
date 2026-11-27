@@ -47,18 +47,18 @@ function param(longname, shortname, ptype, extra) {
 }
 
 /** Pieces both devices share: audio passes through, node.script, js, the plugin key field and the status line. */
-function common(p, width) {
+function common(p, width, area = width) {
   p.obj('plugin', 'plugin~', [20, 20, 60, 22], 2, 2);
   p.obj('plugout', 'plugout~', [20, 560, 60, 22], 2, 0);
   p.wire('plugin', 'plugout', 0, 0);
   p.wire('plugin', 'plugout', 1, 1);
 
   p.obj('node', 'node.script loopvx-net.js @autostart 1 @watch 0', [20, 200, 330, 22], 1, 2);
-  p.obj('nroute', 'route ready status place layout keyset promptset lyricsset arrpromptset', [20, 240, 560, 22], 1, 9);
+  p.obj('nroute', 'route ready status place layout keyset promptset lyricsset arrpromptset tplmenu tplscan tplensure', [20, 240, 700, 22], 1, 12);
   p.obj('js', 'js loopvx-live.js', [620, 200, 120, 22], 1, 1);
   p.obj('defer', 'deferlow', [620, 170, 60, 22], 1, 1);
   p.wire('defer', 'js');
-  p.obj('jroute', 'route vocal arrange status done', [620, 240, 200, 22], 1, 5);
+  p.obj('jroute', 'route vocal arrange status done capture tplctx', [620, 240, 300, 22], 1, 7);
   p.wire('node', 'nroute');
   p.wire('js', 'jroute');
   p.obj('pvocal', 'prepend vocal', [620, 280, 90, 22]);
@@ -70,12 +70,18 @@ function common(p, width) {
   p.wire('parrange', 'node');
   p.wire('jroute', 'pdone', 3);
   p.wire('pdone', 'node');
+  p.obj('pcapture', 'prepend capture', [920, 280, 100, 22]);
+  p.obj('ptplctx', 'prepend tplctx', [1030, 280, 90, 22]);
+  p.wire('jroute', 'pcapture', 4);
+  p.wire('pcapture', 'node');
+  p.wire('jroute', 'ptplctx', 5);
+  p.wire('ptplctx', 'node');
 
   // status line (from node and from js)
   p.obj('pstatus', 'prepend set', [140, 280, 70, 22]);
   p.wire('nroute', 'pstatus', 1);
   p.wire('jroute', 'pstatus', 2);
-  p.comment('status', 'Startet …', [width - 214, 70, 206, 70], { textcolor: DIM, linecount: 5 });
+  p.comment('status', 'Startet …', [area - 214, 70, 206, 70], { textcolor: DIM, linecount: 5 });
   p.wire('pstatus', 'status');
 
   // plugin key
@@ -152,13 +158,14 @@ function vocalsDevice() {
 }
 
 function arrangerDevice() {
-  const W = 470;
+  const W = 700;
+  const A = 470; // the arranger's own area; the templates column sits right of it
   const p = patch();
-  common(p, W);
+  common(p, W, A);
   p.comment('title', 'LOOPVX AI ARRANGER', [8, 2, 200, 16], { textcolor: LIME, fontface: 1 });
-  p.comment('lhow', 'Pro Spur einen Loop in die Session legen (ausgewählte Szene zuerst). Gemini plant den Aufbau, das Gerät kopiert die Loops ins Arrangement hinter das, was schon dort liegt.', [8, 20, W - 16, 28], { textcolor: DIM, linecount: 2, fontsize: 9 });
+  p.comment('lhow', 'Pro Spur einen Loop in die Session legen (ausgewählte Szene zuerst). Gemini plant den Aufbau, das Gerät kopiert die Loops ins Arrangement hinter das, was schon dort liegt.', [8, 20, A - 16, 28], { textcolor: DIM, linecount: 2, fontsize: 9 });
   p.comment('lwish', 'Wunsch (optional)', [8, 50, 120, 14], { textcolor: DIM });
-  p.obj('arrprompt', null, [300, 300, 220, 60], 1, 4, 'textedit', [8, 64, W - 230, 78], { keymode: 1, wordwrap: 1, fontsize: 10, outputmode: 1 });
+  p.obj('arrprompt', null, [300, 300, 220, 60], 1, 4, 'textedit', [8, 64, A - 230, 78], { keymode: 1, wordwrap: 1, fontsize: 10, outputmode: 1 });
   p.obj('parrprompt', 'prepend arrprompt', [300, 520, 120, 22]);
   p.wire('arrprompt', 'parrprompt');
   p.wire('parrprompt', 'node');
@@ -166,7 +173,7 @@ function arrangerDevice() {
   p.wire('nroute', 'parrset', 7);
   p.wire('parrset', 'arrprompt');
 
-  p.obj('go', null, [700, 540, 100, 22], 1, 2, 'live.text', [W - 214, 48, 206, 20], Object.assign({ text: 'Arrangieren', texton: 'Arrangieren', mode: 0 }, param('Arrangieren', 'Arr', 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
+  p.obj('go', null, [700, 540, 100, 22], 1, 2, 'live.text', [A - 214, 48, 206, 20], Object.assign({ text: 'Arrangieren', texton: 'Arrangieren', mode: 0 }, param('Arrangieren', 'Arr', 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
   p.obj('got', 't b b', [700, 570, 50, 22], 1, 2);
   p.msg('arrmsg', 'arrange', [700, 600, 50, 22]);
   p.wire('go', 'got');
@@ -176,6 +183,49 @@ function arrangerDevice() {
   p.obj('playout', 'prepend layout', [460, 280, 90, 22]);
   p.wire('nroute', 'playout', 3);
   p.wire('playout', 'defer');
+
+  // Aufbau-Vorlagen: up to 20 saved arrangements to build new sets from
+  const X = A + 8;
+  const CW = W - X - 8;
+  p.obj('tplbg', null, [1100, 600, 100, 100], 1, 0, 'panel', [X - 4, 18, CW + 8, 126], { bgcolor: [0.15, 0.15, 0.17, 1], border: 0, rounded: 4 });
+  p.comment('ltpl', 'Aufbau-Vorlagen (bis 20)', [X, 20, CW, 14], { textcolor: LIME });
+  p.obj('tplmenu', null, [1100, 420, 200, 18], 1, 3, 'umenu', [X, 36, CW, 18], { fontsize: 10, items: '(noch keine Vorlage)' });
+  p.obj('ptplsel', 'prepend tplsel', [1100, 445, 90, 22]);
+  p.wire('tplmenu', 'ptplsel', 0);
+  p.wire('ptplsel', 'node');
+  p.wire('nroute', 'tplmenu', 8);
+  p.comment('ltplname', 'Name', [X, 58, 32, 16], { textcolor: DIM });
+  p.obj('tplname', null, [1100, 480, 160, 18], 1, 4, 'textedit', [X + 34, 58, CW - 34, 16], { keymode: 0, fontsize: 10, wordwrap: 0, outputmode: 1 });
+  p.obj('ptplname', 'prepend tplname', [1100, 505, 100, 22]);
+  p.wire('tplname', 'ptplname');
+  p.wire('ptplname', 'node');
+  const button = (id, label, pres, y) => {
+    p.obj(id, null, [1300, y, 120, 20], 1, 2, 'live.text', pres, Object.assign({ text: label, texton: label, mode: 0 }, param(label, label.slice(0, 8), 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
+  };
+  button('tplsave', 'Als Vorlage speichern', [X, 78, CW, 18], 420);
+  p.obj('tplsavet', 't b b', [1300, 445, 40, 22], 1, 2);
+  p.msg('capturemsg', 'capture', [1300, 470, 50, 22]);
+  p.wire('tplsave', 'tplsavet');
+  p.wire('tplsavet', 'tplname', 1);
+  p.wire('tplsavet', 'capturemsg', 0);
+  p.wire('capturemsg', 'defer');
+  button('tplbuild', 'Mit Vorlage bauen', [X, 100, CW, 20], 520);
+  p.msg('tplapplymsg', 'tplapply', [1300, 545, 60, 22]);
+  p.wire('tplbuild', 'tplapplymsg');
+  p.wire('tplapplymsg', 'node');
+  button('tpldel', 'Vorlage löschen', [X, 124, CW, 16], 600);
+  p.msg('tpldelmsg', 'tpldelete', [1300, 625, 60, 22]);
+  p.wire('tpldel', 'tpldelmsg');
+  p.wire('tpldelmsg', 'node');
+  // the Live side: scan, create missing tracks
+  p.obj('ptplscan', 't b', [560, 310, 30, 22]);
+  p.msg('tplscanmsg', 'tplscan', [560, 335, 50, 22]);
+  p.wire('nroute', 'ptplscan', 9);
+  p.wire('ptplscan', 'tplscanmsg');
+  p.wire('tplscanmsg', 'defer');
+  p.obj('pensure', 'prepend ensure', [620, 310, 90, 22]);
+  p.wire('nroute', 'pensure', 10);
+  p.wire('pensure', 'defer');
   return finish(p, W);
 }
 
@@ -309,6 +359,20 @@ Percussion, Bass/Rumble, Synth/Lead, Pad, Vocals, FX/Impact. Optional einen Wuns
 ("langer Break, zwei Drops, 128 Takte"), "Arrangieren". Das Gerät legt das Arrangement
 hinter das, was schon im Arrangement liegt, und setzt Locators. Rückgängig mit Cmd+Z.
 Effekt-Spuren (FX, Impact, Riser) mit einem kurzen Clip landen auf jedem Drop.
+
+Aufbau-Vorlagen (bis zu 20)
+---------------------------
+Rechts im AI Arranger. Ein fertiges Projekt öffnen, einen Namen eintippen und
+"Als Vorlage speichern": das Gerät merkt sich deine Spuren (Name, Audio/MIDI, Farbe), die
+Abschnitte (deine Locators; ohne Locators erkennt es sie selbst) und auf den Takt genau, wann
+welche Spur spielt. Gleicher Name = die Vorlage wird ersetzt; ab 21 fällt die älteste raus.
+Neues Projekt: AI Arranger drauf, Vorlage im Menü wählen, "Mit Vorlage bauen": die
+fehlenden Spuren werden angelegt und die Locators gesetzt. Dann pro Spur einen Loop in die
+Session legen und noch einmal "Mit Vorlage bauen": die Loops landen genau in den Takten wie
+in der Vorlage (Spuren mit gleichem Namen, sonst gleicher Rolle, z. B. Hats = Top Loop).
+Instrumente, Effekte und Mixer kann ein Max-for-Live-Gerät nicht kopieren: dafür in Live
+Datei → "Live-Set als Vorlage speichern" benutzen, beides zusammen geht gut.
+Gespeichert in ~/Library/Application Support/LOOPVX/ableton.json.
 
 Wenn etwas nicht geht
 ---------------------

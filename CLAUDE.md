@@ -573,6 +573,14 @@ and creating all their voices at once blocked the main thread for 2.4 s on a fas
 still schedules the region in one go (default `cutBar = toBar`, `fresh = true`). Checked live: drums sound across piece boundaries, a 12-bar note holds through them
 and stops at its end, a loop wraps.
 
+## Arrangement rendering (many clips)
+
+`ClipView` (ArrangeView) is `memo` with stable handlers: the parent passes `tapClip` / `dragClip` (`useCallback`, empty deps) that look the clip and track up by
+id in `latest` (a ref updated in a layout effect) and call the current `onClipTap` / `onClipDrag`. Without that every clip re-rendered on any selection change
+(measured with a 136-bar built tune, ~470 clips: selecting a track took ~90 ms on a desktop CPU, 240 ms at 4x CPU throttle; now a few ms). Keep new `ClipView`
+props primitive or stable, or the memo stops working. The empty project's hint is centred in the measured visible lane width (`viewportW`); it used to sit at 40 %
+of the whole timeline width, off screen.
+
 ## Piano roll dragging
 
 A selected note gets a move area and a length grip (`noteHitAreas`, `src/lib/noteDrag.ts`): the move area is

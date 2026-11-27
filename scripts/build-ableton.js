@@ -342,8 +342,8 @@ function bridgeDevice() {
   p.obj('pgenre', 'prepend genre', [1900, 545, 90, 22]);
   p.wire('mgenre', 'pgenre');
   p.wire('pgenre', 'node');
-  const synths = [['mriff', 'Riff', 'riff'], ['mbass', 'Bass', 'bass'], ['mchords', 'Akkorde', 'chords'], ['marp', 'Arp', 'arp']];
-  synths.forEach(([id, text, kind], i) => pat(id, text, kind, [8 + i * 74, 118, 70, 20], [1900 + i * 120, 600, 110, 20]));
+  const synths = [['mriff', 'Riff', 'riff'], ['mbass', 'Bass', 'bass'], ['mchords', 'Akkorde', 'chords'], ['marp', 'Arp', 'arp'], ['macid', 'Acid', 'acid'], ['mscreech', 'Screech', 'screech']];
+  synths.forEach(([id, text, kind], i) => pat(id, text, kind, [8 + i * 48, 118, 46, 20], [1900 + i * 120, 600, 110, 20]));
   label('lplen', 'Länge', [306, 20, 40, 14]);
   tab('mlen', 'Länge', 'Länge', ['1 Takt', '2', '4', '8'], [346, 20, 166, 16], [2300, 520, 160, 18], 2);
   p.obj('pplen', 'prepend plen', [2300, 545, 80, 22]);
@@ -589,7 +589,8 @@ dann einen Knopf drücken:
           Clap D#1, Hihat F#1, Open Hat A#1, Perc B1, Ride D#2). Sonst liegt alles auf C3: ein Simpler
           mit deinem Kick- oder Hihat-Sample spielt es in Originalhöhe.
   Synth   Genre wählen (Hard Techno, Techno, Melodic, Trance, Schranz), dann Riff, Bass, Akkorde
-          oder Arp. Die Noten sind in der Tonart deines Sets (Live 12: Scale oben links einschalten,
+          oder Arp, Acid (303-Linie mit Slides) oder Screech (eine lange hohe Note alle 2 Takte).
+          Die Noten sind in der Tonart deines Sets (Live 12: Scale oben links einschalten,
           sonst C-Moll). Jeder weitere Klick macht eine neue Variante in einen neuen Slot.
 Ist der markierte Slot belegt, nimmt die Bridge den nächsten freien darunter. Rückgängig mit Cmd+Z.
 

@@ -1,4 +1,4 @@
-// LOOPVX Ableton devices: the network side, run by [node.script] inside AI Vocals and AI Arranger.
+// LOOPVX Ableton devices: the network side, run by [node.script] inside the LOOPVX Bridge device (Vocals, Arranger, Vorlagen).
 // It keeps the settings (plugin key, last texts) in a small file, calls the app's server functions on loopvx-native.vercel.app
 // with the plugin key (header x-loopvx-plugin, see api/_lib/auth.ts) and hands the results to [js loopvx-live.js], which
 // creates the clips in Live. No secrets here: the Gemini / ElevenLabs keys stay on the server.
@@ -125,7 +125,7 @@ maxAPI.addHandler('hello', () => {
   if (conf.lyrics) maxAPI.outlet('lyricsset', conf.lyrics);
   if (conf.arrPrompt) maxAPI.outlet('arrpromptset', conf.arrPrompt);
   sendMenu();
-  status(conf.key ? 'Bereit.' : 'Aufbau-Vorlagen gehen sofort, auch offline. Für Gemini und AI Vocals den Plugin-Schlüssel eintragen (App → Optionen → Ableton-Plugins …).');
+  status(conf.key ? 'Bereit.' : 'Vorlagen gehen sofort, auch offline. Für Vocals und Gemini den Plugin-Schlüssel eintragen (App → Optionen → Ableton-Plugins …).');
 });
 
 // ---------- AI Vocals ----------
@@ -138,8 +138,8 @@ maxAPI.addHandler('vocal', async (json) => {
   } catch (e) {
     return status('Live-Daten nicht lesbar.');
   }
-  if (!ctx.track) return status('Das Gerät muss auf einer Audiospur liegen.');
-  if (ctx.midi) return status('Das ist eine MIDI-Spur: leg AI Vocals auf eine Audiospur.');
+  if (!ctx.track) return status('Für Vocals die Bridge auf eine Audiospur legen (auf dem Master geht nur Arranger und Vorlagen).');
+  if (ctx.midi) return status('Das ist eine MIDI-Spur: leg die Bridge für Vocals auf eine Audiospur.');
   const prompt = (conf.prompt || '').trim();
   if (!prompt && !(conf.lyrics || '').trim()) return status('Beschreib die Vocals im Feld „Stil“ (z. B. dunkle Frauenstimme, Rave-Hook).');
   busy = true;

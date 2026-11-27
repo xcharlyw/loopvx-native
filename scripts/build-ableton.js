@@ -1,4 +1,4 @@
-// Builds the LOOPVX Max for Live devices (AI Vocals, AI Arranger) from ableton/src into public/ableton/LOOPVX-Ableton.zip,
+// Builds the LOOPVX Max for Live device (LOOPVX Bridge: AI Vocals, AI Arranger, Aufbau-Vorlagen) from ableton/src into public/ableton/LOOPVX-Ableton.zip,
 // served by the web app (Optionen → Ableton-Plugins …). Runs from scripts/copy-web-assets.js (npm install and the Vercel build).
 // A .amxd is a small binary header plus the patcher as JSON (format as Live/Max write it: "ampf", the device type, "meta", "ptch").
 // Max finds the scripts in the device's own folder, so the patch names them by file name only.
@@ -81,7 +81,7 @@ function common(p, width, area = width) {
   p.obj('pstatus', 'prepend set', [140, 280, 70, 22]);
   p.wire('nroute', 'pstatus', 1);
   p.wire('jroute', 'pstatus', 2);
-  p.comment('status', 'Startet …', [area - 214, 70, 206, 70], { textcolor: DIM, linecount: 5 });
+  p.comment('status', 'Startet …', [area - 214, 68, 206, 76], { textcolor: DIM, linecount: 5 });
   p.wire('pstatus', 'status');
 
   // plugin key
@@ -99,22 +99,43 @@ function common(p, width, area = width) {
   p.wire('pkeyset', 'keyfield');
 
   // node is up: ask for the saved texts (and re-send the Live parameters, which were output before node listened)
-  p.obj('readyt', 't b b b', [20, 280, 60, 22], 1, 3);
+  p.obj('readyt', 't b b b b', [20, 280, 70, 22], 1, 4);
   p.wire('nroute', 'readyt', 0);
   p.msg('hello', 'hello', [20, 310, 40, 22]);
-  p.wire('readyt', 'hello', 2);
+  p.wire('readyt', 'hello', 3);
   p.wire('hello', 'node');
 }
 
-function vocalsDevice() {
+/**
+ * LOOPVX Bridge (Karl: "one plugin, like Splice Bridge"): one device with three pages, Vocals | Arranger | Vorlagen, switched by a
+ * live.tab through [thispatcher] ("script show/hide <varname>"). The status line and the plugin key row are on every page.
+ * On an audio track the vocals land on that track; the arranger and the templates work on the whole set from any track.
+ */
+function bridgeDevice() {
   const W = 520;
   const p = patch();
   common(p, W);
-  p.comment('title', 'LOOPVX AI VOCALS', [8, 2, 200, 16], { textcolor: LIME, fontface: 1 });
-  p.comment('lstyle', 'Stil', [8, 20, 40, 14], { textcolor: DIM });
-  p.obj('prompt', null, [300, 300, 260, 40], 1, 4, 'textedit', [8, 34, 290, 40], { keymode: 1, wordwrap: 1, fontsize: 10, outputmode: 1 });
-  p.comment('ltext', 'Text (optional, Zeilen mit Return)', [8, 76, 200, 14], { textcolor: DIM });
-  p.obj('lyrics', null, [300, 350, 260, 50], 1, 4, 'textedit', [8, 90, 290, 54], { keymode: 1, wordwrap: 1, fontsize: 10, outputmode: 1 });
+  const pages = { v: [], a: [], t: [] };
+  let page = 'v';
+  // a box of the current page: a scripting name (live.* keep their parameter name) and hidden unless it is on the first page
+  const on = (extra = {}) => {
+    const name = extra.varname || `pg_${page}_${pages[page].length}`;
+    pages[page].push(name);
+    return Object.assign({}, extra, { varname: name, ...(page === 'v' ? {} : { hidden: 1 }) });
+  };
+  const ui = (id, rect, ins, outs, cls, pres, extra) => p.obj(id, null, rect, ins, outs, cls, pres, on(extra));
+  const label = (id, text, pres, extra = {}) => p.obj(id, null, [pres[0] + 900, pres[1] + 600, pres[2], pres[3]], 1, 0, 'comment', pres, on(Object.assign({ text, fontsize: 10, textcolor: DIM }, extra)));
+  const button = (id, text, pres, rect) => ui(id, rect, 1, 2, 'live.text', pres, Object.assign({ text, texton: text, mode: 0 }, param(text, text.slice(0, 8), 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
+
+  p.comment('title', 'LOOPVX BRIDGE', [8, 2, 110, 16], { textcolor: LIME, fontface: 1 });
+  p.obj('pagetab', null, [700, 360, 240, 18], 1, 3, 'live.tab', [306, 2, 206, 16], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Seite', 'Seite', 2, { parameter_enum: ['Vocals', 'Arranger', 'Vorlagen'], parameter_mmax: 2, parameter_initial: [0], parameter_initial_enable: 1 })));
+
+  // ---------- Vocals ----------
+  page = 'v';
+  label('lstyle', 'Stil', [8, 20, 40, 14]);
+  ui('prompt', [300, 300, 260, 40], 1, 4, 'textedit', [8, 34, 290, 40], { keymode: 1, wordwrap: 1, fontsize: 10, outputmode: 1 });
+  label('ltext', 'Text (optional, Zeilen mit Return)', [8, 76, 200, 14]);
+  ui('lyrics', [300, 350, 260, 50], 1, 4, 'textedit', [8, 90, 290, 54], { keymode: 1, wordwrap: 1, fontsize: 10, outputmode: 1 });
   p.obj('pprompt', 'prepend prompt', [300, 520, 100, 22]);
   p.obj('plyrics', 'prepend lyrics', [410, 520, 100, 22]);
   p.wire('prompt', 'pprompt');
@@ -127,97 +148,81 @@ function vocalsDevice() {
   p.wire('ppromptset', 'prompt');
   p.wire('nroute', 'plyricsset', 6);
   p.wire('plyricsset', 'lyrics');
-
-  // length and "only vocals" are Live parameters (saved with the set)
-  p.obj('bars', null, [700, 420, 160, 18], 1, 3, 'live.tab', [306, 22, 206, 18], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Takte', 'Takte', 2, { parameter_enum: ['4 Takte', '8', '16', '32'], parameter_mmax: 3, parameter_initial: [1], parameter_initial_enable: 1 })));
+  ui('bars', [700, 420, 160, 18], 1, 3, 'live.tab', [306, 22, 206, 18], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Takte', 'Takte', 2, { parameter_enum: ['4 Takte', '8', '16', '32'], parameter_mmax: 3, parameter_initial: [1], parameter_initial_enable: 1 })));
   p.obj('pbars', 'prepend bars', [700, 445, 80, 22]);
   p.wire('bars', 'pbars');
   p.wire('pbars', 'node');
-  p.obj('vonly', null, [700, 480, 80, 18], 1, 2, 'live.text', [306, 44, 90, 18], Object.assign({ text: 'Nur Vocals', texton: 'Nur Vocals', mode: 1 }, param('Nur Vocals', 'NurVoc', 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_initial: [1], parameter_initial_enable: 1 })));
+  ui('vonly', [700, 480, 80, 18], 1, 2, 'live.text', [306, 44, 90, 18], Object.assign({ text: 'Nur Vocals', texton: 'Nur Vocals', mode: 1 }, param('Nur Vocals', 'NurVoc', 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_initial: [1], parameter_initial_enable: 1 })));
   p.obj('vhold', 'i', [790, 480, 30, 22], 2, 1);
   p.obj('pvonly', 'prepend vocalsonly', [700, 505, 120, 22]);
   p.wire('vonly', 'vhold');
   p.wire('vhold', 'pvonly');
   p.wire('pvonly', 'node');
-  p.wire('readyt', 'bars', 1);
-  p.wire('readyt', 'vhold', 0);
-
-  // Generieren: the texts first, then the Live context (js), which goes on to node
-  p.obj('go', null, [700, 540, 100, 22], 1, 2, 'live.text', [402, 42, 110, 22], Object.assign({ text: 'Generieren', texton: 'Generieren', mode: 0 }, param('Generieren', 'Gen', 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
-  p.obj('got', 't b b b', [700, 570, 60, 22], 1, 3);
+  p.wire('readyt', 'bars', 2);
+  p.wire('readyt', 'vhold', 1);
+  button('gen', 'Generieren', [402, 42, 110, 22], [700, 540, 100, 22]);
+  p.obj('gent', 't b b b', [700, 570, 60, 22], 1, 3);
   p.msg('vocalmsg', 'vocal', [700, 600, 40, 22]);
-  p.wire('go', 'got');
-  p.wire('got', 'lyrics', 2);
-  p.wire('got', 'prompt', 1);
-  p.wire('got', 'vocalmsg', 0);
+  p.wire('gen', 'gent');
+  p.wire('gent', 'lyrics', 2);
+  p.wire('gent', 'prompt', 1);
+  p.wire('gent', 'vocalmsg', 0);
   p.wire('vocalmsg', 'defer');
   p.obj('pplace', 'prepend place', [460, 280, 90, 22]);
   p.wire('nroute', 'pplace', 2);
   p.wire('pplace', 'defer');
-  return finish(p, W);
-}
 
-function arrangerDevice() {
-  const W = 700;
-  const A = 470; // the arranger's own area; the templates column sits right of it
-  const p = patch();
-  common(p, W, A);
-  p.comment('title', 'LOOPVX AI ARRANGER', [8, 2, 200, 16], { textcolor: LIME, fontface: 1 });
-  p.comment('lhow', 'Pro Spur einen Loop in die Session legen (ausgewählte Szene zuerst). Gemini plant den Aufbau, das Gerät kopiert die Loops ins Arrangement hinter das, was schon dort liegt.', [8, 20, A - 16, 28], { textcolor: DIM, linecount: 2, fontsize: 9 });
-  p.comment('lwish', 'Wunsch (optional)', [8, 50, 120, 14], { textcolor: DIM });
-  p.obj('arrprompt', null, [300, 300, 220, 60], 1, 4, 'textedit', [8, 64, A - 230, 78], { keymode: 1, wordwrap: 1, fontsize: 10, outputmode: 1 });
-  p.obj('parrprompt', 'prepend arrprompt', [300, 520, 120, 22]);
+  // ---------- Arranger ----------
+  page = 'a';
+  label('lhow', 'Pro Spur einen Loop in die Session legen (ausgewählte Szene zuerst). Das Arrangement kommt hinter das, was schon dort liegt.', [8, 20, 290, 28], { linecount: 2, fontsize: 9 });
+  label('lwish', 'Wunsch an Gemini (optional)', [8, 50, 160, 14]);
+  ui('arrprompt', [300, 300, 220, 60], 1, 4, 'textedit', [8, 64, 290, 80], { keymode: 1, wordwrap: 1, fontsize: 10, outputmode: 1 });
+  p.obj('parrprompt', 'prepend arrprompt', [300, 640, 120, 22]);
   p.wire('arrprompt', 'parrprompt');
   p.wire('parrprompt', 'node');
-  p.obj('parrset', 'prepend set', [300, 280, 70, 22]);
+  p.obj('parrset', 'prepend set', [520, 280, 70, 22]);
   p.wire('nroute', 'parrset', 7);
   p.wire('parrset', 'arrprompt');
-
-  p.obj('go', null, [700, 540, 100, 22], 1, 2, 'live.text', [A - 214, 48, 206, 20], Object.assign({ text: 'Arrangieren', texton: 'Arrangieren', mode: 0 }, param('Arrangieren', 'Arr', 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
-  p.obj('got', 't b b', [700, 570, 50, 22], 1, 2);
-  p.msg('arrmsg', 'arrange', [700, 600, 50, 22]);
-  p.wire('go', 'got');
-  p.wire('got', 'arrprompt', 1);
-  p.wire('got', 'arrmsg', 0);
+  button('arr', 'Arrangieren', [306, 22, 206, 38], [900, 540, 100, 22]);
+  p.obj('arrt', 't b b', [900, 570, 50, 22], 1, 2);
+  p.msg('arrmsg', 'arrange', [900, 600, 50, 22]);
+  p.wire('arr', 'arrt');
+  p.wire('arrt', 'arrprompt', 1);
+  p.wire('arrt', 'arrmsg', 0);
   p.wire('arrmsg', 'defer');
-  p.obj('playout', 'prepend layout', [460, 280, 90, 22]);
+  p.obj('playout', 'prepend layout', [600, 280, 90, 22]);
   p.wire('nroute', 'playout', 3);
   p.wire('playout', 'defer');
 
-  // Aufbau-Vorlagen: up to 20 saved arrangements to build new sets from
-  const X = A + 8;
-  const CW = W - X - 8;
-  p.obj('tplbg', null, [1100, 600, 100, 100], 1, 0, 'panel', [X - 4, 18, CW + 8, 126], { bgcolor: [0.15, 0.15, 0.17, 1], bgfillcolor_type: 'color', bgfillcolor_color: [0.15, 0.15, 0.17, 1], border: 0, rounded: 4 });
-  p.comment('ltpl', 'Aufbau-Vorlagen (bis 20)', [X, 20, CW, 14], { textcolor: LIME });
-  p.obj('tplmenu', null, [1100, 420, 200, 18], 1, 3, 'umenu', [X, 36, CW, 18], { fontsize: 10, items: ['(noch keine Vorlage)'] });
+  // ---------- Vorlagen ----------
+  page = 't';
+  label('ltpl', 'Aufbau-Vorlagen (bis 20) · gehen auch offline', [8, 20, 290, 14]);
+  ui('tplmenu', [1100, 420, 200, 18], 1, 3, 'umenu', [8, 36, 290, 18], { fontsize: 10, items: ['(noch keine Vorlage)'] });
   p.obj('ptplsel', 'prepend tplsel', [1100, 445, 90, 22]);
   p.wire('tplmenu', 'ptplsel', 0);
   p.wire('ptplsel', 'node');
   p.wire('nroute', 'tplmenu', 8);
-  p.comment('ltplname', 'Name', [X, 58, 32, 16], { textcolor: DIM });
-  p.obj('tplname', null, [1100, 480, 160, 18], 1, 4, 'textedit', [X + 34, 58, CW - 34, 16], { keymode: 0, fontsize: 10, wordwrap: 0, outputmode: 1 });
+  label('ltplname', 'Name', [8, 60, 32, 16]);
+  ui('tplname', [1100, 480, 160, 18], 1, 4, 'textedit', [42, 60, 256, 16], { keymode: 0, fontsize: 10, wordwrap: 0, outputmode: 1 });
   p.obj('ptplname', 'prepend tplname', [1100, 505, 100, 22]);
   p.wire('tplname', 'ptplname');
   p.wire('ptplname', 'node');
-  const button = (id, label, pres, y) => {
-    p.obj(id, null, [1300, y, 120, 20], 1, 2, 'live.text', pres, Object.assign({ text: label, texton: label, mode: 0 }, param(label, label.slice(0, 8), 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
-  };
-  button('tplsave', 'Als Vorlage speichern', [X, 78, CW, 18], 420);
+  label('ltplhow', 'Speichern: das offene Arrangement. Bauen: Spuren + Locators anlegen, mit Session-Loops noch einmal: die Loops wie in der Vorlage.', [8, 80, 290, 40], { linecount: 3, fontsize: 9 });
+  button('tplsave', 'Als Vorlage speichern', [306, 22, 206, 18], [1300, 420, 120, 20]);
   p.obj('tplsavet', 't b b', [1300, 445, 40, 22], 1, 2);
   p.msg('capturemsg', 'capture', [1300, 470, 50, 22]);
   p.wire('tplsave', 'tplsavet');
   p.wire('tplsavet', 'tplname', 1);
   p.wire('tplsavet', 'capturemsg', 0);
   p.wire('capturemsg', 'defer');
-  button('tplbuild', 'Mit Vorlage bauen', [X, 100, CW, 20], 520);
+  button('tplbuild', 'Mit Vorlage bauen', [306, 44, 206, 20], [1300, 520, 120, 20]);
   p.msg('tplapplymsg', 'tplapply', [1300, 545, 60, 22]);
   p.wire('tplbuild', 'tplapplymsg');
   p.wire('tplapplymsg', 'node');
-  button('tpldel', 'Vorlage löschen', [X, 124, CW, 16], 600);
+  button('tpldel', 'Vorlage löschen', [8, 124, 140, 16], [1300, 600, 120, 20]);
   p.msg('tpldelmsg', 'tpldelete', [1300, 625, 60, 22]);
   p.wire('tpldel', 'tpldelmsg');
   p.wire('tpldelmsg', 'node');
-  // the Live side: scan, create missing tracks
   p.obj('ptplscan', 't b', [560, 310, 30, 22]);
   p.msg('tplscanmsg', 'tplscan', [560, 335, 50, 22]);
   p.wire('nroute', 'ptplscan', 9);
@@ -226,7 +231,22 @@ function arrangerDevice() {
   p.obj('pensure', 'prepend ensure', [620, 310, 90, 22]);
   p.wire('nroute', 'pensure', 10);
   p.wire('pensure', 'defer');
-  return finish(p, W);
+
+  // ---------- page switch ----------
+  p.obj('pagesel', 'sel 0 1 2', [700, 385, 80, 22], 2, 4);
+  p.wire('pagetab', 'pagesel');
+  p.obj('thisp', 'thispatcher', [700, 470, 80, 22], 1, 2);
+  const keys = ['v', 'a', 't'];
+  keys.forEach((k, i) => {
+    const text = keys.flatMap((o) => pages[o].map((n) => `script ${o === k ? 'show' : 'hide'} ${n}`)).join(', ');
+    p.msg(`page_${k}`, text, [700 + i * 90, 420, 80, 22]);
+    p.wire('pagesel', `page_${k}`, i);
+    p.wire(`page_${k}`, 'thisp');
+  });
+  p.wire('readyt', 'pagetab', 0); // re-show the remembered page once everything is up
+  const out = finish(p, W);
+  Object.defineProperty(out, 'pages', { value: pages, enumerable: false }); // for the tests, not written into the device
+  return out;
 }
 
 function finish(p, width) {
@@ -323,51 +343,53 @@ function zip(entries) {
   return Buffer.concat([...parts, cd, end]);
 }
 
-const README = `LOOPVX für Ableton Live (Max for Live)
-=====================================
+const README = `LOOPVX Bridge für Ableton Live (Max for Live)
+============================================
 
-Zwei Geräte für Live 12 Suite (Max for Live), Mac:
+Ein Gerät für Live 12 Suite (Max for Live), Mac, mit drei Seiten (oben umschalten):
 
-  LOOPVX AI Vocals    erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur,
-                      auf der das Gerät liegt (an die Abspielposition, Arrangement).
-  LOOPVX AI Arranger  Gemini plant den Aufbau (Intro, Build-up, Drops, Break, Outro) und das
-                      Gerät kopiert deine Session-Loops ins Arrangement, mit Locators.
+  Vocals     erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur, auf der die
+             Bridge liegt (an die Abspielposition, Arrangement).
+  Arranger   Gemini plant den Aufbau (Intro, Build-up, Drops, Break, Outro) und die Bridge kopiert
+             deine Session-Loops ins Arrangement, mit Locators.
+  Vorlagen   bis zu 20 deiner fertigen Arrangements als Vorlage, neue Projekte danach bauen.
 
 Einrichten
 ----------
 1. Den ganzen Ordner "LOOPVX Ableton" an einen festen Ort legen, am besten in deine
    User Library: Musik/Ableton/User Library/Presets/Audio Effects/Max Audio Effect/
-   Die .js-Dateien müssen neben den .amxd-Dateien bleiben.
+   Die .js-Dateien müssen neben "LOOPVX Bridge.amxd" bleiben.
 2. In der LOOPVX-App (loopvx-native.vercel.app): Optionen → "Ableton-Plugins …" →
    "Schlüssel erstellen" und den Schlüssel kopieren (lvx_…).
-3. In Live ein Gerät auf eine Audiospur ziehen, den Schlüssel unten ins Feld einfügen und
-   "Speichern" drücken. Der Schlüssel gilt für beide Geräte (gespeichert in
-   ~/Library/Application Support/LOOPVX/ableton.json).
+3. In Live die Bridge auf eine Audiospur ziehen (für Vocals die Spur, auf der sie landen sollen),
+   den Schlüssel unten ins Feld einfügen und "Speichern" drücken (gespeichert in
+   ~/Library/Application Support/LOOPVX/ableton.json). Für weitere Vocal-Spuren einfach noch
+   eine Bridge auf die Spur legen: Schlüssel und Vorlagen gelten für alle.
 
-AI Vocals
----------
-Gerät auf eine Audiospur legen, "Stil" beschreiben (z. B. dunkle Frauenstimme, Rave-Hook,
-hallig), optional den Text, Länge wählen, "Generieren". Tempo und Tonart nimmt das Gerät
-aus deinem Live-Set. Nach bis zu 2 Minuten liegt der Vocal an der Abspielposition (auf den
-Takt gerundet). Die Dateien landen in Musik/LOOPVX/AI Vocals. Es zählen deine
-ElevenLabs-Credits wie in der App.
+Vocals
+------
+Seite "Vocals": "Stil" beschreiben (z. B. dunkle Frauenstimme, Rave-Hook, hallig), optional
+den Text, Länge wählen, "Generieren". Tempo und Tonart nimmt die Bridge aus deinem Live-Set.
+Nach bis zu 2 Minuten liegt der Vocal an der Abspielposition (auf den Takt gerundet). Die
+Dateien landen in Musik/LOOPVX/AI Vocals. Es zählen deine ElevenLabs-Credits wie in der App.
 
-AI Arranger
------------
-Pro Spur einen Loop in die Session legen (in die ausgewählte Szene; sonst nimmt das Gerät
+Arranger
+--------
+Pro Spur einen Loop in die Session legen (in die ausgewählte Szene; sonst nimmt die Bridge
 den ersten Clip der Spur). Spuren benennen wie sie klingen: Kick, Top Loop, Hats,
 Percussion, Bass/Rumble, Synth/Lead, Pad, Vocals, FX/Impact. Optional einen Wunsch eintippen
-("langer Break, zwei Drops, 128 Takte"), "Arrangieren". Das Gerät legt das Arrangement
+("langer Break, zwei Drops, 128 Takte"), "Arrangieren". Die Bridge legt das Arrangement
 hinter das, was schon im Arrangement liegt, und setzt Locators. Rückgängig mit Cmd+Z.
 Effekt-Spuren (FX, Impact, Riser) mit einem kurzen Clip landen auf jedem Drop.
+Ohne Plugin-Schlüssel oder ohne Internet nimmt sie einen Standard-Clubaufbau statt Gemini.
 
 Aufbau-Vorlagen (bis zu 20)
 ---------------------------
-Rechts im AI Arranger. Ein fertiges Projekt öffnen, einen Namen eintippen und
+Seite "Vorlagen". Ein fertiges Projekt öffnen, einen Namen eintippen und
 "Als Vorlage speichern": das Gerät merkt sich deine Spuren (Name, Audio/MIDI, Farbe), die
 Abschnitte (deine Locators; ohne Locators erkennt es sie selbst) und auf den Takt genau, wann
 welche Spur spielt. Gleicher Name = die Vorlage wird ersetzt; ab 21 fällt die älteste raus.
-Neues Projekt: AI Arranger drauf, Vorlage im Menü wählen, "Mit Vorlage bauen": die
+Neues Projekt: Bridge drauf, Vorlage im Menü wählen, "Mit Vorlage bauen": die
 fehlenden Spuren werden angelegt und die Locators gesetzt. Dann pro Spur einen Loop in die
 Session legen und noch einmal "Mit Vorlage bauen": die Loops landen genau in den Takten wie
 in der Vorlage (Spuren mit gleichem Namen, sonst gleicher Rolle, z. B. Hats = Top Loop).
@@ -376,6 +398,16 @@ Datei → "Live-Set als Vorlage speichern" benutzen, beides zusammen geht gut.
 Vorlagen brauchen weder Internet noch Plugin-Schlüssel: Speichern, Bauen und Löschen laufen nur
 auf deinem Mac. Gespeichert in ~/Library/Application Support/LOOPVX/ableton.json.
 (Ohne Internet nimmt auch "Arrangieren" einen Standard-Aufbau statt Gemini.)
+
+Deine Samples aus Google Drive in Live
+--------------------------------------
+Am schnellsten ohne Umweg: "Google Drive für Desktop" (drive.google.com/drive/download) auf dem
+Mac, mit deinem Google-Konto anmelden. Dann liegt dein Drive im Finder unter "Google Drive"
+(~/Library/CloudStorage/GoogleDrive-…/Meine Ablage). In Live im Browser links bei "Orte" auf
+"Ordner hinzufügen …" und deinen Sample-Ordner im Drive wählen (z. B. die Pack-Ordner oder
+LOOPVX/Samples, wo die App deine Library spiegelt). Live zeigt die Samples dann wie jede andere
+Library, mit Vorhören und Ziehen auf Spuren. Tipp: in Google Drive für Desktop die Ordner, die
+du oft brauchst, auf "Offline verfügbar" stellen, dann laden sie nicht erst beim Vorhören.
 
 Wenn etwas nicht geht
 ---------------------
@@ -387,8 +419,7 @@ erst ab Live 12).
 function build(outDir = path.join(ROOT, 'public', 'ableton')) {
   const read = (f) => fs.readFileSync(path.join(SRC, f));
   const files = [
-    { name: `${FOLDER}/LOOPVX AI Vocals.amxd`, data: amxd(vocalsDevice()) },
-    { name: `${FOLDER}/LOOPVX AI Arranger.amxd`, data: amxd(arrangerDevice()) },
+    { name: `${FOLDER}/LOOPVX Bridge.amxd`, data: amxd(bridgeDevice()) },
     { name: `${FOLDER}/loopvx-net.js`, data: read('loopvx-net.js') },
     { name: `${FOLDER}/loopvx-layout.js`, data: read('loopvx-layout.js') },
     { name: `${FOLDER}/loopvx-live.js`, data: read('loopvx-live.js') },
@@ -400,7 +431,7 @@ function build(outDir = path.join(ROOT, 'public', 'ableton')) {
   return { out, files };
 }
 
-module.exports = { build, amxd, zip, crc32, vocalsDevice, arrangerDevice };
+module.exports = { build, amxd, zip, crc32, bridgeDevice };
 
 if (require.main === module) {
   const { out } = build();

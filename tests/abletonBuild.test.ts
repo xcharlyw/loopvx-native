@@ -8,10 +8,10 @@ type Box = { box: { id: string; maxclass: string; text?: string; numinlets: numb
 type Line = { patchline: { source: [string, number]; destination: [string, number] } };
 
 describe('Ableton device files', () => {
-  const devices = { vocals: B.vocalsDevice(), arranger: B.arrangerDevice() };
+  const devices = { bridge: B.bridgeDevice() };
 
   it('writes the .amxd header Live expects around the patcher JSON', () => {
-    const buf: Buffer = B.amxd(devices.vocals);
+    const buf: Buffer = B.amxd(devices.bridge);
     expect(buf.subarray(0, 4).toString()).toBe('ampf');
     expect(buf.readUInt32LE(4)).toBe(4);
     expect(buf.subarray(8, 12).toString()).toBe('aaaa');
@@ -55,6 +55,33 @@ describe('Ableton device files', () => {
     });
   }
 
+  it('switches three pages: every page box has a scripting name, only the Vocals page shows at first, each page message shows its own boxes and hides the rest', () => {
+    const dev = devices.bridge;
+    const boxes: Box[] = dev.patcher.boxes;
+    const byName = new Map(boxes.map((b) => [(b.box as { varname?: string }).varname, b.box as { hidden?: number; varname?: string }]));
+    const pages: Record<string, string[]> = dev.pages;
+    expect(Object.keys(pages)).toEqual(['v', 'a', 't']);
+    for (const [k, names] of Object.entries(pages)) {
+      expect(names.length).toBeGreaterThan(3);
+      for (const n of names) {
+        expect(byName.has(n)).toBe(true);
+        expect(!!byName.get(n)!.hidden).toBe(k !== 'v');
+      }
+      const msg = boxes.find((b) => b.box.id === `page_${k}`)!.box.text!;
+      for (const [o, other] of Object.entries(pages)) for (const n of other) expect(msg).toContain(`script ${o === k ? 'show' : 'hide'} ${n}`);
+    }
+    // pages share the same area: boxes of one page may not overlap each other
+    const rect = (n: string) => (boxes.find((b) => (b.box as { varname?: string }).varname === n)!.box.presentation_rect as number[]);
+    for (const names of Object.values(pages)) {
+      for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) {
+        const [a, b] = [rect(names[i]), rect(names[j])];
+        const overlap = a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+        expect(overlap ? `${names[i]} × ${names[j]}` : '').toBe('');
+      }
+    }
+    expect(JSON.stringify(B.amxd(dev).toString())).not.toContain('"pages"');
+  });
+
   it('keeps the Live-side scripts in ES5 (Max\'s classic [js])', () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const acorn = require('acorn');
@@ -70,7 +97,8 @@ describe('Ableton device files', () => {
     expect(zip.readUInt32LE(zip.length - 22)).toBe(0x06054b50);
     expect(zip.readUInt16LE(zip.length - 12)).toBe(files.length);
     const names = files.map((f: { name: string }) => f.name);
-    expect(names).toEqual(expect.arrayContaining(['LOOPVX Ableton/LOOPVX AI Vocals.amxd', 'LOOPVX Ableton/LOOPVX AI Arranger.amxd', 'LOOPVX Ableton/loopvx-net.js', 'LOOPVX Ableton/loopvx-layout.js', 'LOOPVX Ableton/loopvx-live.js', 'LOOPVX Ableton/LIES MICH.txt']));
+    expect(names).not.toContain('LOOPVX Ableton/LOOPVX AI Vocals.amxd');
+    expect(names).toEqual(expect.arrayContaining(['LOOPVX Ableton/LOOPVX Bridge.amxd', 'LOOPVX Ableton/loopvx-net.js', 'LOOPVX Ableton/loopvx-layout.js', 'LOOPVX Ableton/loopvx-live.js', 'LOOPVX Ableton/LIES MICH.txt']));
     // the net script requires the layout from its own folder
     const net = files.find((f: { name: string }) => f.name.endsWith('loopvx-net.js')).data.toString();
     expect(net).toContain("require('./loopvx-layout.js')");

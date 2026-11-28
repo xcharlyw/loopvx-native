@@ -515,7 +515,7 @@ maxAPI.addHandler('sendset', async (json) => {
     const id = await rpc('plugin_send_project', { p_name: set.name, p_data: set });
     if (!id) throw new Error('LOOPVX hat das Set nicht angenommen (Schlüssel ungültig oder über 4 MB).');
     const tracks = (set.tracks || []).filter((t) => (t.clips || []).length).length;
-    status(`„${set.name}“ ist in LOOPVX (${tracks} Spuren): in der App unter Projekte → „Aus Ableton“ öffnen.`);
+    status(`„${set.name}“ ist in LOOPVX (${tracks} ${tracks === 1 ? "Spur" : "Spuren"}): in der App unter Projekte → „Aus Ableton“ öffnen.`);
   } catch (e) {
     status(e.message);
   }

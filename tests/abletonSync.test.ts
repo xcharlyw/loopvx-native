@@ -98,7 +98,7 @@ describe('Bridge ↔ LOOPVX database', () => {
     handlers.sendset(JSON.stringify({ name: 'Afterglow', tempo: 155, bpb: 4, tracks: [{ name: 'Kick', clips: [{ start: 0, end: 16 }] }, { name: 'Empty', clips: [] }] }));
     await wait(() => /ist in LOOPVX/.test(status()));
     expect(calls[0]).toMatchObject({ fn: 'plugin_send_project', body: { p_token: KEY, p_name: 'Afterglow' } });
-    expect(status()).toMatch(/„Afterglow“ ist in LOOPVX \(1 Spuren\)/);
+    expect(status()).toMatch(/„Afterglow“ ist in LOOPVX \(1 Spur\)/);
   });
 
   it('song texts saved in LOOPVX show in the Songtext menu, and the Vocals text is saved there', async () => {

@@ -1058,6 +1058,12 @@ arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, pane
   dem Mac)", opening explains). Layout: device 620 px = a 100 px sidebar (LOOPVX mark, the page `live.tab` vertical with 6 rows, "⚙ Schlüssel" toggle) + the 520 px page area (every
   presented box but the sidebar is shifted by `SIDE`); the key row (`keylabel`/`keyfield`/`Key`) starts hidden, ⚙ shows it, net.js sends `keyrow 1` on hello while no key is saved and
   `keyrow 0` after saving. Status line at y 88..144. Tests: `abletonSync` (song texts, exports), `abletonBuild` (sidebar, hidden key row), `abletonProjects`. Not opened in Live.
+- **Whole-patch test** (`tests/abletonPatch.test.ts`, 2026-11-28): the built patcher is interpreted object by object (route, prepend, trigger, sel, message boxes, live.*, textedit, umenu,
+  thispatcher), with the real net.js (max-api mocked, a local server for api/ and the RPCs) and live.js (vm, fake LiveAPI), and clicks travel through every wire: key row, page switch,
+  Songtext → Übernehmen → Vocals fields, Generieren → audio clip, MIDI buttons → clips, every Arranger / Vorlagen / Projekte button answers. It found two bugs the unit tests could not:
+  five `nroute` wires one outlet off since the MIDI page (MIDI buttons and Songtext ideas did nothing) and **scripting names with spaces** ("Hats 16tel", "Nur Vocals": `script show`
+  reads one word, so those boxes never showed or hid). Now `p.wire(route, dst, '<selector>')` looks the outlet up by name, and `param()` gives every live.* a one-word `varname`
+  (`scriptName`: `p_Hats_16tel`; the parameter long name keeps the spaces). Add any new route selector or page box and this test covers it.
 - **Keys** (`supabase/plugin.sql`, applied 2026-11-27): table `plugin_tokens` (only the SHA-256 hash, owner may list/delete, max 10), `create_plugin_token(label)` (signed in,
   returns "lvx_" + 48 hex once), `plugin_email(token)` (anon may call; the key is the secret; updates `last_used`). `authorize` (`api/_lib/auth.ts`) takes header
   `x-loopvx-plugin` when there is no Bearer token, trades it for the e-mail and applies the same `ALLOWED_EMAILS` / `anyUser` rules (`tests/pluginKey.test.ts`). No new function

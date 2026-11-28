@@ -109,9 +109,14 @@ function collect() {
     var path = 'live_set tracks ' + t;
     var track = new LiveAPI(path);
     var arr = ids(track, 'arrangement_clips');
+    var best = null; // the shortest unmuted arrangement clip: the loop when the session has none
     for (var k = 0; k < arr.length; k++) {
-      var end = num(new LiveAPI('id ' + arr[k]), 'end_time');
+      var ac = new LiveAPI('id ' + arr[k]);
+      var end = num(ac, 'end_time');
       if (end > arrEnd) arrEnd = end;
+      if (num(ac, 'muted') === 1) continue;
+      var len = end - num(ac, 'start_time');
+      if (len > 0 && (!best || len < best.len)) best = { id: Number(arr[k]), len: len, name: text(ac, 'name') };
     }
     if (num(track, 'is_foldable') === 1) continue; // a group track has no clips of its own
     var entry = { index: t, name: text(track, 'name'), midi: num(track, 'has_midi_input') === 1, clipBeats: 0, clipName: '' };
@@ -127,6 +132,13 @@ function collect() {
       entry.clipName = text(clip, 'name');
       clipIds[t] = Number(clip.id);
       break;
+    }
+    if (!entry.clipBeats && best) {
+      // working in the arrangement: its clip is copied like a session loop (duplicate_clip_to_arrangement takes any clip)
+      entry.clipBeats = best.len;
+      entry.clipName = best.name;
+      entry.fromArr = true;
+      clipIds[t] = best.id;
     }
     tracks.push(entry);
   }

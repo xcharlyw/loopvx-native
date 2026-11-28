@@ -1101,6 +1101,15 @@ arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, pane
   (`create_audio_track` / `create_midi_track` -1, name, colour) and scans again → `layoutFromTemplate` (`matchTemplate`: same name, else same role) tiles each session loop into
   its template track's bar ranges (gaps kept) behind the arrangement's end, plus the locators; with no loops yet only tracks and locators are made and the status says to add
   loops and build again. Devices, instruments and the mixer are not copied (not possible through the LOM): Live's own "Save Live Set as Template" does that.
+- **Vorlagen and Projekte fixes** (Karl, 2026-11-28: "Vorlagen und Projekte geht noch nicht so gut"): `missingTracks` used to compare names only, so building from a template made an empty "Top Loop"
+  next to the user's "Hats" (same role), that empty track then took the template slot by name and the user's loop was skipped ("nicht in der Vorlage"). Now it asks
+  `matchTemplate` (name or role) and never creates template tracks that never play; `matchTemplate` matches tracks **with a loop first** (name, then role), then the empty ones,
+  so empty tracks left from the old bug do not block either. `trackRole` reads the role from the loop's name when the track has Live's default name ("3 Audio", `plainName`).
+  `collect` (live.js) takes the **shortest unmuted arrangement clip** as the loop when a track has none in the session (`fromArr`; `duplicate_clip_to_arrangement` with an
+  arrangement clip is untried in Live: the status counts what Live really made). Projekte also looks in Drive's mirror mode (`~/My Drive`, `~/Google Drive/My Drive`, Backup
+  and Sync `~/Google Drive/LOOPVX`), tells when macOS refuses `~/Library/CloudStorage` (EPERM: Festplattenvollzugriff for Live), and finds unzipped exports in Downloads /
+  Music/LOOPVX / Desktop (only folders with `Projekt-Info.txt` or `LIES MICH.txt`, also one level down); the same name twice keeps the newer; menu "Name · 28.11." (+ "(Download)").
+  Choosing a template or project writes its sections / path into the status line. Tests in abletonLayout, abletonLive, abletonProjects. **Not run in Live.**
 - **Offline** (Karl: "without internet the arranger can use the 20 templates anyway"): templates never touch the network or the key (`tests/abletonOffline.test.ts` spies on `http.request`);
   "Arrangieren" without a key uses the club default (`defaultSections`) instead of Gemini, and network failures read as German sentences (`netText`).
 Tests: `abletonLayout`, `abletonNet` (net script against a local server, max-api mocked), `abletonLive` (live script in a vm against a fake LiveAPI set), `abletonBuild` (header,

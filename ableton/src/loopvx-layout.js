@@ -59,6 +59,19 @@ function roleFromName(name, midi) {
   return midi ? 'lead' : 'synthLoop';
 }
 
+/** True when the name says nothing about the sound: Live's own "3 Audio", "1-MIDI", "Audio", a bare number. */
+function plainName(name) {
+  var ws = words(name);
+  for (var i = 0; i < ws.length; i++) if (!/^\d+$/.test(ws[i]) && ws[i] !== 'audio' && ws[i] !== 'midi' && ws[i] !== 'spur' && ws[i] !== 'track') return false;
+  return true;
+}
+
+/** The role of a track, from its name, or from its loop's name when the track still has Live's default name ("3 Audio" playing "Kick Loop 150"). */
+function trackRole(name, midi, clipName) {
+  if (plainName(name) && clipName && !plainName(clipName)) return roleFromName(clipName, midi);
+  return roleFromName(name, midi);
+}
+
 /** The plan's sections, checked like the app's parsePlan: known types, 4..64 bars in steps of 4, at most 256 bars, a drop. */
 function cleanSections(raw) {
   var out = [];
@@ -330,41 +343,52 @@ function upsertTemplate(list, tpl) {
   return out;
 }
 
-/** Which template track each Live track plays: the same name first, else the first unused template track of the same role. */
+/**
+ * Which template track each Live track plays: tracks with a loop first (by name, then by role), then the empty ones, so an empty
+ * track left from an earlier build never takes the place of a track that can play it.
+ */
 function matchTemplate(tpl, liveTracks) {
   var used = {};
   var map = {};
-  var i;
-  var j;
-  for (i = 0; i < liveTracks.length; i++) {
-    for (j = 0; j < tpl.tracks.length; j++) {
-      if (!used[j] && nameKey(tpl.tracks[j].name) === nameKey(liveTracks[i].name)) {
-        used[j] = true;
-        map[liveTracks[i].index] = j;
-        break;
+  function pass(list, byRole) {
+    for (var i = 0; i < list.length; i++) {
+      if (map[list[i].index] !== undefined) continue;
+      var role = byRole ? trackRole(list[i].name, list[i].midi, list[i].clipName) : null;
+      for (var j = 0; j < tpl.tracks.length; j++) {
+        if (used[j]) continue;
+        var hit = byRole ? role && tpl.tracks[j].role === role && tpl.tracks[j].ranges.length : nameKey(tpl.tracks[j].name) === nameKey(list[i].name);
+        if (hit) {
+          used[j] = true;
+          map[list[i].index] = j;
+          break;
+        }
       }
     }
   }
-  for (i = 0; i < liveTracks.length; i++) {
-    if (map[liveTracks[i].index] !== undefined) continue;
-    var role = roleFromName(liveTracks[i].name, liveTracks[i].midi);
-    for (j = 0; j < tpl.tracks.length; j++) {
-      if (!used[j] && role && tpl.tracks[j].role === role && tpl.tracks[j].ranges.length) {
-        used[j] = true;
-        map[liveTracks[i].index] = j;
-        break;
-      }
-    }
-  }
+  var full = [];
+  var empty = [];
+  for (var i = 0; i < liveTracks.length; i++) (liveTracks[i].clipBeats > 0 ? full : empty).push(liveTracks[i]);
+  pass(full, false);
+  pass(full, true);
+  pass(empty, false);
+  pass(empty, true);
   return map;
 }
 
-/** The template tracks the set does not have yet (by name), to create before the loops go in. */
+/**
+ * The template tracks no track of the set plays yet (not by name, not by role), to create before the loops go in. A template track
+ * that never plays is left out. (Matching by name only created an empty "Kick 1" next to the user's "Kick", which then took the
+ * template's place, and the user's loop was skipped as "not in the template".)
+ */
 function missingTracks(tpl, liveTracks) {
-  var have = {};
-  for (var i = 0; i < liveTracks.length; i++) have[nameKey(liveTracks[i].name)] = true;
+  var map = matchTemplate(tpl, liveTracks);
+  var taken = {};
+  for (var k in map) if (Object.prototype.hasOwnProperty.call(map, k)) taken[map[k]] = true;
   var out = [];
-  for (var j = 0; j < tpl.tracks.length; j++) if (!have[nameKey(tpl.tracks[j].name)]) out.push({ name: tpl.tracks[j].name, midi: tpl.tracks[j].midi, color: tpl.tracks[j].color });
+  for (var j = 0; j < tpl.tracks.length; j++) {
+    if (taken[j] || !tpl.tracks[j].ranges.length) continue;
+    out.push({ name: tpl.tracks[j].name, midi: tpl.tracks[j].midi, color: tpl.tracks[j].color });
+  }
   return out;
 }
 
@@ -437,6 +461,8 @@ module.exports = {
   mergeTemplates: mergeTemplates,
   ROLES: ROLES,
   roleFromName: roleFromName,
+  trackRole: trackRole,
+  plainName: plainName,
   cleanSections: cleanSections,
   defaultSections: defaultSections,
   layoutSections: layoutSections,

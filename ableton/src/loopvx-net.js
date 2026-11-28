@@ -221,7 +221,7 @@ let emptyNote = '';
 maxAPI.addHandler('done', (made, total) => {
   const m = Number(made) || 0;
   if (!Number(total)) return emptyNote && status(emptyNote); // only tracks and locators were wanted
-  status(m ? `${m} Clips angelegt. ${lastSummary}` : 'Live hat keine Clips angelegt (Session-Clips nötig, Live 11 oder neuer).');
+  status(m ? `${m} Clips angelegt. ${lastSummary}` : 'Live hat keine Clips angelegt: jede Spur braucht einen Loop (in der Session oder im Arrangement), Live 11 oder neuer.');
 });
 maxAPI.addHandler('arrange', async (json) => {
   if (busy) return;
@@ -233,9 +233,9 @@ maxAPI.addHandler('arrange', async (json) => {
   } catch (e) {
     return status('Live-Daten nicht lesbar.');
   }
-  const tracks = (ctx.tracks || []).map((t) => ({ index: t.index, name: t.name, clipBeats: t.clipBeats, clipName: t.clipName, role: layout.roleFromName(t.name, t.midi), midi: t.midi }));
+  const tracks = (ctx.tracks || []).map((t) => ({ index: t.index, name: t.name, clipBeats: t.clipBeats, clipName: t.clipName, role: layout.trackRole(t.name, t.midi, t.clipName), midi: t.midi }));
   const playing = tracks.filter((t) => t.role && t.clipBeats > 0);
-  if (!playing.length) return status('Keine Loops gefunden: leg pro Spur einen Clip in die Session (am besten in die ausgewählte Szene).');
+  if (!playing.length) return status('Keine Loops gefunden: leg pro Spur einen Clip in die Session (am besten in die ausgewählte Szene) oder ins Arrangement.');
   busy = true;
   status(online ? 'Gemini plant den Aufbau …' : 'Ohne Plugin-Schlüssel: Standard-Clubaufbau …');
   try {
@@ -298,6 +298,8 @@ maxAPI.addHandler('tplname', (...args) => {
 maxAPI.addHandler('tplsel', (i) => {
   conf.tplSel = Number(i) || 0;
   save();
+  const t = templates()[conf.tplSel];
+  if (t) status(`„${t.name}“: ${(t.sections || []).map((x) => `${x.name} ${x.bars}`).join(' · ')} Takte. Spuren: ${(t.tracks || []).filter((x) => (x.ranges || []).length).map((x) => x.name).join(', ')}.`);
 });
 
 /** "Als Vorlage speichern": the Live side read the arrangement. */
@@ -374,8 +376,8 @@ maxAPI.addHandler('tplctx', (json) => {
   emptyNote = '';
   if (!out.placements.length) {
     // Tracks and locators still help: the user drops loops into the session and builds again.
-    emptyNote = `Spuren und Locators aus „${tpl.name}“ stehen. Leg pro Spur einen Loop in die Session und drück noch einmal „Mit Vorlage bauen“.` + skipped;
-    status(`Spuren und Locators aus „${tpl.name}“ stehen. Leg pro Spur einen Loop in die Session und drück noch einmal „Mit Vorlage bauen“.` + skipped);
+    emptyNote = `Spuren und Locators aus „${tpl.name}“ stehen. Leg pro Spur einen Loop in die Session oder ins Arrangement und drück noch einmal „Mit Vorlage bauen“.` + skipped;
+    status(`Spuren und Locators aus „${tpl.name}“ stehen. Leg pro Spur einen Loop in die Session oder ins Arrangement und drück noch einmal „Mit Vorlage bauen“.` + skipped);
   } else status(`Lege ${out.placements.length} Clips nach „${tpl.name}“ an …`);
   maxAPI.outlet('layout', JSON.stringify({ placements: out.placements, cues: out.cues }));
 });
@@ -383,58 +385,107 @@ maxAPI.addHandler('tplctx', (json) => {
 // ---------- Projekte (LOOPVX projects exported to Google Drive, on the Mac through Google Drive for desktop) ----------
 const DRIVE_TOP = ['My Drive', 'Meine Ablage', 'Mi unidad', 'Mon Drive', 'Il mio Drive', 'Meu Drive'];
 
-/** The LOOPVX/Ableton folders Google Drive for desktop has on this Mac (CloudStorage, the older /Volumes mount). */
+let driveBlocked = false; // macOS refused to list ~/Library/CloudStorage (Live has no access to it)
+
+/**
+ * The LOOPVX/Ableton folders Google Drive for desktop has on this Mac: streaming (~/Library/CloudStorage/GoogleDrive-…/My Drive),
+ * mirroring (~/My Drive, ~/Google Drive/My Drive), the old Backup and Sync (~/Google Drive) and the older /Volumes mount.
+ */
 function abletonDirs() {
+  driveBlocked = false;
   const bases = [];
   const cloud = path.join(HOME, 'Library', 'CloudStorage');
   try {
     for (const d of fs.readdirSync(cloud)) if (/^GoogleDrive/i.test(d)) bases.push(path.join(cloud, d));
   } catch (e) {
-    /* no CloudStorage */
+    if (e && (e.code === 'EPERM' || e.code === 'EACCES')) driveBlocked = true;
   }
-  bases.push(path.join('/Volumes', 'GoogleDrive'));
+  bases.push(path.join('/Volumes', 'GoogleDrive'), path.join(HOME, 'Google Drive'), HOME);
   const out = [];
-  for (const b of bases) {
-    let tops = DRIVE_TOP;
+  const seen = new Set();
+  const add = (dir) => {
     try {
-      tops = Array.from(new Set(DRIVE_TOP.concat(fs.readdirSync(b))));
+      if (!seen.has(dir) && fs.statSync(dir).isDirectory()) {
+        seen.add(dir);
+        out.push(dir);
+      }
     } catch (e) {
-      continue;
+      if (e && (e.code === 'EPERM' || e.code === 'EACCES')) driveBlocked = true;
     }
-    for (const t of tops) {
-      const dir = path.join(b, t, 'LOOPVX', 'Ableton');
+  };
+  for (const b of bases) {
+    if (b !== HOME) add(path.join(b, 'LOOPVX', 'Ableton')); // Backup and Sync: LOOPVX right in "Google Drive"
+    let tops = DRIVE_TOP;
+    if (b !== HOME) {
       try {
-        if (fs.statSync(dir).isDirectory()) out.push(dir);
+        tops = Array.from(new Set(DRIVE_TOP.concat(fs.readdirSync(b))));
       } catch (e) {
-        /* not here */
+        if (e && (e.code === 'EPERM' || e.code === 'EACCES')) driveBlocked = true;
+        continue;
       }
     }
+    for (const t of tops) add(path.join(b, t, 'LOOPVX', 'Ableton'));
   }
   return out;
 }
 
-/** Every exported project (a folder with a .als in it), the newest first. */
+/** Folders where an Ableton export from the app may sit unzipped: Downloads, Music/LOOPVX, the desktop. */
+function localDirs() {
+  return [path.join(HOME, 'Downloads'), path.join(HOME, 'Music', 'LOOPVX'), path.join(HOME, 'Music', 'LOOPVX', 'Ableton'), path.join(HOME, 'Desktop')];
+}
+
+/** The project in `folder` (a .als in it), or null; `own` = only LOOPVX exports (they carry Projekt-Info.txt / LIES MICH.txt). */
+function projectIn(folder, own) {
+  try {
+    if (!fs.statSync(folder).isDirectory()) return null;
+    const files = fs.readdirSync(folder);
+    const als = files.find((f) => /\.als$/i.test(f));
+    if (!als) return null;
+    if (own && !files.some((f) => /^(Projekt-Info|LIES MICH)\.txt$/i.test(f))) return null;
+    return { name: path.basename(folder).replace(/ Project$/, ''), als: path.join(folder, als), at: fs.statSync(path.join(folder, als)).mtimeMs };
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Every exported project (a folder with a .als in it), the newest first: Drive's LOOPVX/Ableton, then unzipped exports nearby. */
 function findProjects() {
   const list = [];
-  for (const dir of abletonDirs()) {
-    let names = [];
+  const take = (p, where) => {
+    if (p && !list.some((x) => x.als === p.als)) list.push(Object.assign(p, { where }));
+  };
+  const children = (dir) => {
     try {
-      names = fs.readdirSync(dir);
+      return fs.readdirSync(dir).map((n) => path.join(dir, n));
     } catch (e) {
-      continue;
+      return [];
     }
-    for (const n of names) {
-      const folder = path.join(dir, n);
-      try {
-        if (!fs.statSync(folder).isDirectory()) continue;
-        const als = fs.readdirSync(folder).find((f) => /\.als$/i.test(f));
-        if (als) list.push({ name: n.replace(/ Project$/, ''), als: path.join(folder, als), at: fs.statSync(path.join(folder, als)).mtimeMs });
-      } catch (e) {
-        /* skip */
-      }
+  };
+  for (const dir of abletonDirs()) for (const f of children(dir)) take(projectIn(f, false), 'drive');
+  for (const dir of localDirs()) {
+    for (const f of children(dir)) {
+      take(projectIn(f, true), 'local');
+      // "Tune Ableton/Tune Project/…" when the ZIP was unpacked into a folder of its own
+      if (/ableton|loopvx/i.test(path.basename(f))) for (const g of children(f)) take(projectIn(g, true), 'local');
     }
   }
-  return list.sort((a, b) => b.at - a.at).slice(0, 40);
+  // the same project in Drive and in Downloads: keep the newer one
+  const byName = new Map();
+  for (const p of list) {
+    const k = p.name.toLowerCase();
+    if (!byName.has(k) || byName.get(k).at < p.at) byName.set(k, p);
+  }
+  return Array.from(byName.values())
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 40);
+}
+
+/** "Afterglow · 28.11." for the menu. */
+function projectLabel(p) {
+  if (!p.als) return `${p.name} (noch nicht auf dem Mac)`;
+  const d = new Date(p.at);
+  const day = isFinite(d.getTime()) && p.at > 0 ? ` · ${d.getDate()}.${d.getMonth() + 1}.` : '';
+  return p.name + day + (p.where === 'local' ? ' (Download)' : '');
 }
 
 let projects = [];
@@ -461,16 +512,25 @@ maxAPI.addHandler('projscan', async () => {
     return status(
       dirs.length
         ? 'Noch kein Projekt in LOOPVX/Ableton. In der App: Export → „In Google Drive (für die Bridge)“.'
-        : 'Google Drive für Desktop nicht gefunden: installieren und anmelden, dann in der App Export → „In Google Drive (für die Bridge)“.',
+        : driveBlocked
+          ? 'macOS lässt Live nicht in den Google-Drive-Ordner schauen: Systemeinstellungen → Datenschutz & Sicherheit → Festplattenvollzugriff → Ableton Live einschalten, Live neu starten.'
+          : 'Google Drive für Desktop nicht gefunden: installieren und anmelden, dann in der App Export → „In Google Drive (für die Bridge)“. Oder die ZIP aus der App in „Downloads“ entpacken.',
     );
   }
-  for (const p of projects) maxAPI.outlet('projmenu', 'append', p.als ? p.name : `${p.name} (noch nicht auf dem Mac)`);
+  for (const p of projects) maxAPI.outlet('projmenu', 'append', projectLabel(p));
   conf.projSel = 0;
   maxAPI.outlet('projmenu', 'set', 0);
-  status(`${projects.length} LOOPVX-Projekt${projects.length === 1 ? '' : 'e'} in Google Drive. Wählen und „In Live öffnen“.`);
+  const waiting = projects.filter((p) => !p.als).length;
+  status(
+    `${projects.length} LOOPVX-Projekt${projects.length === 1 ? '' : 'e'} gefunden. Wählen und „In Live öffnen“.` +
+      (waiting ? ` ${waiting} ${waiting === 1 ? 'ist' : 'sind'} erst in Google Drive, noch nicht auf dem Mac.` : '') +
+      (driveBlocked ? ' (macOS sperrt den Google-Drive-Ordner für Live: Festplattenvollzugriff für Ableton Live einschalten.)' : ''),
+  );
 });
 maxAPI.addHandler('projsel', (i) => {
   conf.projSel = Number(i) || 0;
+  const p = projects[conf.projSel];
+  if (p) status(p.als ? `„${p.name}“: ${p.als}` : `„${p.name}“ ist erst in Google Drive, noch nicht auf diesem Mac.`);
 });
 maxAPI.addHandler('projopen', () => {
   const p = projects[conf.projSel || 0];

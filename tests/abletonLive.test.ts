@@ -176,6 +176,22 @@ describe('Ableton devices, Live side', () => {
     expect(out[out.length - 1]).toEqual(['done', 3, 3]);
   });
 
+  it('takes the shortest arrangement clip as the loop when a track has none in the session', () => {
+    const set: FakeSet = {
+      tempo: 150, root: 0, scale: 'Major', time: 0, scene: 0, cues: [],
+      tracks: [{ name: '3 Audio', midi: false, slots: [null], arr: [clip(60, 64, 'Kick Long', 0), clip(61, 16, 'Kick Loop', 64), { ...clip(62, 4, 'muted', 80), muted: 1 }] }],
+      calls: [],
+    };
+    const { ctx, out } = run(set, 0);
+    ctx.tplscan();
+    const sent = JSON.parse(String(out[0][1]));
+    expect(sent.tracks).toEqual([{ index: 0, name: '3 Audio', midi: false, clipBeats: 16, clipName: 'Kick Loop', fromArr: true }]);
+    expect(sent.arrEnd).toBe(84);
+    ctx.layout(JSON.stringify({ placements: [{ index: 0, at: 96 }], cues: [] }));
+    expect(set.tracks[0].arr.map((c) => [c.start, c.name])).toContainEqual([96, 'Kick Loop']);
+    expect(out[out.length - 1]).toEqual(['done', 1, 1]);
+  });
+
   it('captures the arrangement for a template and creates missing tracks before scanning again', () => {
     const set: FakeSet = {
       tempo: 155, root: 5, scale: 'Minor', time: 0, scene: 0, cues: [{ id: 901, time: 0, name: 'Intro' }, { id: 902, time: 32, name: 'Drop' }],

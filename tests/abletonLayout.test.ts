@@ -136,7 +136,8 @@ describe('Ableton AI Arranger templates (Aufbau-Vorlagen)', () => {
       { index: 1, name: 'Hats', midi: false, clipBeats: 8, clipName: 'H' },
       { index: 2, name: 'Vox', midi: false, clipBeats: 8, clipName: 'V' },
     ];
-    expect(L.missingTracks(t, live).map((x: { name: string }) => x.name)).toEqual(['Top Loop', 'Lead', 'Empty']);
+    // "Hats" plays the template's Top Loop and "Empty" never plays: only Lead is missing (it used to make an empty "Top Loop" too)
+    expect(L.missingTracks(t, live).map((x: { name: string }) => x.name)).toEqual(['Lead']);
     const r = L.layoutFromTemplate(t, live, 4, 4);
     const kick = r.placements.filter((p: { index: number }) => p.index === 0).map((p: { at: number }) => p.at / 4 - 4);
     expect(kick).toContain(14);
@@ -148,6 +149,29 @@ describe('Ableton AI Arranger templates (Aufbau-Vorlagen)', () => {
     expect(r.skipped).toEqual([{ index: 2, name: 'Vox', reason: 'nicht in der Vorlage' }]);
     expect(r.cues.map((c: { at: number }) => c.at / 4)).toEqual([4, 20, 52, 68, 100]);
     expect(L.templateLabel(t)).toBe('Club · 112 Takte · 4 Spuren');
+  });
+
+  it('an empty track left from an earlier build never takes the place of the track with the loop', () => {
+    const t = L.templateFromSet(set, 'Club');
+    const live = [
+      { index: 0, name: 'Top Loop', midi: false, clipBeats: 0, clipName: '' }, // made by the old build, empty
+      { index: 1, name: 'Hats', midi: false, clipBeats: 8, clipName: 'H' },
+    ];
+    const r = L.layoutFromTemplate(t, live, 0, 4);
+    expect(r.placements.some((p: { index: number }) => p.index === 1)).toBe(true);
+    expect(r.skipped).toEqual([]);
+  });
+
+  it("reads the role from the loop's name when the track has Live's default name", () => {
+    expect(L.plainName('3 Audio')).toBe(true);
+    expect(L.plainName('1-MIDI')).toBe(true);
+    expect(L.plainName('Kick')).toBe(false);
+    expect(L.trackRole('3 Audio', false, 'RY_Kick_Loop_155_F')).toBe('kickLoop');
+    expect(L.trackRole('Hats', false, 'Kick Loop')).toBe('topLoop');
+    const t = L.templateFromSet(set, 'Club');
+    const live = [{ index: 4, name: '5 Audio', midi: false, clipBeats: 4, clipName: 'Hard Kick Loop 150' }];
+    expect(L.missingTracks(t, live).map((x: { name: string }) => x.name)).not.toContain('Kick');
+    expect(L.layoutFromTemplate(t, live, 0, 4).placements.length).toBe(15 + 32 + 48);
   });
 
   it("merges this Mac's templates with the ones in LOOPVX: one per name, the newer wins, newest first", () => {

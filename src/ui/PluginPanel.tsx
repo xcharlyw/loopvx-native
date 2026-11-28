@@ -10,6 +10,9 @@ import { Sheet } from './Sheet';
 const HOST = 'https://loopvx-native.vercel.app';
 
 /** Optionen → "Ableton-Plugins …": the Max for Live devices (AI Vocals, AI Arranger) and the keys they sign in with. */
+/** The .dmg built by .github/workflows/bridge-installer.yml (release "bridge-latest"; the repository is private, so GitHub asks for the login). */
+const MAC_INSTALLER = 'https://github.com/xcharlyw/loopvx-native/releases/tag/bridge-latest';
+
 export function PluginPanel() {
   const [keys, setKeys] = useState<PluginKey[] | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
@@ -61,16 +64,20 @@ export function PluginPanel() {
     <Sheet title="Ableton-Plugins">
       <Section title="LOOPVX in Ableton Live">
         <Txt style={s.note}>
-          <Txt style={s.strong}>LOOPVX Bridge</Txt>: ein Max-for-Live-Gerät für Live 12 Suite (Mac) mit drei Seiten, wie Splice Bridge. <Txt style={s.strong}>Vocals</Txt> erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur, auf der die Bridge liegt.{' '}
+          <Txt style={s.strong}>LOOPVX Bridge</Txt>: ein Max-for-Live-Gerät für Live 12 Suite (Mac) mit sechs Seiten und einem eigenen Fenster, wie Splice Bridge. <Txt style={s.strong}>Vocals</Txt> erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur, auf der die Bridge liegt.{' '}
           <Txt style={s.strong}>Arranger</Txt> lässt Gemini den Aufbau planen und kopiert deine Session-Loops ins Arrangement, mit Locators. <Txt style={s.strong}>Vorlagen</Txt> speichert bis zu 20 deiner fertigen Projekte (Spuren, Abschnitte, wann welche Spur spielt) und baut neue danach, auch offline; „Track bauen“ hier in der App kann sie auch nutzen. <Txt style={s.strong}>Projekte</Txt> öffnet deine LOOPVX-Projekte in Live und schickt ein Arrangement aus Live hierher (Projekte → Aus Ableton). Tempo und Tonart kommen aus deinem Live-Set.
         </Txt>
         <View style={s.row}>
-          <Btn kind="primary" small accessibilityLabel="LOOPVX Bridge herunterladen" onPress={download}>
-            LOOPVX Bridge herunterladen (ZIP)
+          <Btn kind="primary" small accessibilityLabel="Installer für den Mac" onPress={() => void Linking.openURL(MAC_INSTALLER)}>
+            Installer für den Mac (.dmg)
+          </Btn>
+          <Btn small accessibilityLabel="LOOPVX Bridge herunterladen" onPress={download}>
+            ZIP
           </Btn>
         </View>
         <Txt style={s.note}>
-          Den Ordner „LOOPVX Ableton“ entpacken und an einen festen Ort legen (z. B. Musik/Ableton/User Library/Presets/Audio Effects/Max Audio Effect). Die .js-Dateien bleiben neben der Bridge. Dann die Bridge auf eine Audiospur ziehen und unten den Schlüssel eintragen.
+          Der Installer legt die Bridge in deine User Library (Live: Orte → User Library → Presets → Audio Effects → Max Audio Effect → LOOPVX). Auf eine Spur ziehen, dann „⧉ Fenster“ öffnet das große LOOPVX-Fenster, das du frei verschieben kannst.
+          Ohne Installer: den Ordner „LOOPVX Ableton“ aus dem ZIP entpacken und an einen festen Ort legen (z. B. Musik/Ableton/User Library/Presets/Audio Effects/Max Audio Effect). Die .js-Dateien bleiben neben der Bridge. Dann die Bridge auf eine Audiospur ziehen und unten den Schlüssel eintragen.
         </Txt>
       </Section>
 

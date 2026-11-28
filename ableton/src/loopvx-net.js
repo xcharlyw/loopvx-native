@@ -139,14 +139,17 @@ maxAPI.addHandler('key', (...args) => {
 maxAPI.addHandler('prompt', (...args) => {
   conf.prompt = joined(args);
   save();
+  maxAPI.outlet('promptset', conf.prompt); // the device's field and the window show the same text
 });
 maxAPI.addHandler('lyrics', (...args) => {
   conf.lyrics = joined(args);
   save();
+  maxAPI.outlet('lyricsset', conf.lyrics); // the device's field and the window show the same text
 });
 maxAPI.addHandler('arrprompt', (...args) => {
   conf.arrPrompt = joined(args);
   save();
+  maxAPI.outlet('arrpromptset', conf.arrPrompt); // the device's field and the window show the same text
 });
 maxAPI.addHandler('bars', (i) => {
   conf.bars = BARS[Math.max(0, Math.min(BARS.length - 1, Number(i) || 0))];
@@ -542,6 +545,7 @@ let ideasBusy = false;
 maxAPI.addHandler('theme', (...args) => {
   conf.songTheme = joined(args);
   save();
+  maxAPI.outlet('themeset', conf.songTheme);
 });
 maxAPI.addHandler('slang', (i) => {
   conf.songLang = LANGS[Math.max(0, Math.min(LANGS.length - 1, Number(i) || 0))];
@@ -682,4 +686,6 @@ maxAPI.addHandler('pattern', (json) => {
   maxAPI.outlet('placeclip', JSON.stringify(out));
 });
 
+// the window (loopvx-ui.html in [jweb]) is loaded from this script's folder: the device folder may have spaces ("User Library")
+maxAPI.outlet('uiurl', encodeURI('file://' + path.join(__dirname, 'loopvx-ui.html')));
 maxAPI.outlet('ready');

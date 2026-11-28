@@ -23,6 +23,12 @@ class Patch {
   pending: Promise<unknown>[] = [];
   errors: string[] = [];
   js: Record<string, (...a: unknown[]) => void> = {};
+  webIn: Msg[] = [];
+  windowOpened = false;
+  /** What the page in [jweb] sends: "node …" or "live …". */
+  fromWindow(...msg: Msg) {
+    this.out('win', 0, msg);
+  }
   constructor(dev: { patcher: { boxes: { box: Box }[]; lines: { patchline: { source: [string, number]; destination: [string, number] } }[] } }) {
     for (const { box } of dev.patcher.boxes) {
       this.boxes.set(box.id, box);
@@ -69,6 +75,18 @@ class Patch {
     const word = b.maxclass === 'newobj' ? b.text!.split(' ')[0] : b.maxclass;
     const args = b.maxclass === 'newobj' ? b.text!.split(' ').slice(1) : [];
     switch (word) {
+      case 'routepass': {
+        // like route, but the selector stays on the message
+        const i = args.indexOf(String(msg[0]));
+        return i >= 0 ? this.out(id, i, msg) : this.out(id, args.length, msg);
+      }
+      case 'pcontrol':
+        return this.out(id, 0, msg);
+      case 'p':
+        // the floating window: inlet 0 = pcontrol, inlet 1 = messages for [jweb]
+        if (inlet === 0) this.windowOpened = msg[0] === 'open' || this.windowOpened;
+        else this.webIn.push(msg);
+        return;
       case 'route': {
         const i = args.indexOf(String(msg[0]));
         return i >= 0 ? this.out(id, i, msg.slice(1)) : this.out(id, args.length, msg);
@@ -142,7 +160,7 @@ const set = {
   tempo: 155, root: 5, scale: 'Minor', time: 0,
   tracks: [
     { name: 'Vox', midi: false, slots: [null] as unknown[], arr: [] as { id: number; start: number; notes?: unknown[] }[], devices: 0, rack: false },
-    { name: 'Drums', midi: true, slots: [null, null] as ({ id: number; length: number; name: string; notes: unknown[] } | null)[], arr: [] as { id: number; start: number }[], devices: 1, rack: true },
+    { name: 'Drums', midi: true, slots: [null, null, null] as ({ id: number; length: number; name: string; notes: unknown[] } | null)[], arr: [] as { id: number; start: number }[], devices: 1, rack: true },
   ],
   calls: [] as string[],
 };
@@ -352,6 +370,27 @@ describe('LOOPVX Bridge, the whole patch as Max runs it', () => {
     for (const [name, , st] of tried) expect(`${name}: ${st}`).toMatch(/: \S/);
   });
 
+  it('the LOOPVX window: opens from ⧉ Fenster, loads its page, gets the status and drives node and Live', async () => {
+    const url = patch.webIn.find((m) => m[0] === 'url');
+    expect(String(url?.[1])).toMatch(/^file:\/\/.*loopvx-ui\.html$/);
+    patch.click('Fenster');
+    expect(patch.windowOpened).toBe(true);
+    patch.webIn.length = 0;
+    patch.fromWindow('node', 'prompt', 'cold whisper');
+    expect(patch.webIn).toContainEqual(['promptset', 'cold whisper']);
+    expect(patch.text('prompt')).toBe('cold whisper'); // the device field follows the window
+    patch.fromWindow('node', 'plen', 1);
+    patch.fromWindow('live', 'patternctx', 'kick');
+    await patch.settle();
+    expect(patch.webIn.some((m) => m[0] === 'status' && /Kick 4\/4/.test(String(m.slice(1).join(' '))))).toBe(true);
+    patch.fromWindow('live', 'setinfo');
+    expect(patch.webIn).toContainEqual(['setinfo', '<b>155</b> BPM · F minor']);
+    patch.fromWindow('node', 'ideas');
+    await patch.settle();
+    expect(patch.webIn.filter((m) => m[0] === 'ideamenu').map((m) => m.slice(1).join(' '))).toContain('append HEAT');
+    expect(patch.errors).toEqual([]);
+  });
+
   it('every scripting name is one word, so "script show <name>" reaches it', () => {
     for (const b of patch.boxes.values()) if (b.varname) expect(b.varname).toMatch(/^[A-Za-z0-9_]+$/);
   });
@@ -362,7 +401,7 @@ describe('LOOPVX Bridge, the whole patch as Max runs it', () => {
       if (b.maxclass === 'newobj' && b.text!.startsWith('prepend ')) sent.add(b.text!.split(' ')[1]);
       if (b.maxclass === 'message') for (const part of b.text!.split(',')) sent.add(part.trim().split(' ')[0]);
     }
-    const known = new Set([...Object.keys(handlers), ...Object.keys(patch.js), 'set', 'script']);
+    const known = new Set([...Object.keys(handlers), ...Object.keys(patch.js), 'set', 'script', 'url', 'open']);
     expect([...sent].filter((s) => !known.has(s))).toEqual([]);
   });
 });

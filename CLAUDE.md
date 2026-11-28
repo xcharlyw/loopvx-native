@@ -1064,6 +1064,19 @@ arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, pane
   five `nroute` wires one outlet off since the MIDI page (MIDI buttons and Songtext ideas did nothing) and **scripting names with spaces** ("Hats 16tel", "Nur Vocals": `script show`
   reads one word, so those boxes never showed or hid). Now `p.wire(route, dst, '<selector>')` looks the outlet up by name, and `param()` gives every live.* a one-word `varname`
   (`scriptName`: `p_Hats_16tel`; the parameter long name keeps the spaces). Add any new route selector or page box and this test covers it.
+- **LOOPVX window and Mac installer** (Karl: "too basic; a plugin as .dmg to install, a window I can move, a cool design like top plugins"; he chose Max for Live + a window over a VST3/AU, which
+  could not drive the arrangement, and has an Apple Developer account): `ableton/src/loopvx-ui.html` (one file, no framework: sidebar AI Vocals / AI Songtext / AI Arranger / Vorlagen / Projekte /
+  MIDI with pads, key box, status bar; LOOPVX dark + lime) runs in a **[jweb] inside the floating subpatcher `p LOOPVX`** (`windowPatcher()` in build-ableton.js, 980 × 660, opened by the sidebar
+  button "⧉ Fenster" → `open` → `pcontrol`). The page talks through `window.max`: `outlet('node', sel, …)` / `outlet('live', sel, …)` → `route node live` → net.js / `deferlow` → live.js (same
+  selectors as the device); everything the scripts report for it comes back through `routepass status keyset promptset … setinfo` (net.js and live.js outlets) into the subpatcher's second inlet,
+  `bindInlet` per selector (menus as clear / append / set). net.js sends `uiurl` (its own folder, `encodeURI`) → `prepend url` → jweb, and echoes `prompt`/`lyrics`/`arrprompt`/`theme` as `…set`, so
+  the device fields and the window never disagree (a stale device textedit would overwrite the window's text on "Generieren"); live.js `setinfo` = tempo · key for the header. Opened in a normal
+  browser the page runs a demo (`demoReply`). **Installer**: `.github/workflows/bridge-installer.yml` (macOS runner, by hand and on pushes to main touching `ableton/**`): build-ableton.js → the ZIP
+  → `pkgbuild` (payload in /Library/Application Support/LOOPVX/Bridge, `ableton/installer/postinstall` copies it as the console user into ~/Music/Ableton/User Library/Presets/Audio Effects/Max Audio
+  Effect/LOOPVX, never touches ableton.json) → `productbuild` → `productsign` with secret `DEVID_INSTALLER_P12` (base64) + `DEVID_INSTALLER_PASSWORD` when present → `.dmg` (pkg + LIES MICH) →
+  `notarytool` with the iOS release's ASC API key + `stapler` (signed only) → artifact and the prerelease **`bridge-latest`** (PluginPanel "Installer für den Mac (.dmg)" links to it; the repo is private,
+  so GitHub asks for the login). Tests: `abletonPatch` (window: url, open, node/live both ways, echo), Chromium screenshots of the page in demo mode. **Not run in Max/Live; the installer never ran
+  on a Mac from here** (the workflow needs the macOS runner; signing needs Karl's Developer ID Installer certificate as the secret).
 - **Keys** (`supabase/plugin.sql`, applied 2026-11-27): table `plugin_tokens` (only the SHA-256 hash, owner may list/delete, max 10), `create_plugin_token(label)` (signed in,
   returns "lvx_" + 48 hex once), `plugin_email(token)` (anon may call; the key is the secret; updates `last_used`). `authorize` (`api/_lib/auth.ts`) takes header
   `x-loopvx-plugin` when there is no Bearer token, trades it for the e-mail and applies the same `ALLOWED_EMAILS` / `anyUser` rules (`tests/pluginKey.test.ts`). No new function

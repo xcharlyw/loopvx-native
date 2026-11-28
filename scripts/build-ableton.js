@@ -28,6 +28,13 @@ function patch() {
       return id;
     },
     wire(src, dst, so = 0, di = 0) {
+      if (typeof so === 'string') {
+        // a route's outlet by its selector name, so adding a selector can never shift the other wires
+        const route = boxes.find((b) => b.box.id === src).box.text.split(' ').slice(1);
+        const i = route.indexOf(so);
+        if (i < 0) throw new Error(`route ${src} has no selector ${so}`);
+        so = i;
+      }
       lines.push({ patchline: { source: [src, so], destination: [dst, di] } });
     },
     msg(id, text, rect) {
@@ -42,8 +49,11 @@ function patch() {
   return p;
 }
 
+/** A scripting name Max can address in "script show <name>": no spaces or symbols (the parameter's long name keeps them). */
+const scriptName = (name) => 'p_' + String(name).normalize('NFD').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
+
 function param(longname, shortname, ptype, extra) {
-  return { saved_attribute_attributes: { valueof: Object.assign({ parameter_longname: longname, parameter_shortname: shortname, parameter_type: ptype }, extra) }, parameter_enable: 1, varname: longname };
+  return { saved_attribute_attributes: { valueof: Object.assign({ parameter_longname: longname, parameter_shortname: shortname, parameter_type: ptype }, extra) }, parameter_enable: 1, varname: scriptName(longname) };
 }
 
 /** Pieces both devices share: audio passes through, node.script, js, the plugin key field and the status line. */
@@ -64,32 +74,32 @@ function common(p, width, area = width) {
   p.obj('pvocal', 'prepend vocal', [620, 280, 90, 22]);
   p.obj('parrange', 'prepend arrange', [720, 280, 100, 22]);
   p.obj('pdone', 'prepend done', [830, 280, 80, 22]);
-  p.wire('jroute', 'pvocal', 0);
+  p.wire('jroute', 'pvocal', 'vocal');
   p.wire('pvocal', 'node');
-  p.wire('jroute', 'parrange', 1);
+  p.wire('jroute', 'parrange', 'arrange');
   p.wire('parrange', 'node');
-  p.wire('jroute', 'pdone', 3);
+  p.wire('jroute', 'pdone', 'done');
   p.wire('pdone', 'node');
   p.obj('pcapture', 'prepend capture', [920, 280, 100, 22]);
   p.obj('ptplctx', 'prepend tplctx', [1030, 280, 90, 22]);
-  p.wire('jroute', 'pcapture', 4);
+  p.wire('jroute', 'pcapture', 'capture');
   p.wire('pcapture', 'node');
-  p.wire('jroute', 'ptplctx', 5);
+  p.wire('jroute', 'ptplctx', 'tplctx');
   p.wire('ptplctx', 'node');
   p.obj('psendset', 'prepend sendset', [1130, 280, 100, 22]);
-  p.wire('jroute', 'psendset', 6);
+  p.wire('jroute', 'psendset', 'sendset');
   p.wire('psendset', 'node');
   p.obj('ppattern', 'prepend pattern', [1240, 280, 100, 22]);
-  p.wire('jroute', 'ppattern', 7);
+  p.wire('jroute', 'ppattern', 'pattern');
   p.wire('ppattern', 'node');
   p.obj('pplaceclip', 'prepend placeclip', [1350, 280, 110, 22]);
-  p.wire('nroute', 'pplaceclip', 13);
+  p.wire('nroute', 'pplaceclip', 'placeclip');
   p.wire('pplaceclip', 'defer');
 
   // status line (from node and from js)
   p.obj('pstatus', 'prepend set', [140, 280, 70, 22]);
-  p.wire('nroute', 'pstatus', 1);
-  p.wire('jroute', 'pstatus', 2);
+  p.wire('nroute', 'pstatus', 'status');
+  p.wire('jroute', 'pstatus', 'status');
   p.comment('status', 'Startet …', [area - 214, 88, 206, 56], { textcolor: DIM, linecount: 4 });
   p.wire('pstatus', 'status');
 
@@ -105,13 +115,13 @@ function common(p, width, area = width) {
   p.wire('keyfield', 'pkey');
   p.wire('pkey', 'node');
   p.obj('pkeyset', 'prepend set', [300, 395, 70, 22]);
-  p.wire('nroute', 'pkeyset', 4);
+  p.wire('nroute', 'pkeyset', 'keyset');
   p.wire('pkeyset', 'keyfield');
 
   // node is up: ask for the saved texts (and re-send the Live parameters, which were output before node listened)
   // outlets right to left: 9 hello, 8 Zeilen, 7 Text-Genre, 6 Sprache, 5 Ziel, 4 Länge, 3 Genre, 2 Takte, 1 Nur Vocals, 0 the page
   p.obj('readyt', 't b b b b b b b b b b', [20, 280, 150, 22], 1, 10);
-  p.wire('nroute', 'readyt', 0);
+  p.wire('nroute', 'readyt', 'ready');
   p.msg('hello', 'hello', [20, 310, 40, 22]);
   p.wire('readyt', 'hello', 9);
   p.wire('hello', 'node');
@@ -158,9 +168,9 @@ function bridgeDevice() {
   p.wire('plyrics', 'node');
   p.obj('ppromptset', 'prepend set', [300, 280, 70, 22]);
   p.obj('plyricsset', 'prepend set', [380, 280, 70, 22]);
-  p.wire('nroute', 'ppromptset', 5);
+  p.wire('nroute', 'ppromptset', 'promptset');
   p.wire('ppromptset', 'prompt');
-  p.wire('nroute', 'plyricsset', 6);
+  p.wire('nroute', 'plyricsset', 'lyricsset');
   p.wire('plyricsset', 'lyrics');
   ui('bars', [700, 420, 160, 18], 1, 3, 'live.tab', [306, 22, 206, 18], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Takte', 'Takte', 2, { parameter_enum: ['4 Takte', '8', '16', '32'], parameter_mmax: 3, parameter_initial: [1], parameter_initial_enable: 1 })));
   p.obj('pbars', 'prepend bars', [700, 445, 80, 22]);
@@ -183,7 +193,7 @@ function bridgeDevice() {
   p.wire('gent', 'vocalmsg', 0);
   p.wire('vocalmsg', 'defer');
   p.obj('pplace', 'prepend place', [460, 280, 90, 22]);
-  p.wire('nroute', 'pplace', 2);
+  p.wire('nroute', 'pplace', 'place');
   p.wire('pplace', 'defer');
 
   // ---------- Songtext: hook ideas from Gemini, onto the Vocals page (Karl: "a song text tool of its own, for the overview") ----------
@@ -194,7 +204,7 @@ function bridgeDevice() {
   p.wire('theme', 'ptheme');
   p.wire('ptheme', 'node');
   p.obj('pthemeset', 'prepend set', [2700, 340, 70, 22]);
-  p.wire('nroute', 'pthemeset', 16);
+  p.wire('nroute', 'pthemeset', 'themeset');
   p.wire('pthemeset', 'theme');
   ui('slang', [2600, 380, 290, 18], 1, 3, 'live.tab', [8, 64, 290, 16], Object.assign({ num_lines_patching: 1, num_lines_presentation: 1 }, param('Sprache', 'Sprache', 2, { parameter_enum: ['Deutsch', 'Englisch', 'Spanisch', 'Portug.'], parameter_mmax: 3, parameter_initial: [0], parameter_initial_enable: 1 })));
   p.obj('pslang', 'prepend slang', [2600, 405, 90, 22]);
@@ -204,10 +214,10 @@ function bridgeDevice() {
   p.obj('pideasel', 'prepend ideasel', [2600, 465, 90, 22]);
   p.wire('ideamenu', 'pideasel', 0);
   p.wire('pideasel', 'node');
-  p.wire('nroute', 'ideamenu', 14);
+  p.wire('nroute', 'ideamenu', 'ideamenu');
   ui('ideatext', [2600, 500, 214, 40], 1, 4, 'textedit', [8, 106, 214, 38], { keymode: 1, wordwrap: 1, fontsize: 9, outputmode: 1, readonly: 1 });
   p.obj('pideatext', 'prepend set', [2820, 500, 70, 22]);
-  p.wire('nroute', 'pideatext', 15);
+  p.wire('nroute', 'pideatext', 'ideatext');
   p.wire('pideatext', 'ideatext');
   ui('sgenre', [2900, 300, 100, 18], 1, 3, 'live.menu', [306, 20, 100, 16], param('Text-Genre', 'Genre', 2, { parameter_enum: ['Hard Techno', 'Techno', 'Schranz', 'Melodic Techno', 'Trance'], parameter_mmax: 4, parameter_initial: [0], parameter_initial_enable: 1 }));
   p.obj('psgenre', 'prepend sgenre', [2900, 325, 90, 22]);
@@ -247,7 +257,7 @@ function bridgeDevice() {
   p.wire('arrprompt', 'parrprompt');
   p.wire('parrprompt', 'node');
   p.obj('parrset', 'prepend set', [520, 280, 70, 22]);
-  p.wire('nroute', 'parrset', 7);
+  p.wire('nroute', 'parrset', 'arrpromptset');
   p.wire('parrset', 'arrprompt');
   button('arr', 'Arrangieren', [306, 22, 206, 38], [900, 540, 100, 22]);
   p.obj('arrt', 't b b', [900, 570, 50, 22], 1, 2);
@@ -257,7 +267,7 @@ function bridgeDevice() {
   p.wire('arrt', 'arrmsg', 0);
   p.wire('arrmsg', 'defer');
   p.obj('playout', 'prepend layout', [600, 280, 90, 22]);
-  p.wire('nroute', 'playout', 3);
+  p.wire('nroute', 'playout', 'layout');
   p.wire('playout', 'defer');
 
   // ---------- Vorlagen ----------
@@ -267,7 +277,7 @@ function bridgeDevice() {
   p.obj('ptplsel', 'prepend tplsel', [1100, 445, 90, 22]);
   p.wire('tplmenu', 'ptplsel', 0);
   p.wire('ptplsel', 'node');
-  p.wire('nroute', 'tplmenu', 8);
+  p.wire('nroute', 'tplmenu', 'tplmenu');
   label('ltplname', 'Name', [8, 60, 32, 16]);
   ui('tplname', [1100, 480, 160, 18], 1, 4, 'textedit', [42, 60, 256, 16], { keymode: 0, fontsize: 10, wordwrap: 0, outputmode: 1 });
   p.obj('ptplname', 'prepend tplname', [1100, 505, 100, 22]);
@@ -291,11 +301,11 @@ function bridgeDevice() {
   p.wire('tpldelmsg', 'node');
   p.obj('ptplscan', 't b', [560, 310, 30, 22]);
   p.msg('tplscanmsg', 'tplscan', [560, 335, 50, 22]);
-  p.wire('nroute', 'ptplscan', 9);
+  p.wire('nroute', 'ptplscan', 'tplscan');
   p.wire('ptplscan', 'tplscanmsg');
   p.wire('tplscanmsg', 'defer');
   p.obj('pensure', 'prepend ensure', [620, 310, 90, 22]);
-  p.wire('nroute', 'pensure', 10);
+  p.wire('nroute', 'pensure', 'tplensure');
   p.wire('pensure', 'defer');
 
   // ---------- Projekte ----------
@@ -305,7 +315,7 @@ function bridgeDevice() {
   p.obj('pprojsel', 'prepend projsel', [1500, 445, 90, 22]);
   p.wire('projmenu', 'pprojsel', 0);
   p.wire('pprojsel', 'node');
-  p.wire('nroute', 'projmenu', 11);
+  p.wire('nroute', 'projmenu', 'projmenu');
   label('lprojhow', 'Liest LOOPVX/Ableton aus „Google Drive für Desktop“. „An LOOPVX senden“ schickt dieses Arrangement in die App (Projekte → Aus Ableton).', [8, 74, 290, 44], { linecount: 3, fontsize: 9 });
   button('sendset', 'An LOOPVX senden', [8, 122, 140, 18], [1700, 540, 120, 20]);
   p.msg('sendsetmsg', 'sendset', [1700, 565, 60, 22]);
@@ -376,13 +386,13 @@ function bridgeDevice() {
   p.obj('keytoggle', null, [1200, 600, 80, 18], 1, 2, 'live.text', [8, 148, SIDE - 20, 16], Object.assign({ text: '⚙ Schlüssel', texton: '⚙ Schlüssel', mode: 1 }, param('Schlüssel', 'Key', 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_initial: [0], parameter_initial_enable: 1 })));
   p.obj('keysel', 'sel 0 1', [1200, 625, 60, 22], 2, 3);
   p.wire('keytoggle', 'keysel');
-  p.msg('keyhide', 'script hide keylabel, script hide keyfield, script hide Key', [1200, 650, 200, 22]);
-  p.msg('keyshow', 'script show keylabel, script show keyfield, script show Key', [1410, 650, 200, 22]);
+  p.msg('keyhide', 'script hide keylabel, script hide keyfield, script hide p_Key', [1200, 650, 200, 22]);
+  p.msg('keyshow', 'script show keylabel, script show keyfield, script show p_Key', [1410, 650, 200, 22]);
   p.wire('keysel', 'keyhide', 0);
   p.wire('keysel', 'keyshow', 1);
   p.wire('keyhide', 'thisp');
   p.wire('keyshow', 'thisp');
-  p.wire('nroute', 'keytoggle', 17);
+  p.wire('nroute', 'keytoggle', 'keyrow');
 
   // everything but the sidebar moves right of it
   const sidebar = new Set(['sidebg', 'title', 'title2', 'pagetab', 'keytoggle']);

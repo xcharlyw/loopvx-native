@@ -1,0 +1,13 @@
+#!/bin/bash
+# LOOPVX Bridge installer: copies the device from the package's staging folder into the user's Ableton User Library
+# (the default place; Live lists it under Places → User Library → Presets → Audio Effects → Max Audio Effect → LOOPVX).
+set -e
+SRC="/Library/Application Support/LOOPVX/Bridge/LOOPVX Ableton"
+USER_NAME=$(stat -f%Su /dev/console)
+HOME_DIR=$(dscl . -read "/Users/$USER_NAME" NFSHomeDirectory | awk '{print $2}')
+DEST="$HOME_DIR/Music/Ableton/User Library/Presets/Audio Effects/Max Audio Effect/LOOPVX"
+sudo -u "$USER_NAME" mkdir -p "$DEST"
+# keep nothing stale from an older version, but never touch the user's settings (~/Library/Application Support/LOOPVX/ableton.json)
+sudo -u "$USER_NAME" rm -f "$DEST"/*.amxd "$DEST"/loopvx-*.js "$DEST"/loopvx-ui.html
+sudo -u "$USER_NAME" cp -R "$SRC/." "$DEST/"
+exit 0

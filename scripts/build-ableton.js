@@ -64,7 +64,7 @@ function common(p, width, area = width) {
   p.wire('plugin', 'plugout', 1, 1);
 
   p.obj('node', 'node.script loopvx-net.js @autostart 1 @watch 0', [20, 200, 330, 22], 1, 2);
-  p.obj('nroute', 'route ready status place layout keyset promptset lyricsset arrpromptset tplmenu tplscan tplensure projmenu placeclip ideamenu ideatext themeset keyrow', [20, 240, 1000, 22], 1, 18);
+  p.obj('nroute', 'route ready status place layout keyset promptset lyricsset arrpromptset tplmenu tplscan tplensure projmenu placeclip ideamenu ideatext themeset keyrow uiurl', [20, 240, 1040, 22], 1, 19);
   p.obj('js', 'js loopvx-live.js', [620, 200, 120, 22], 1, 1);
   p.obj('defer', 'deferlow', [620, 170, 60, 22], 1, 1);
   p.wire('defer', 'js');
@@ -152,7 +152,7 @@ function bridgeDevice() {
   p.obj('sidebg', null, [1200, 700, 100, 169], 1, 0, 'panel', [0, 0, SIDE - 4, 169], { bgcolor: [0.075, 0.075, 0.085, 1], background: 1, border: 0 });
   p.comment('title', 'LOOPVX', [10, 4, 80, 18], { textcolor: LIME, fontface: 1, fontsize: 13 });
   p.comment('title2', 'BRIDGE', [10, 19, 80, 14], { textcolor: DIM, fontsize: 9 });
-  p.obj('pagetab', null, [700, 360, 240, 18], 1, 3, 'live.tab', [8, 36, SIDE - 20, 108], Object.assign({ num_lines_patching: 1, num_lines_presentation: 6, activebgoncolor: LIME, activetextoncolor: [0.07, 0.07, 0.08, 1], fontsize: 10 }, param('Seite', 'Seite', 2, { parameter_enum: ['Vocals', 'Songtext', 'Arranger', 'Vorlagen', 'Projekte', 'MIDI'], parameter_mmax: 5, parameter_initial: [0], parameter_initial_enable: 1 })));
+  p.obj('pagetab', null, [700, 360, 240, 18], 1, 3, 'live.tab', [8, 36, SIDE - 20, 88], Object.assign({ num_lines_patching: 1, num_lines_presentation: 6, activebgoncolor: LIME, activetextoncolor: [0.07, 0.07, 0.08, 1], fontsize: 10 }, param('Seite', 'Seite', 2, { parameter_enum: ['Vocals', 'Songtext', 'Arranger', 'Vorlagen', 'Projekte', 'MIDI'], parameter_mmax: 5, parameter_initial: [0], parameter_initial_enable: 1 })));
 
   // ---------- Vocals ----------
   page = 'v';
@@ -394,12 +394,62 @@ function bridgeDevice() {
   p.wire('keyshow', 'thisp');
   p.wire('nroute', 'keytoggle', 'keyrow');
 
+  // ⧉ Fenster: the big LOOPVX window (loopvx-ui.html in [jweb], in a floating subpatcher the user can move anywhere). It talks to the same
+  // scripts: its outlet sends "node …" / "live …", and everything the scripts report for the window comes back through [routepass].
+  const UI_SEL = ['status', 'keyset', 'promptset', 'lyricsset', 'arrpromptset', 'themeset', 'tplmenu', 'projmenu', 'ideamenu', 'ideatext', 'keyrow', 'setinfo'];
+  p.obj('win', 'p LOOPVX', [1500, 700, 80, 22], 2, 1, 'newobj', null, { patcher: windowPatcher() });
+  p.obj('uifwd', `routepass ${UI_SEL.join(' ')}`, [1500, 640, 600, 22], 1, UI_SEL.length + 1);
+  p.wire('node', 'uifwd');
+  p.wire('js', 'uifwd');
+  UI_SEL.forEach((_, i) => p.wire('uifwd', 'win', i, 1));
+  p.obj('purl', 'prepend url', [1500, 670, 80, 22]);
+  p.wire('nroute', 'purl', 'uiurl');
+  p.wire('purl', 'win', 0, 1);
+  p.obj('winroute', 'route node live', [1500, 730, 100, 22], 1, 3);
+  p.wire('win', 'winroute');
+  p.wire('winroute', 'node', 0);
+  p.wire('winroute', 'defer', 1);
+  p.obj('winbtn', null, [1500, 560, 80, 18], 1, 2, 'live.text', [8, 128, SIDE - 20, 16], Object.assign({ text: '⧉ Fenster', texton: '⧉ Fenster', mode: 0, activebgcolor: LIME, textcolor: [0.07, 0.07, 0.08, 1] }, param('Fenster', 'Fenster', 2, { parameter_enum: ['off', 'on'], parameter_mmax: 1, parameter_invisible: 2 })));
+  p.obj('wint', 't b', [1500, 585, 30, 22]);
+  p.msg('winopen', 'open', [1500, 610, 40, 22]);
+  p.obj('pctl', 'pcontrol', [1560, 610, 60, 22], 1, 1);
+  p.wire('winbtn', 'wint');
+  p.wire('wint', 'winopen');
+  p.wire('winopen', 'pctl');
+  p.wire('pctl', 'win', 0, 0);
+
   // everything but the sidebar moves right of it
-  const sidebar = new Set(['sidebg', 'title', 'title2', 'pagetab', 'keytoggle']);
+  const sidebar = new Set(['sidebg', 'title', 'title2', 'pagetab', 'keytoggle', 'winbtn']);
   for (const { box } of p.boxes) if (box.presentation && !sidebar.has(box.id)) box.presentation_rect = [box.presentation_rect[0] + SIDE, ...box.presentation_rect.slice(1)];
   const out = finish(p, W + SIDE);
   Object.defineProperty(out, 'pages', { value: pages, enumerable: false }); // for the tests, not written into the device
   return out;
+}
+
+/** The floating window's own patcher: [jweb] filling it, its messages out, the scripts' messages in (inlet 2; inlet 1 is for [pcontrol]). */
+function windowPatcher() {
+  const W = 980, H = 660;
+  return {
+    fileversion: 1,
+    appversion: { major: 9, minor: 1, revision: 5, architecture: 'x64', modernui: 1 },
+    classnamespace: 'box',
+    rect: [120, 120, W, H],
+    openinpresentation: 1,
+    toolbarvisible: 0,
+    enablehscroll: 0,
+    enablevscroll: 0,
+    default_fontsize: 10,
+    boxes: [
+      { box: { id: 'pin', maxclass: 'inlet', numinlets: 0, numoutlets: 1, patching_rect: [20, 20, 30, 30] } },
+      { box: { id: 'din', maxclass: 'inlet', numinlets: 0, numoutlets: 1, patching_rect: [80, 20, 30, 30] } },
+      { box: { id: 'web', maxclass: 'jweb', numinlets: 1, numoutlets: 1, patching_rect: [80, 80, 400, 300], presentation: 1, presentation_rect: [0, 0, W, H], rendermode: 1 } },
+      { box: { id: 'out', maxclass: 'outlet', numinlets: 1, numoutlets: 0, patching_rect: [80, 400, 30, 30] } },
+    ],
+    lines: [
+      { patchline: { source: ['din', 0], destination: ['web', 0] } },
+      { patchline: { source: ['web', 0], destination: ['out', 0] } },
+    ],
+  };
 }
 
 function finish(p, width) {
@@ -513,8 +563,17 @@ liegt hinter "⚙ Schlüssel"):
   MIDI       Kick-, Hihat-, Clap-, Ride-, Perc-MIDIs und Synth-Riffs, -Bässe, -Akkorde, -Arps mit
              einem Klick auf die ausgewählte MIDI-Spur (ohne Piano Roll, ohne Internet).
 
+Das LOOPVX-Fenster
+------------------
+"⧉ Fenster" in der Seitenleiste öffnet das große LOOPVX-Fenster: alle Seiten im Design der LOOPVX-App,
+frei verschiebbar, auch auf einen zweiten Bildschirm. Es arbeitet mit derselben Bridge (Schlüssel,
+Vorlagen, Texte), das kleine Gerät und das Fenster zeigen dasselbe.
+
 Einrichten
 ----------
+Am einfachsten mit dem Installer (LOOPVX-Bridge.dmg, in der App unter Optionen → Ableton-Plugins):
+öffnen, "LOOPVX Bridge.pkg" doppelklicken. Die Bridge liegt danach in der User Library unter
+Presets → Audio Effects → Max Audio Effect → LOOPVX. Ohne Installer:
 1. Den ganzen Ordner "LOOPVX Ableton" an einen festen Ort legen, am besten in deine
    User Library: Musik/Ableton/User Library/Presets/Audio Effects/Max Audio Effect/
    Die .js-Dateien müssen neben "LOOPVX Bridge.amxd" bleiben.
@@ -635,6 +694,7 @@ function build(outDir = path.join(ROOT, 'public', 'ableton')) {
     { name: `${FOLDER}/loopvx-layout.js`, data: read('loopvx-layout.js') },
     { name: `${FOLDER}/loopvx-live.js`, data: read('loopvx-live.js') },
     { name: `${FOLDER}/loopvx-patterns.js`, data: read('loopvx-patterns.js') },
+    { name: `${FOLDER}/loopvx-ui.html`, data: read('loopvx-ui.html') },
     { name: `${FOLDER}/LIES MICH.txt`, data: Buffer.from(README, 'utf8') },
   ];
   fs.mkdirSync(outDir, { recursive: true });

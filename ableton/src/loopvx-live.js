@@ -416,3 +416,9 @@ function placeclip(json) {
   var made = writeNotes(clip, c.notes, c.beats);
   say('„' + c.name + '“ ' + where + ' auf „' + c.trackName + '“ (' + made + ' Noten' + (c.rack ? ', Drum Rack' : '') + ').' + (c.synth ? ' Noch einmal drücken = neue Variante.' : ''));
 }
+
+/** The window's header: tempo and key of the set. */
+function setinfo() {
+  var info = songInfo(new LiveAPI('live_set'));
+  outlet(0, ['setinfo', '<b>' + Math.round(info.tempo * 10) / 10 + '</b> BPM' + (info.key ? ' · ' + info.key : '')]);
+}

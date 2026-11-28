@@ -1,0 +1,96 @@
+# LOOPVX Bridge for Ableton Live as a Mac installer (.dmg with a .pkg inside): built on a GitHub macOS runner from the same
+# scripts/build-ableton.js the web app serves, signed with a Developer ID Installer certificate and notarized by Apple when the
+# secrets are there (else unsigned: right click → Open once). The .dmg goes to the release "bridge-latest" and is kept as a run artifact.
+# Secrets for signing: DEVID_INSTALLER_P12 (the exported .p12, base64), DEVID_INSTALLER_PASSWORD; notarization uses the App Store
+# Connect API key the iOS release already has (ASC_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID).
+name: LOOPVX Bridge installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ableton/**', 'scripts/build-ableton.js', '.github/workflows/bridge-installer.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build the Bridge
+        run: |
+          node scripts/build-ableton.js
+          mkdir -p build/payload
+          unzip -q public/ableton/LOOPVX-Ableton.zip -d build/payload
+          ls -R build/payload
+
+      - name: Package (.pkg)
+        run: |
+          VERSION="1.0.${GITHUB_RUN_NUMBER}"
+          mkdir -p build/scripts
+          cp ableton/installer/postinstall build/scripts/postinstall
+          chmod +x build/scripts/postinstall
+          pkgbuild --root build/payload --install-location "/Library/Application Support/LOOPVX/Bridge" \
+            --scripts build/scripts --identifier com.loopvx.bridge --version "$VERSION" build/component.pkg
+          productbuild --package build/component.pkg "build/LOOPVX Bridge (unsigned).pkg"
+
+      - name: Sign (Developer ID Installer)
+        id: sign
+        env:
+          P12: ${{ secrets.DEVID_INSTALLER_P12 }}
+          P12_PASSWORD: ${{ secrets.DEVID_INSTALLER_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then
+            echo "::warning::No DEVID_INSTALLER_P12 secret: the installer stays unsigned (right click → Open on the Mac)."
+            mv "build/LOOPVX Bridge (unsigned).pkg" "build/LOOPVX Bridge.pkg"
+            echo "signed=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          KC=build/signing.keychain-db
+          security create-keychain -p ci "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p ci "$KC"
+          echo "$P12" | base64 --decode > build/devid.p12
+          security import build/devid.p12 -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/productsign
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          productsign --keychain "$KC" --sign "Developer ID Installer" "build/LOOPVX Bridge (unsigned).pkg" "build/LOOPVX Bridge.pkg"
+          pkgutil --check-signature "build/LOOPVX Bridge.pkg"
+          echo "signed=1" >> "$GITHUB_OUTPUT"
+
+      - name: Disk image (.dmg)
+        run: |
+          mkdir -p build/dmg
+          cp "build/LOOPVX Bridge.pkg" build/dmg/
+          cp "build/payload/LOOPVX Ableton/LIES MICH.txt" build/dmg/
+          hdiutil create -volname "LOOPVX Bridge" -srcfolder build/dmg -ov -format UDZO build/LOOPVX-Bridge.dmg
+
+      - name: Notarize
+        if: steps.sign.outputs.signed == '1'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          printf '%s' "$ASC_KEY_P8" > build/AuthKey.p8
+          xcrun notarytool submit build/LOOPVX-Bridge.dmg --key build/AuthKey.p8 --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait
+          xcrun stapler staple build/LOOPVX-Bridge.dmg
+          rm -f build/AuthKey.p8
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LOOPVX-Bridge
+          path: build/LOOPVX-Bridge.dmg
+
+      - name: Release "bridge-latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view bridge-latest >/dev/null 2>&1 || gh release create bridge-latest --title "LOOPVX Bridge (neueste)" --notes "Installer der LOOPVX Bridge für Ableton Live (Mac). Wird bei jeder Änderung neu gebaut." --prerelease
+          gh release upload bridge-latest build/LOOPVX-Bridge.dmg --clobber

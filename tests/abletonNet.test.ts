@@ -62,7 +62,8 @@ describe('Ableton devices, network side', () => {
   };
 
   it('says it is ready and asks for the key first', async () => {
-    expect(outlets[0]).toEqual(['ready']);
+    expect(outlets).toContainEqual(['ready']);
+    expect(String(outlets.find((o) => o[0] === 'uiurl')![1])).toMatch(/loopvx-ui\.html$/);
     await handlers.vocal(JSON.stringify({ track: 'Vox', midi: false, tempo: 155, bpb: 4, time: 33 }));
     expect(String(last('status')![1])).toMatch(/Plugin-Schlüssel/);
     handlers.key('text', 'lvx_123');

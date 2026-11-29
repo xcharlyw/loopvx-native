@@ -57,6 +57,7 @@ import { isFloatPanel, type WinId } from '../lib/windows';
 import type { ReactNode } from 'react';
 import { leaveChat } from '../lib/call';
 import { watchNotificationTaps } from '../lib/push';
+import { targetFromSearch, withoutOpen } from '../lib/deepLink';
 import { initSocial, openChatWith, watchSocialAuth } from '../lib/social';
 import { CallDock } from './CallDock';
 import { IncomingCall } from './IncomingCall';
@@ -340,6 +341,14 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
     void Promise.all([boot(), getSession()]).then(() => {
       checkLinked();
       startSync();
+      // "?open=songtext" (the Ableton Bridge's "Stil trainieren in der LOOPVX-App") opens that tool once
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        const target = targetFromSearch(window.location.search);
+        if (target) {
+          window.history.replaceState(null, '', window.location.pathname + withoutOpen(window.location.search));
+          setState(target === 'vocals' ? { vocalsOpen: true } : { panel: target });
+        }
+      }
     });
     // Friends, chats and unread messages (a quiet no-op when signed out or the community tables are missing).
     watchSocialAuth(() => void leaveChat());

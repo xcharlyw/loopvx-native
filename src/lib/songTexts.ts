@@ -17,11 +17,15 @@ export function upsertSongText(list: SongText[], item: SongText): SongText[] {
 
 export const removeSongText = (list: SongText[], id: string): SongText[] => list.filter((t) => t.id !== id);
 
-/** The chosen texts as inspiration for the lyric AI: at most 3 texts of 1200 characters each. */
+/** How many song texts train the lyric AI at once ("Dein Stil trainieren"; the server takes the same, MAX_INSPIRATION in api/lyrics.ts). */
+export const MAX_TRAINING = 6;
+
+/** The chosen texts as inspiration for the lyric AI: at most MAX_TRAINING texts of 1200 characters each, the newest first. */
 export function inspirationOf(list: SongText[], ids: string[]): string[] {
   return list
     .filter((t) => ids.includes(t.id))
-    .slice(0, 3)
+    .sort((a, b) => b.addedAt - a.addedAt)
+    .slice(0, MAX_TRAINING)
     .map((t) => t.text.trim().slice(0, 1200))
     .filter(Boolean);
 }

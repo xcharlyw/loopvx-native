@@ -20,6 +20,8 @@ export interface LyricIdea {
   genre: string;
   lines: string[];
   stylePrompt: string;
+  /** The rhyme scheme the server read from the line ends ("AABB", "AAAB"). */
+  rhyme?: string;
 }
 
 export interface LyricRequest {

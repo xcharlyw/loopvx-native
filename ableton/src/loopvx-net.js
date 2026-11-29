@@ -564,6 +564,15 @@ async function pullTemplates() {
   }
 }
 
+/** "In der LOOPVX-App trainieren": opens the app's AI Songtext in the browser (training lives in the app). */
+maxAPI.addHandler('openapp', (target) => {
+  const what = ['songtext', 'vocals', 'arranger'].indexOf(String(target)) >= 0 ? String(target) : 'songtext';
+  execFile('open', [`${BASE}/?open=${what}`], (err) => {
+    if (err) status(`Browser nicht geöffnet: ${err.message}. Die App: ${BASE}`);
+  });
+  status(`LOOPVX öffnet im Browser (${what === 'songtext' ? 'AI Songtext: „Dein Stil trainieren“' : what}).`);
+});
+
 // ---------- Live → LOOPVX ----------
 maxAPI.addHandler('sendset', async (json) => {
   if (needKey()) return;
@@ -601,6 +610,12 @@ async function pullSongtexts() {
     /* offline */
   }
 }
+/** The LOOPVX song texts marked for training in the app, at most 6 of 1200 characters (like the app's inspirationOf). */
+const trainingTexts = () =>
+  saved
+    .filter((t) => t && t.training && typeof t.text === 'string' && t.text.trim())
+    .slice(0, 6)
+    .map((t) => t.text.trim().slice(0, 1200));
 let ideasBusy = false;
 maxAPI.addHandler('theme', (...args) => {
   conf.songTheme = joined(args);
@@ -621,7 +636,8 @@ function sendIdeas() {
   const items = menuItems();
   maxAPI.outlet('ideamenu', 'clear');
   if (!items.length) maxAPI.outlet('ideamenu', 'append', '(noch keine Ideen: „Ideen“ drücken)');
-  for (const i of items) maxAPI.outlet('ideamenu', 'append', i.title);
+  // "HEAT · Reim AABB" (the window shows the part after " · " small); the server reads the scheme from the line ends
+  for (const i of items) maxAPI.outlet('ideamenu', 'append', i.rhyme ? `${i.title} · Reim ${i.rhyme}` : i.title);
   ideaSel = Math.max(0, Math.min(items.length - 1, ideaSel));
   maxAPI.outlet('ideamenu', 'set', ideaSel);
   maxAPI.outlet('ideatext', items.length ? items[ideaSel].lines.join(' / ') : '');
@@ -642,6 +658,8 @@ async function askIdeas(more) {
         lines,
         count: lines <= 4 ? 4 : lines <= 8 ? 3 : 2,
         avoid: more ? ideas.map((i) => i.title) : [],
+        // the texts the app trains with ("Dein Stil trainieren"), newest first: the Bridge's ideas rhyme in the same style
+        inspiration: trainingTexts(),
       },
       90000,
     );
@@ -655,7 +673,10 @@ async function askIdeas(more) {
     }
     if (more) ideaSel = ideas.length - got.length;
     sendIdeas();
-    status(`${got.length} Ideen. Im Menü wählen, dann „Übernehmen“ (ersetzt den Text auf der Seite Vocals) oder „Anhängen“.`);
+    status(
+      `${got.length} Ideen. Im Menü wählen, dann „Übernehmen“ (ersetzt den Text auf der Seite Vocals) oder „Anhängen“. ` +
+        'Tipp: In der LOOPVX-App unter „Dein Stil trainieren“ deine Lieblingstexte einfügen, dann reimen die Ideen in deinem Stil.',
+    );
   } catch (e) {
     status(e.message);
   } finally {

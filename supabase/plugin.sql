@@ -230,6 +230,8 @@ create table if not exists public.song_texts (
   updated_at timestamptz not null default now(),
   primary key (user_id, id)
 );
+-- training = the app's "Dein Stil trainieren" / inspiration switch: the Bridge sends these texts with its lyric requests too
+alter table public.song_texts add column if not exists training boolean not null default false;
 alter table public.song_texts enable row level security;
 drop policy if exists song_texts_own on public.song_texts;
 create policy song_texts_own on public.song_texts for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
@@ -250,7 +252,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare uid uuid := public.plugin_user(p_token);
 begin
   if uid is null then return null; end if;
-  return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'title', title, 'text', text, 'language', language) order by updated_at desc)
+  return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'title', title, 'text', text, 'language', language, 'training', training) order by updated_at desc)
     from (select * from public.song_texts where user_id = uid order by updated_at desc limit 50) t), '[]'::jsonb);
 end; $$;
 revoke all on function public.plugin_songtexts(text) from public;

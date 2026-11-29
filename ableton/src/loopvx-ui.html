@@ -138,6 +138,8 @@ textarea{min-height:76px}
         <div class="idea" id="ideatext"></div>
         <div class="row"><button class="btn primary" id="ideause">Übernehmen</button><button class="btn" id="ideaappend">Anhängen</button><button class="btn" id="songsave">In LOOPVX speichern</button></div>
         <p class="hint">Übernehmen legt Text und Stil auf AI Vocals. ★ = in der LOOPVX-App gespeicherte Songtexte.</p>
+        <div class="row"><button class="btn" id="openapp">Stil trainieren in der LOOPVX-App ↗</button></div>
+        <p class="hint">In der App fügst du deine Lieblingstexte ein (z. B. vier Zeilen mit Reim am Ende); die Ideen reimen dann in deinem Stil, auch hier in der Bridge.</p>
       </div>
     </div>
   </section>
@@ -284,6 +286,7 @@ textarea{min-height:76px}
   click('ideause', function () { node('ideause'); });
   click('ideaappend', function () { node('ideaappend'); });
   click('songsave', function () { pushLyrics(); node('songsave'); });
+  click('openapp', function () { node('openapp', 'songtext'); });
   click('arrange', function () { pushArr(); live('arrange'); });
   click('capture', function () { pushTpl(); live('capture'); });
   click('tplapply', function () { node('tplapply'); });

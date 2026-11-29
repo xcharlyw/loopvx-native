@@ -86,7 +86,7 @@ export function SongtextPanel() {
       setSongTexts(list ?? []);
       setInspo((ids ?? []).filter((id) => (list ?? []).some((t) => t.id === id)));
       // the texts saved in the Ableton Bridge come in too
-      void syncSongTexts(list ?? []).then((merged) => {
+      void syncSongTexts(list ?? [], [], ids ?? []).then((merged) => {
         if (merged.length === (list ?? []).length) return;
         setSongTexts(merged);
         void db.setKv('songTexts', merged);
@@ -96,7 +96,7 @@ export function SongtextPanel() {
 
   const storeTexts = (list: SongText[], ids: string[]) => {
     const removed = songTexts.filter((t) => !list.some((x) => x.id === t.id)).map((t) => t.id);
-    void syncSongTexts(list, removed);
+    void syncSongTexts(list, removed, ids);
     setSongTexts(list);
     setInspo(ids);
     void db.setKv('songTexts', list);

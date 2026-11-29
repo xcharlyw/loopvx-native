@@ -8,6 +8,10 @@ import path from 'path';
 const handlers: Record<string, (...a: unknown[]) => unknown> = {};
 const outlets: unknown[][] = [];
 jest.mock('max-api', () => ({ addHandler: (n: string, f: (...a: unknown[]) => unknown) => (handlers[n] = f), outlet: (...a: unknown[]) => outlets.push(a), post: () => {} }), { virtual: true });
+const mockOpened: string[][] = [];
+jest.mock('child_process', () => ({ execFile: (cmd: string, args: string[], cb?: (e: Error | null) => void) => { mockOpened.push([cmd, ...args]); cb?.(null); } }));
+const opened = mockOpened;
+const lyricsBodies: Record<string, unknown>[] = [];
 
 describe('Bridge ↔ LOOPVX database', () => {
   const KEY = `lvx_${'ab'.repeat(24)}`;
@@ -25,15 +29,20 @@ describe('Bridge ↔ LOOPVX database', () => {
       let raw = '';
       req.on('data', (c) => (raw += c));
       req.on('end', () => {
-        const fn = (req.url ?? '').replace('/rest/v1/rpc/', '');
         const body = JSON.parse(raw || '{}');
+        if ((req.url ?? '').startsWith('/api/lyrics')) {
+          lyricsBodies.push(body);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ ideas: [{ title: 'HEAT', genre: 'Rave', lines: ['a', 'b'], stylePrompt: 'x', rhyme: 'AABB' }] }));
+        }
+        const fn = (req.url ?? '').replace('/rest/v1/rpc/', '');
         calls.push({ fn, body, apikey: String(req.headers.apikey) });
         res.writeHead(200, { 'Content-Type': 'application/json' });
         if (body.p_token !== KEY) return res.end('null');
         if (fn === 'plugin_templates') return res.end(JSON.stringify(remote));
         if (fn === 'plugin_save_template') return res.end('true');
         if (fn === 'plugin_delete_template') return res.end('true');
-        if (fn === 'plugin_songtexts') return res.end(JSON.stringify([{ id: 's1', title: 'Dark Desire', text: 'Feel it\nBurn', language: 'de' }]));
+        if (fn === 'plugin_songtexts') return res.end(JSON.stringify([{ id: 's1', title: 'Dark Desire', text: 'Feel it\nBurn', language: 'de', training: true }, { id: 's2', title: 'Other', text: 'Not trained', language: 'de', training: false }]));
         if (fn === 'plugin_save_songtext') return res.end(JSON.stringify('abl-1'));
         if (fn === 'plugin_exports') return res.end(JSON.stringify([{ name: 'Afterglow Project', folder: 'LOOPVX/Ableton/Afterglow Project', at: '2026-11-27T10:00:00Z' }]));
         if (fn === 'plugin_send_project') return res.end(JSON.stringify('3f2c0d6e-0000-4000-8000-000000000001'));
@@ -43,6 +52,7 @@ describe('Bridge ↔ LOOPVX database', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
     process.env.LOOPVX_HOME = home;
     process.env.LOOPVX_SUPABASE = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    process.env.LOOPVX_BASE = process.env.LOOPVX_SUPABASE;
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require('../ableton/src/loopvx-net.js');
   });
@@ -50,6 +60,7 @@ describe('Bridge ↔ LOOPVX database', () => {
     server.close();
     delete process.env.LOOPVX_HOME;
     delete process.env.LOOPVX_SUPABASE;
+    delete process.env.LOOPVX_BASE;
   });
 
   const capture = { bpb: 4, tempo: 155, cues: [{ time: 0, name: 'Intro' }, { time: 32, name: 'Drop' }], tracks: [{ name: 'Kick', midi: false, color: 1, clips: [[0, 96]] }] };
@@ -113,6 +124,19 @@ describe('Bridge ↔ LOOPVX database', () => {
     const up = calls.find((c) => c.fn === 'plugin_save_songtext')!;
     expect(up.body).toMatchObject({ p_text: 'Feel it\nBurn', p_title: 'Feel it' });
     expect(status()).toMatch(/in LOOPVX gespeichert/);
+  });
+
+  it('sends the texts the app trains with along with the ideas and shows the rhyme scheme', async () => {
+    outlets.length = 0;
+    await handlers.ideas();
+    await wait(() => outlets.some((o) => o[0] === 'ideamenu' && o[2] === 'HEAT · Reim AABB'));
+    expect(lyricsBodies[lyricsBodies.length - 1].inspiration).toEqual(['Feel it\nBurn']);
+    expect(status()).toMatch(/Dein Stil trainieren/);
+  });
+
+  it('opens the app in the browser for training', () => {
+    handlers.openapp('songtext');
+    expect(opened[opened.length - 1]).toEqual(['open', `${process.env.LOOPVX_BASE}/?open=songtext`]);
   });
 
   it('lists the exports the app made, even before Google Drive brought them to this Mac', async () => {

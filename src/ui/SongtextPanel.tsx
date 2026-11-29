@@ -5,7 +5,7 @@ import { uid } from '../lib/project';
 import { errorText, setState, toast, useStore } from '../lib/store';
 import { db } from '../storage/db';
 import { GENRES, requestLyrics, type Genre, type LyricIdea } from '../lib/lyrics';
-import { inspirationOf, lyricsFromFile, removeSongText, titleFromText, upsertSongText, type SongText } from '../lib/songTexts';
+import { MAX_TRAINING, inspirationOf, lyricsFromFile, removeSongText, titleFromText, upsertSongText, type SongText } from '../lib/songTexts';
 import { appendText, ideaPart, ideasPerRound, lineCount, type Lang } from '../lib/songtext';
 import { pickFile } from '../lib/samples';
 import { listSongTextFiles, readSongTextFile, saveSongTextToDrive } from '../lib/songFiles';
@@ -219,6 +219,25 @@ export function SongtextPanel() {
     storeTexts(list, saved && !inspo.includes(saved.id) ? [...inspo, saved.id] : inspo);
     toast(`Songtext „${item.title}“ gespeichert und als Inspiration eingeschaltet.`);
   };
+  const [trainTitle, setTrainTitle] = useState('');
+  const [trainText, setTrainText] = useState('');
+  /** "Dein Stil trainieren": the pasted example becomes a saved song text with the inspiration switch on. */
+  const saveTraining = () => {
+    const body = trainText
+      .split('\n')
+      .map((l) => l.trim())
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (!body) return;
+    const item: SongText = { id: uid(), title: trainTitle.trim() || titleFromText(body), text: body, language, addedAt: Date.now() };
+    const list = upsertSongText(songTexts, item);
+    const saved = list.find((t) => t.title.toLowerCase() === item.title.toLowerCase());
+    storeTexts(list, saved && !inspo.includes(saved.id) ? [...inspo, saved.id] : inspo);
+    setTrainTitle('');
+    setTrainText('');
+    toast(`„${item.title}“ trainiert: die nächsten Ideen reimen und klingen in diesem Stil.`);
+  };
   const toVocals = () => {
     if (!text.trim()) return;
     const prompt = lastPrompt();
@@ -308,10 +327,12 @@ export function SongtextPanel() {
             Stil nur Stimme
           </Chip>
         </View>
-        {inspo.length > 0 && <Txt style={[s.small, { marginTop: 6 }]}>{`${inspo.length} Songtext${inspo.length === 1 ? '' : 'e'} als Inspiration an (nur der Stil, keine Zeilen)`}</Txt>}
+        {inspo.length > 0 && (
+          <Txt style={[s.small, { marginTop: 6 }]}>{`Training: ${Math.min(inspo.length, MAX_TRAINING)} Beispiel${inspo.length === 1 ? '' : 'e'} an (Gemini lernt Reime und Stil, kopiert keine Zeilen)`}</Txt>
+        )}
         {ideas.map((i) => (
           <View key={i.title + i.lines[0]} style={s.card}>
-            <Txt style={s.cardTitle}>{`${i.title}${i.genre ? ` · ${i.genre}` : ''}`}</Txt>
+            <Txt style={s.cardTitle}>{`${i.title}${i.genre ? ` · ${i.genre}` : ''}${i.rhyme ? ` · Reim ${i.rhyme}` : ''}`}</Txt>
             <Txt style={s.cardLines}>{i.lines.join('\n')}</Txt>
             <View style={s.row}>
               <Chip variant="solid" onPress={() => setWork(ideaPart(i, false), title || i.title)}>
@@ -322,6 +343,27 @@ export function SongtextPanel() {
             </View>
           </View>
         ))}
+      </Section>
+
+      <Section title={`Dein Stil trainieren${inspo.length ? ` (${Math.min(inspo.length, MAX_TRAINING)}/${MAX_TRAINING})` : ''}`}>
+        <Txt style={s.small}>
+          {`Füg Songtexte ein, die dir gefallen, z. B. vier Zeilen mit Reim am Ende. Gemini schreibt die Ideen dann im selben Stil: gleiches Reimschema, Zeilenlänge und Ton, aber eigene Zeilen. Bis zu ${MAX_TRAINING} Beispiele zählen, die neuesten zuerst.`}
+        </Txt>
+        <TextInput value={trainTitle} onChangeText={setTrainTitle} placeholder="Name, z. B. Dunkelheit" placeholderTextColor={C.muted} style={[s.input, { marginTop: 8 }]} />
+        <TextInput
+          value={trainText}
+          onChangeText={setTrainText}
+          placeholder={'Beispiel-Text einfügen, eine Zeile pro Zeile'}
+          placeholderTextColor={C.muted}
+          multiline
+          style={[s.input, s.area, { marginTop: 8, minHeight: 100 }]}
+        />
+        <View style={s.row}>
+          <Btn kind="primary" onPress={saveTraining} disabled={!trainText.trim()}>
+            Als Beispiel speichern
+          </Btn>
+          {inspo.length > MAX_TRAINING && <Txt style={s.small}>{`${inspo.length} an: nur die ${MAX_TRAINING} neuesten zählen.`}</Txt>}
+        </View>
       </Section>
 
       <Section title="Text holen">

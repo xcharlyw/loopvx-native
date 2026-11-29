@@ -1,4 +1,4 @@
-import { POST, SYSTEM, buildUserText, parseIdeas, systemFor } from '../api/lyrics';
+import { MAX_INSPIRATION, POST, SYSTEM, bestRhymed, buildUserText, parseIdeas, systemFor } from '../api/lyrics';
 
 describe('lyrics prompt', () => {
   it('asks for the language, the theme, the count and what to avoid', () => {
@@ -28,6 +28,22 @@ describe('lyrics prompt', () => {
     expect(t).toContain('Never copy lines');
     expect(t).toContain('inspiration 2');
     expect(buildUserText({})).not.toContain('INSPIRATION');
+  });
+
+  it('sends up to 6 training examples with their rhyme scheme', () => {
+    const ex = 'Im Kopf nur Gewalt\nIm Blick kein Halt\nDie Luft so kalt\nUnd dann Dunkelheit';
+    const t = buildUserText({ inspiration: Array.from({ length: 9 }, () => ex) });
+    expect(MAX_INSPIRATION).toBe(6);
+    expect(t).toContain('inspiration 6 (rhyme scheme AAAB)');
+    expect(t).not.toContain('inspiration 7');
+    expect(t).toContain('same kind of end rhymes');
+  });
+
+  it('demands end rhymes in blocks of 4 with a German example', () => {
+    expect(SYSTEM).toContain('EVERY line ends on a rhyme');
+    expect(SYSTEM).toContain('AAAB');
+    expect(SYSTEM).toContain('BLITZLICHT');
+    expect(systemFor(true)).not.toContain('@@');
   });
 
   it('works without any input', () => {
@@ -60,6 +76,17 @@ describe('parseIdeas', () => {
     const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`);
     expect(parseIdeas({ ideas: [{ ...good, lines }] }, 16)[0].lines).toHaveLength(16);
     expect(parseIdeas({ ideas: [{ ...good, lines }] }, 8)[0].lines).toHaveLength(8);
+  });
+
+  it('marks the rhyme scheme and keeps the best-rhymed ideas first', () => {
+    const idea = (title: string, lines: string[]) => ({ title, genre: '', lines, stylePrompt: 'x' });
+    const flat = idea('FLAT', ['Ich gehe heim', 'Der Kick ist hart', 'Wir sind wach', 'Hände hoch']);
+    const aabb = idea('AABB', ['Die Boxen schallern', 'wir gehen ballern', 'erst mal sacken', 'alle am Hakken']);
+    const aaab = idea('AAAB', ['Im Kopf nur Gewalt', 'Im Blick kein Halt', 'Die Luft so kalt', 'Und dann Dunkelheit']);
+    expect(parseIdeas({ ideas: [aabb] })[0].rhyme).toBe('AABB');
+    expect(bestRhymed([flat, aaab, aabb], 2).map((i) => i.title)).toEqual(['AABB', 'AAAB']);
+    // too few rhyming ideas: the rest fill up, best first
+    expect(bestRhymed([flat, aabb], 2).map((i) => i.title)).toEqual(['AABB', 'FLAT']);
   });
 
   it('returns nothing for garbage', () => {
@@ -99,6 +126,8 @@ describe('POST /api/lyrics', () => {
     expect(body.ideas).toHaveLength(1);
     const gemini = calls.find((c) => c.url.includes('generateContent'))!;
     expect((gemini.init!.headers as Record<string, string>)['x-goog-api-key']).toBe('g-key');
+    // asks for half as many again, to keep the best-rhymed 4
+    expect(String(gemini.init!.body)).toContain('Write 6 new hook ideas');
   });
 
   it('keeps all 16 lines of a 16-line idea (it used to cut them at 8)', async () => {

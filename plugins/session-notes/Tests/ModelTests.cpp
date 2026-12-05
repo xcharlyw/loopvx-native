@@ -18,7 +18,7 @@ struct ModelTests : public juce::UnitTest
         expectEquals (sn::progress (m).done, 0);
 
         beginTest ("round trip keeps every task, flag, info, skin and mode");
-        m.tasks[1][2] = juce::String::fromUTF8 ("Reese 150 Hz, Seitenkette \xc3\xbcber Kick, Mono-Check unter 120 Hz");
+        m.tasks[1][2] = juce::String::fromUTF8 ("Reese 150 Hz, Seitenkette \xc3\xbc" "ber Kick, Mono-Check unter 120 Hz");
         m.tasks[3][7] = "";
         m.done[0][0] = true;
         m.done[4][7] = true;

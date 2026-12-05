@@ -1144,7 +1144,7 @@ arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, pane
   question of textedit's output does not matter); clicking away without Enter does not commit. **NOT run in Max or Live** (no Mac here): to check there: the Blob `pattr` really restores after
   reopening a set (if the device comes up with the examples, that is the first suspect), the gradient `bgfillcolor_*` attribute messages, `getattr('text')` on a textedit, `pcontrol` open / close
   of the window, and `textbutton` output (the script ignores a repeat within 250 ms). The preview images of the six skins were drawn from the generated presentation rects, not by Max.
-- **Session Notes as VST3 / AU** (Karl, 2026-12-05: "ich will ein vst plugin haben für das session notes plugin"): JUCE 8 project in `plugins/session-notes` (CMake, FetchContent; VST3 on Windows/Mac/Linux, AU + Standalone on Mac).
+- **Session Notes as VST3 / AU** (Karl, 2026-12-05: "ich will ein vst plugin haben für das session notes plugin"): JUCE 8 project in `plugins/session-notes` (CMake, FetchContent; VST3 on Windows/Mac/Linux, AU on Mac).
   The same model and JSON as the Max device and the app (`Source/Model.*`, `{v,t,d,i,skin,mode}`, repaired when damaged), pass-through audio, BPM read from the host's play head, the state is saved by the host
   (`getStateInformation`); editor = the two views (compact 346 x 169, full 1300 x 540, scaled with the window, fixed aspect), six skins as colours, resets with a confirm. `Tests/ModelTests.cpp` (`ctest`, only the
   LOOPVX category: JUCE's own tests fail as root in the sandbox). `.github/workflows/session-notes-vst.yml` builds Mac/Windows/Linux, runs the tests and **pluginval** (level 5, no GUI tests) and publishes the ZIPs to

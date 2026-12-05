@@ -142,7 +142,9 @@ jobs:
           cp README.md "dmg/LIES MICH.md"
           hdiutil create -volname "LOOPVX Session Notes" -srcfolder dmg -ov -format UDZO LOOPVX-Session-Notes.dmg
 
+      # Apple only accepts code signed with a Developer ID Application certificate; the plugins are ad-hoc signed, so this is expected to be refused until one is added.
       - name: Notarize
+        continue-on-error: true
         if: runner.os == 'macOS' && steps.sign.outputs.signed == '1'
         shell: bash
         working-directory: plugins/session-notes

@@ -1,6 +1,6 @@
 # LOOPVX Session Notes (VST3 / AU)
 
-Produktions-Checkliste als Plugin: 5 Kategorien (DRUMS, BASS, SYNTHS, VOCALS, FX) mit je 8 Zeilen (Häkchen + Text),
+Produktions-Checkliste als Plugin: 5 Kategorien (DRUMS, BASS, SYNTHS, VOCALS, FX) mit je 8 Zeilen (Nummer 1–8 + Text),
 darunter PROJECT, BPM (automatisch vom Host), KEY, GENRE und DATE. Das Audio läuft unverändert durch, das Plugin braucht
 keine Rechenzeit. Der Zustand wird mit dem Projekt/Set gespeichert und hat dasselbe JSON-Format wie das Max-for-Live-Device
 und die LOOPVX-App.

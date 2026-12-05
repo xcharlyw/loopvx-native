@@ -17,7 +17,6 @@ public:
     void resized() override;
 
 private:
-    struct Check;
     struct Content;
 
     void setMode (int mode, bool resizeWindow);

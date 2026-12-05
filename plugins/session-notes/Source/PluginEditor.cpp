@@ -27,41 +27,6 @@ int colX (int mode, int c) { return geo (mode).col0 + c * geo (mode).colStep; }
 int rowY (int mode, int r) { return geo (mode).rowY0 + r * geo (mode).rowH; }
 } // namespace
 
-/** A checkbox drawn in the skin's colours (a text field sits next to each). */
-struct SessionNotesEditor::Check : public juce::Component
-{
-    bool on = false;
-    juce::Colour box, line, mark;
-    std::function<void (bool)> onChange;
-
-    void paint (juce::Graphics& g) override
-    {
-        auto r = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (box);
-        g.fillRoundedRectangle (r, 2.0f);
-        g.setColour (line);
-        g.drawRoundedRectangle (r, 2.0f, 1.0f);
-        if (on)
-        {
-            auto m = r.reduced (r.getWidth() * 0.22f);
-            g.setColour (mark);
-            g.drawLine (m.getX(), m.getY(), m.getRight(), m.getBottom(), 1.6f);
-            g.drawLine (m.getX(), m.getBottom(), m.getRight(), m.getY(), 1.6f);
-        }
-    }
-
-    void mouseUp (const juce::MouseEvent& e) override
-    {
-        if (getLocalBounds().contains (e.getPosition()))
-        {
-            on = ! on;
-            repaint();
-            if (onChange)
-                onChange (on);
-        }
-    }
-};
-
 /** Everything inside the window, in logical units (the editor scales it). Draws the design; the children are the widgets. */
 struct SessionNotesEditor::Content : public juce::Component
 {
@@ -82,16 +47,6 @@ struct SessionNotesEditor::Content : public juce::Component
             ed->onEscapeKey = [e = ed.get()] { e->giveAwayKeyboardFocus(); };
             addAndMakeVisible (*ed);
             fields[(size_t) i] = std::move (ed);
-
-            auto ck = std::make_unique<Check>();
-            ck->onChange = [this, c, r] (bool v) {
-                owner.model.done[c][r] = v;
-                owner.processor.update ([c, r, v] (sn::Model& m) { m.done[c][r] = v; });
-                owner.applySkin();
-                repaint();
-            };
-            addAndMakeVisible (*ck);
-            checks[(size_t) i] = std::move (ck);
         }
 
         const char* infoNames[4] = { "PROJECT", "KEY", "GENRE", "DATE" };
@@ -124,8 +79,8 @@ struct SessionNotesEditor::Content : public juce::Component
 
         modeButton.onClick = [this] { owner.setMode (owner.model.mode ? 0 : 1, true); };
         addAndMakeVisible (modeButton);
-        const char* labels[3] = { "ALLE H\xc3\x84" "KCHEN L\xc3\x96SCHEN", "ALLE AUFGABEN L\xc3\x96SCHEN", "INFOS ZUR\xc3\x9c" "CKSETZEN" };
-        for (int k = 0; k < 3; ++k)
+        const char* labels[2] = { "ALLE AUFGABEN L\xc3\x96SCHEN", "INFOS ZUR\xc3\x9c" "CKSETZEN" };
+        for (int k = 0; k < 2; ++k)
         {
             resets[(size_t) k].setButtonText (U8 (labels[k]));
             resets[(size_t) k].onClick = [this, k] { owner.confirmReset (k); };
@@ -141,8 +96,6 @@ struct SessionNotesEditor::Content : public juce::Component
         g.setGradientFill (juce::ColourGradient (col (sk.bg1), 0.0f, 0.0f, col (sk.bg2), 0.0f, (float) getHeight(), false));
         g.fillAll();
 
-        const auto progress = sn::progress (m);
-        const auto progressText = juce::String (progress.done) + " / " + juce::String (progress.total);
         const auto bpm = owner.processor.getBpm();
         const auto bpmText = bpm > 0.0 ? juce::String (juce::roundToInt (bpm * 100.0) / 100.0) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"));
 
@@ -176,6 +129,8 @@ struct SessionNotesEditor::Content : public juce::Component
             {
                 g.setColour (col (sk.sep));
                 g.fillRect (x + (ex ? 12 : 1), rowY (m.mode, r) + gg.rowH - 1, gg.colW - (ex ? 24 : 2), 1);
+                // fixed row number 1..8 instead of a checkbox
+                text (juce::String (r + 1), { x + gg.boxDx, rowY (m.mode, r) + gg.boxDy, gg.box, gg.box }, bold (ex ? 13.0f : 8.0f), juce::Justification::centred);
             }
         }
 
@@ -188,11 +143,10 @@ struct SessionNotesEditor::Content : public juce::Component
             text ("SKIN", { 1010, 12, 170, 12 }, bold (8.0f), juce::Justification::centredLeft);
             g.setColour (col (sk.accent));
             g.fillRect (26, 76, 1248, 3);
-            const struct { const char* label; int x, w; } labels[] = { { "PROJECT", 30, 350 }, { "BPM", 400, 80 }, { "KEY", 490, 150 }, { "GENRE", 660, 200 }, { "DATE", 880, 130 }, { "DONE", 1030, 100 } };
+            const struct { const char* label; int x, w; } labels[] = { { "PROJECT", 30, 350 }, { "BPM", 400, 80 }, { "KEY", 490, 150 }, { "GENRE", 660, 200 }, { "DATE", 880, 130 } };
             for (const auto& l : labels)
                 text (l.label, { l.x, 452, l.w, 12 }, bold (8.0f), juce::Justification::centredLeft);
             text (bpmText, { 400, 468, 80, 20 }, bold (14.0f), juce::Justification::centredLeft);
-            text (progressText, { 1030, 468, 100, 20 }, bold (14.0f), juce::Justification::centredLeft);
             text (U8 ("Enter best\xc3\xa4tigt \xc2\xb7 wird mit dem Projekt gespeichert \xc2\xb7 die L\xc3\xb6schen-Kn\xc3\xb6pfe fragen nach"), { 700, 508, 580, 14 }, plain (9.0f), juce::Justification::centredLeft);
         }
         else
@@ -200,18 +154,16 @@ struct SessionNotesEditor::Content : public juce::Component
             g.setColour (col (sk.accent));
             g.fillRect (4, 143, 338, 1);
             text ("BPM " + bpmText, { 74, 147, 72, 14 }, bold (9.0f), juce::Justification::centredLeft);
-            text (progressText, { 150, 147, 56, 14 }, bold (9.0f), juce::Justification::centredLeft);
             text ("LOOPVX SESSION NOTES", { 210, 147, 134, 14 }, bold (8.0f), juce::Justification::centredRight);
         }
     }
 
     SessionNotesEditor& owner;
     std::array<std::unique_ptr<juce::TextEditor>, sn::kCats * sn::kRows> fields;
-    std::array<std::unique_ptr<Check>, sn::kCats * sn::kRows> checks;
     std::array<std::unique_ptr<juce::TextEditor>, 4> infos;
     juce::ComboBox skinBox;
     juce::TextButton modeButton;
-    std::array<juce::TextButton, 3> resets;
+    std::array<juce::TextButton, 2> resets;
 };
 
 SessionNotesEditor::SessionNotesEditor (SessionNotesProcessor& p)
@@ -274,7 +226,6 @@ void SessionNotesEditor::layoutChildren()
             const int x = colX (m, c), y = rowY (m, r);
             content->fields[i]->setBounds (x + g.editDx, y + g.editDy, g.editW, g.editH);
             content->fields[i]->setFont (plain (g.fieldFont));
-            content->checks[i]->setBounds (x + g.boxDx, y + g.boxDy, g.box, g.box);
         }
     }
     const juce::Rectangle<int> infoBounds[4] = { { 30, 466, 350, 22 }, { 490, 466, 150, 22 }, { 660, 466, 200, 22 }, { 880, 466, 130, 22 } };
@@ -286,8 +237,8 @@ void SessionNotesEditor::layoutChildren()
     }
     content->skinBox.setBounds (1010, 26, 170, 22);
     content->skinBox.setVisible (ex);
-    const juce::Rectangle<int> resetBounds[3] = { { 30, 504, 210, 22 }, { 250, 504, 210, 22 }, { 470, 504, 210, 22 } };
-    for (size_t k = 0; k < 3; ++k)
+    const juce::Rectangle<int> resetBounds[2] = { { 30, 504, 210, 22 }, { 250, 504, 210, 22 } };
+    for (size_t k = 0; k < 2; ++k)
     {
         content->resets[k].setBounds (resetBounds[k]);
         content->resets[k].setVisible (ex);
@@ -309,8 +260,6 @@ void SessionNotesEditor::refreshFromModel()
             if (ed.getText() != model.tasks[c][r])
                 ed.setText (model.tasks[c][r], false);
             ed.setTooltip (model.tasks[c][r].isEmpty() ? juce::String (sn::kCatNames[c]) + " " + juce::String (r + 1) : model.tasks[c][r]);
-            content->checks[i]->on = model.done[c][r];
-            content->checks[i]->repaint();
         }
     }
     const juce::String infoText[4] = { model.info.project, model.info.key, model.info.genre, model.info.date };
@@ -329,7 +278,7 @@ void SessionNotesEditor::applySkin()
         {
             const size_t i = (size_t) (c * sn::kRows + r);
             auto& ed = *content->fields[i];
-            const auto text = col (model.done[c][r] ? sk.dim : sk.text); // a done task is dimmed (a text field cannot strike through)
+            const auto text = col (sk.text);
             ed.setColour (juce::TextEditor::backgroundColourId, col (sk.edit));
             ed.setColour (juce::TextEditor::textColourId, text);
             ed.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
@@ -338,11 +287,6 @@ void SessionNotesEditor::applySkin()
             ed.setColour (juce::TextEditor::highlightedTextColourId, col (sk.ink));
             ed.setColour (juce::CaretComponent::caretColourId, col (sk.text));
             ed.applyColourToAllText (text, true);
-            auto& ck = *content->checks[i];
-            ck.box = col (sk.box);
-            ck.line = col (sk.line);
-            ck.mark = col (sk.check);
-            ck.repaint();
         }
     }
     for (auto& ed : content->infos)
@@ -401,8 +345,8 @@ void SessionNotesEditor::commitInfo (int field)
 
 void SessionNotesEditor::confirmReset (int kind)
 {
-    const char* titles[3] = { "Alle H\xc3\xa4kchen l\xc3\xb6schen?", "Alle Aufgaben l\xc3\xb6schen?", "Projekt-Infos zur\xc3\xbc" "cksetzen?" };
-    const char* messages[3] = { "Die Aufgaben bleiben, nur die H\xc3\xa4kchen verschwinden.", "Alle 40 Texte werden geleert. Die H\xc3\xa4kchen bleiben.", "Projekt, Tonart und Genre werden geleert, das Datum ist wieder heute." };
+    const char* titles[2] = { "Alle Aufgaben l\xc3\xb6schen?", "Projekt-Infos zur\xc3\xbc" "cksetzen?" };
+    const char* messages[2] = { "Alle 40 Texte werden geleert.", "Projekt, Tonart und Genre werden geleert, das Datum ist wieder heute." };
     auto options = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, U8 (titles[kind]), U8 (messages[kind]), U8 ("Zur\xc3\xbc" "cksetzen"), "Abbrechen", this);
     juce::AlertWindow::showAsync (options, [safe = juce::Component::SafePointer<SessionNotesEditor> (this), kind] (int result) {
         if (result == 1 && safe != nullptr)
@@ -413,10 +357,6 @@ void SessionNotesEditor::confirmReset (int kind)
 void SessionNotesEditor::doReset (int kind)
 {
     if (kind == 0)
-        for (auto& row : model.done)
-            for (auto& d : row)
-                d = false;
-    else if (kind == 1)
         for (auto& row : model.tasks)
             for (auto& t : row)
                 t = juce::String();
@@ -428,8 +368,6 @@ void SessionNotesEditor::doReset (int kind)
     const auto snapshot = model;
     processor.update ([snapshot, kind] (sn::Model& m) {
         if (kind == 0)
-            std::memcpy (m.done, snapshot.done, sizeof (m.done));
-        else if (kind == 1)
             for (int c = 0; c < sn::kCats; ++c)
                 for (int r = 0; r < sn::kRows; ++r)
                     m.tasks[c][r] = snapshot.tasks[c][r];

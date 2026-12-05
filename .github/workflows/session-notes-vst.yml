@@ -82,6 +82,86 @@ jobs:
           cd out && zip -qr "../LOOPVX-Session-Notes-${{ matrix.name }}.zip" . && cd ..
           ls -la
 
+      - name: Mac installer (.pkg)
+        if: runner.os == 'macOS'
+        shell: bash
+        working-directory: plugins/session-notes
+        run: |
+          rm -rf pkgroot && mkdir -p pkgroot/Library/Audio/Plug-Ins/VST3 pkgroot/Library/Audio/Plug-Ins/Components
+          cp -R out/*.vst3 pkgroot/Library/Audio/Plug-Ins/VST3/
+          cp -R out/*.component pkgroot/Library/Audio/Plug-Ins/Components/
+          # Files that arrive through an installer carry no quarantine flag; the postinstall also clears one if it is there.
+          mkdir -p pkgscripts
+          cat > pkgscripts/postinstall <<'SH'
+          #!/bin/sh
+          xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/LOOPVX Session Notes.vst3" 2>/dev/null
+          xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/Components/LOOPVX Session Notes.component" 2>/dev/null
+          exit 0
+          SH
+          chmod +x pkgscripts/postinstall
+          VERSION="1.0.${GITHUB_RUN_NUMBER}"
+          pkgbuild --root pkgroot --install-location / --scripts pkgscripts \
+            --identifier com.loopvx.sessionnotes --version "$VERSION" component.pkg
+          productbuild --package component.pkg "LOOPVX Session Notes (unsigned).pkg"
+
+      - name: Sign installer (Developer ID Installer)
+        id: sign
+        if: runner.os == 'macOS'
+        shell: bash
+        working-directory: plugins/session-notes
+        env:
+          P12: ${{ secrets.DEVID_INSTALLER_P12 }}
+          P12_PASSWORD: ${{ secrets.DEVID_INSTALLER_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then
+            echo "::warning::No DEVID_INSTALLER_P12 secret: the installer stays unsigned (right click, Open on the Mac)."
+            mv "LOOPVX Session Notes (unsigned).pkg" "LOOPVX Session Notes.pkg"
+            echo "signed=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          KC=signing.keychain-db
+          security create-keychain -p ci "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p ci "$KC"
+          echo "$P12" | base64 --decode > devid.p12
+          security import devid.p12 -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/productsign
+          rm -f devid.p12
+          security set-key-partition-list -S apple-tool:,apple:,productsign: -s -k ci "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          productsign --keychain "$KC" --timestamp --sign "Developer ID Installer" "LOOPVX Session Notes (unsigned).pkg" "LOOPVX Session Notes.pkg"
+          pkgutil --check-signature "LOOPVX Session Notes.pkg"
+          echo "signed=1" >> "$GITHUB_OUTPUT"
+
+      - name: Disk image (.dmg)
+        if: runner.os == 'macOS'
+        shell: bash
+        working-directory: plugins/session-notes
+        run: |
+          mkdir -p dmg
+          cp "LOOPVX Session Notes.pkg" dmg/
+          cp README.md "dmg/LIES MICH.md"
+          hdiutil create -volname "LOOPVX Session Notes" -srcfolder dmg -ov -format UDZO LOOPVX-Session-Notes.dmg
+
+      - name: Notarize
+        if: runner.os == 'macOS' && steps.sign.outputs.signed == '1'
+        shell: bash
+        working-directory: plugins/session-notes
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          printf '%s' "$ASC_KEY_P8" > AuthKey.p8
+          xcrun notarytool submit LOOPVX-Session-Notes.dmg --key AuthKey.p8 --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait
+          xcrun stapler staple LOOPVX-Session-Notes.dmg
+          rm -f AuthKey.p8
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: LOOPVX-Session-Notes-Mac-dmg
+          path: plugins/session-notes/LOOPVX-Session-Notes.dmg
+
       - uses: actions/upload-artifact@v4
         with:
           name: LOOPVX-Session-Notes-${{ matrix.name }}
@@ -102,4 +182,4 @@ jobs:
         run: |
           gh release view session-notes-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create session-notes-latest --repo "$GITHUB_REPOSITORY" --prerelease --title "LOOPVX Session Notes (VST3/AU)" --notes "Windows, Mac and Linux builds of the Session Notes plugin. Newest build replaces the files."
-          gh release upload session-notes-latest dist/*.zip --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload session-notes-latest dist/*.zip dist/*.dmg --clobber --repo "$GITHUB_REPOSITORY"

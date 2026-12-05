@@ -1,0 +1,34 @@
+# LOOPVX Session Notes (VST3 / AU)
+
+Produktions-Checkliste als Plugin: 5 Kategorien (DRUMS, BASS, SYNTHS, VOCALS, FX) mit je 8 Zeilen (Häkchen + Text),
+darunter PROJECT, BPM (automatisch vom Host), KEY, GENRE und DATE. Das Audio läuft unverändert durch, das Plugin braucht
+keine Rechenzeit. Der Zustand wird mit dem Projekt/Set gespeichert und hat dasselbe JSON-Format wie das Max-for-Live-Device
+und die LOOPVX-App.
+
+- **KLEIN / GROSS**: kleiner Streifen (346 x 169) oder großes Fenster mit Kopf- und Fußzeile, Skin-Auswahl und Reset-Knöpfen.
+  Das Fenster lässt sich in der Größe ziehen (Seitenverhältnis bleibt).
+- **Skins**: sechs (LOOPVX-Lime als Standard).
+- **Reset-Knöpfe** (nur in der großen Ansicht) fragen vor dem Löschen nach.
+- Text speichern: jede Eingabe wird sofort gespeichert; Enter nimmt den Fokus aus dem Feld.
+
+## Installieren
+
+Download: Release **session-notes-latest** (GitHub, Repo ist privat: Login nötig), ZIP für dein System.
+
+- **Windows**: `LOOPVX Session Notes.vst3` nach `C:\Program Files\Common Files\VST3`.
+- **Mac**: `.vst3` nach `~/Library/Audio/Plug-Ins/VST3`, `.component` (AU, z. B. für Logic) nach `~/Library/Audio/Plug-Ins/Components`.
+  Die Plugins sind nur ad-hoc signiert (nicht notarisiert). Falls macOS sie blockiert:
+  `xattr -dr com.apple.quarantine "~/Library/Audio/Plug-Ins/VST3/LOOPVX Session Notes.vst3"`.
+- **Linux**: `.vst3` nach `~/.vst3`.
+
+Danach im Host die Plugin-Liste neu scannen. Ableton Live 12: Einstellungen → Plug-Ins → VST3 aktivieren.
+
+## Bauen
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release
+```
+
+JUCE 8 wird beim Konfigurieren geholt (FetchContent). Auf Linux braucht es die üblichen JUCE-Pakete (ALSA, X11, freetype, fontconfig, GL).

@@ -1,0 +1,105 @@
+# LOOPVX Session Notes as a VST3 (Windows, Mac, Linux) and an AU (Mac): JUCE project in plugins/session-notes.
+# Each platform builds, runs the model tests and validates the plugin with pluginval; the results go to the release "session-notes-latest".
+# Mac plugins are only ad-hoc signed here (no Developer ID Application certificate needed to build); see plugins/session-notes/README.md.
+name: Session Notes VST
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['plugins/session-notes/**', '.github/workflows/session-notes-vst.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: Mac
+            pluginval: pluginval_macOS.zip
+            pv: pluginval.app/Contents/MacOS/pluginval
+          - os: windows-latest
+            name: Windows
+            pluginval: pluginval_Windows.zip
+            pv: pluginval.exe
+          - os: ubuntu-latest
+            name: Linux
+            pluginval: pluginval_Linux.zip
+            pv: pluginval
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        working-directory: plugins/session-notes
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        working-directory: plugins/session-notes
+        run: cmake --build build --config Release --parallel
+
+      - name: Model tests
+        working-directory: plugins/session-notes
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Validate with pluginval
+        shell: bash
+        working-directory: plugins/session-notes
+        run: |
+          curl -sL -o pv.zip "https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval }}"
+          unzip -q pv.zip -d pv
+          VST3="$(find build -name '*.vst3' -maxdepth 6 | head -1)"
+          echo "Validating $VST3"
+          PV="$PWD/pv/${{ matrix.pv }}"
+          chmod +x "$PV" || true
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a "$PV" --strictness-level 5 --validate-in-process --skip-gui-tests --timeout-ms 90000 "$VST3"
+          else
+            "$PV" --strictness-level 5 --validate-in-process --skip-gui-tests --timeout-ms 90000 "$VST3"
+          fi
+
+      - name: Package
+        shell: bash
+        working-directory: plugins/session-notes
+        run: |
+          mkdir -p out
+          find build -maxdepth 6 \( -name '*.vst3' -o -name '*.component' \) -exec cp -R {} out/ \;
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            for p in out/*; do codesign --force --deep -s - "$p"; done
+          fi
+          cp README.md out/LIES-MICH.md
+          cd out && zip -qr "../LOOPVX-Session-Notes-${{ matrix.name }}.zip" . && cd ..
+          ls -la
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LOOPVX-Session-Notes-${{ matrix.name }}
+          path: plugins/session-notes/LOOPVX-Session-Notes-${{ matrix.name }}.zip
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release session-notes-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view session-notes-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create session-notes-latest --repo "$GITHUB_REPOSITORY" --prerelease --title "LOOPVX Session Notes (VST3/AU)" --notes "Windows, Mac and Linux builds of the Session Notes plugin. Newest build replaces the files."
+          gh release upload session-notes-latest dist/*.zip --clobber --repo "$GITHUB_REPOSITORY"

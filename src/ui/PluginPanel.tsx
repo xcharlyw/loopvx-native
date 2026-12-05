@@ -11,6 +11,7 @@ const HOST = 'https://loopvx-native.vercel.app';
 
 /** Optionen → "Ableton-Plugins …": the Max for Live devices (AI Vocals, AI Arranger) and the keys they sign in with. */
 /** The .dmg built by .github/workflows/bridge-installer.yml (release "bridge-latest"; the repository is private, so GitHub asks for the login). */
+const VST_RELEASE = 'https://github.com/xcharlyw/loopvx-native/releases/tag/session-notes-latest';
 const MAC_INSTALLER = 'https://github.com/xcharlyw/loopvx-native/releases/tag/bridge-latest';
 
 export function PluginPanel() {
@@ -73,6 +74,9 @@ export function PluginPanel() {
           </Btn>
           <Btn small accessibilityLabel="LOOPVX Bridge herunterladen" onPress={download}>
             ZIP
+          </Btn>
+          <Btn small accessibilityLabel="Session Notes als VST3 und AU" onPress={() => void Linking.openURL(VST_RELEASE)}>
+            Session Notes VST3 / AU
           </Btn>
         </View>
         <Txt style={s.note}>

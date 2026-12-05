@@ -1144,6 +1144,12 @@ arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, pane
   question of textedit's output does not matter); clicking away without Enter does not commit. **NOT run in Max or Live** (no Mac here): to check there: the Blob `pattr` really restores after
   reopening a set (if the device comes up with the examples, that is the first suspect), the gradient `bgfillcolor_*` attribute messages, `getattr('text')` on a textedit, `pcontrol` open / close
   of the window, and `textbutton` output (the script ignores a repeat within 250 ms). The preview images of the six skins were drawn from the generated presentation rects, not by Max.
+- **Session Notes as VST3 / AU** (Karl, 2026-12-05: "ich will ein vst plugin haben für das session notes plugin"): JUCE 8 project in `plugins/session-notes` (CMake, FetchContent; VST3 on Windows/Mac/Linux, AU + Standalone on Mac).
+  The same model and JSON as the Max device and the app (`Source/Model.*`, `{v,t,d,i,skin,mode}`, repaired when damaged), pass-through audio, BPM read from the host's play head, the state is saved by the host
+  (`getStateInformation`); editor = the two views (compact 346 x 169, full 1300 x 540, scaled with the window, fixed aspect), six skins as colours, resets with a confirm. `Tests/ModelTests.cpp` (`ctest`, only the
+  LOOPVX category: JUCE's own tests fail as root in the sandbox). `.github/workflows/session-notes-vst.yml` builds Mac/Windows/Linux, runs the tests and **pluginval** (level 5, no GUI tests) and publishes the ZIPs to
+  the release `session-notes-latest` (PluginPanel button "Session Notes VST3 / AU"). Built and model-tested on Linux here; **pluginval was not run locally** (the sandbox refused to run the downloaded binary), the editor was
+  never looked at or opened in a host; Mac plugins are only ad-hoc signed (no Developer ID Application certificate in use, README gives the `xattr` line).
 - **Offline** (Karl: "without internet the arranger can use the 20 templates anyway"): templates never touch the network or the key (`tests/abletonOffline.test.ts` spies on `http.request`);
   "Arrangieren" without a key uses the club default (`defaultSections`) instead of Gemini, and network failures read as German sentences (`netText`).
 Tests: `abletonLayout`, `abletonNet` (net script against a local server, max-api mocked), `abletonLive` (live script in a vm against a fake LiveAPI set), `abletonBuild` (header,

@@ -16,7 +16,8 @@ und die LOOPVX-App.
 Download: Release **session-notes-latest** (GitHub, Repo ist privat: Login nötig), ZIP für dein System.
 
 - **Windows**: `LOOPVX Session Notes.vst3` nach `C:\Program Files\Common Files\VST3`.
-- **Mac**: `.vst3` nach `~/Library/Audio/Plug-Ins/VST3`, `.component` (AU, z. B. für Logic) nach `~/Library/Audio/Plug-Ins/Components`.
+- **Mac (empfohlen)**: `LOOPVX-Session-Notes.dmg` öffnen, `LOOPVX Session Notes.pkg` doppelklicken und durchklicken: der Installer legt VST3 und AU selbst ab (`/Library/Audio/Plug-Ins/...`). Ist er nicht signiert, einmal Rechtsklick → Öffnen.
+- **Mac von Hand** (ZIP): `.vst3` nach `~/Library/Audio/Plug-Ins/VST3`, `.component` (AU, z. B. für Logic) nach `~/Library/Audio/Plug-Ins/Components`.
   Die Plugins sind nur ad-hoc signiert (nicht notarisiert). Falls macOS sie blockiert:
   `xattr -dr com.apple.quarantine "~/Library/Audio/Plug-Ins/VST3/LOOPVX Session Notes.vst3"`.
 - **Linux**: `.vst3` nach `~/.vst3`.

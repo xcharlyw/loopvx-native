@@ -4,14 +4,6 @@ namespace sn
 {
 const char* const kCatNames[kCats] = { "DRUMS", "BASS", "SYNTHS", "VOCALS", "FX" };
 
-const char* const kExamples[kCats][kRows] = {
-    { "Kick", "Clap", "Snare", "Closed Hat", "Open Hat", "Percussion", "Ride", "Drum Bus" },
-    { "Sub", "Rumble", "Reese", "Mid Bass", "Acid", "Bass Bus", "Sidechain", "Mono Check" },
-    { "Lead", "Screech", "Stab", "Pad", "Arp", "Chords", "Pluck", "Synth Bus" },
-    { "Lead Vox", "Hook", "Chops", "Adlibs", "Harmony", "Vocal FX", "De-Ess", "Vocal Bus" },
-    { "Impact", "Riser", "Downlifter", "Sweep", "Crash", "Noise", "Reverse", "FX Bus" },
-};
-
 // LOOPVX lime (#c6ff3d) is the accent of five skins; TITANIUM keeps a cool blue (#5cb8f0, the blue of the synth skin).
 //                       name            bg1       bg2       card      line      text      dim       edit      sep       accent    ink       box       check     btn       btnText
 const Skin kSkinTable[kSkins] = {
@@ -31,9 +23,6 @@ juce::String today()
 Model makeDefault()
 {
     Model m;
-    for (int c = 0; c < kCats; ++c)
-        for (int r = 0; r < kRows; ++r)
-            m.tasks[c][r] = kExamples[c][r];
     m.info.date = today();
     return m;
 }
@@ -103,8 +92,7 @@ Model fromJson (const juce::String& json)
     const auto skin = root.getProperty ("skin", juce::var());
     if ((skin.isInt() || skin.isDouble()) && static_cast<int> (skin) >= 0 && static_cast<int> (skin) < kSkins)
         m.skin = static_cast<int> (skin);
-    const auto mode = root.getProperty ("mode", juce::var());
-    m.mode = ((mode.isInt() || mode.isDouble()) && static_cast<int> (mode) == 1) ? 1 : 0;
+    m.mode = 1; // only the big window exists
     return m;
 }
 

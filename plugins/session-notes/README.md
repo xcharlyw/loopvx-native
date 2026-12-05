@@ -5,9 +5,9 @@ darunter PROJECT, BPM (automatisch vom Host), KEY, GENRE und DATE. Das Audio lä
 keine Rechenzeit. Der Zustand wird mit dem Projekt/Set gespeichert und hat dasselbe JSON-Format wie das Max-for-Live-Device
 und die LOOPVX-App.
 
-- **KLEIN / GROSS**: kleiner Streifen (346 x 169) oder großes Fenster mit Kopf- und Fußzeile, Skin-Auswahl und Reset-Knöpfen.
-  Das Fenster lässt sich in der Größe ziehen (Seitenverhältnis bleibt).
-- **Skins**: sechs (LOOPVX-Lime als Standard).
+- **Nur das große Fenster** (1300 x 540) mit Kopf- und Fußzeile, Skin-Auswahl und Reset-Knöpfen, große Schrift in den Spalten.
+  Das Fenster lässt sich in der Größe ziehen (Seitenverhältnis bleibt). Oberfläche auf Englisch, neue Instanzen starten mit leeren Zeilen.
+- **Skins**: sechs (Dark Chrome als Standard).
 - **Reset-Knöpfe** (nur in der großen Ansicht) fragen vor dem Löschen nach.
 - Text speichern: jede Eingabe wird sofort gespeichert; Enter nimmt den Fokus aus dem Feld.
 

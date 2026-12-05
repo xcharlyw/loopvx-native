@@ -13,7 +13,6 @@ constexpr int kSkins = 6;
 constexpr int kMaxTask = 2000;
 
 extern const char* const kCatNames[kCats];
-extern const char* const kExamples[kCats][kRows];
 
 /** The colours of one skin, as 0xRRGGBB (the editor turns them into colours). */
 struct Skin
@@ -33,13 +32,13 @@ struct Model
     juce::String tasks[kCats][kRows];
     bool done[kCats][kRows] {};
     Info info;
-    int skin = 0; // CHROME LIME
-    int mode = 0; // 0 compact, 1 expanded
+    int skin = 1; // DARK CHROME
+    int mode = 1; // always the big window (the field stays in the saved JSON for the Max device and the app)
 };
 
 /** dd.mm.yyyy */
 juce::String today();
-/** The notes a new instance starts with: example labels, nothing ticked, today's date. */
+/** The notes a new instance starts with: empty rows, nothing ticked, today's date. */
 Model makeDefault();
 /** The state as JSON text. */
 juce::String toJson (const Model&);

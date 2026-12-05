@@ -34,7 +34,7 @@ private:
     juce::ComponentBoundsConstrainer constrainer;
     juce::TooltipWindow tooltips { this, 500 };
     std::unique_ptr<Content> content;
-    std::array<double, 2> lastScale { 2.0, 0.9 };
+    std::array<double, 2> lastScale { 2.0, 1.0 };
     bool refreshing = false;
 
     friend struct Content;

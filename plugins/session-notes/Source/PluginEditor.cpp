@@ -2,7 +2,6 @@
 
 namespace
 {
-juce::String U8 (const char* s) { return juce::String::fromUTF8 (s); }
 
 juce::Colour col (juce::uint32 rgb) { return juce::Colour (0xff000000u | rgb); }
 
@@ -20,7 +19,7 @@ struct Geo
     float fieldFont;
 };
 constexpr Geo kCompact { 4, 68, 66, 20, 15, 1, 3, 9, 12, 1, 53, 13, 8.0f };
-constexpr Geo kFull { 26, 252, 240, 140, 37, 14, 10, 16, 38, 7, 190, 22, 12.0f };
+constexpr Geo kFull { 26, 252, 240, 140, 37, 12, 7, 22, 40, 4, 192, 29, 15.0f };
 
 const Geo& geo (int mode) { return mode ? kFull : kCompact; }
 int colX (int mode, int c) { return geo (mode).col0 + c * geo (mode).colStep; }
@@ -77,12 +76,10 @@ struct SessionNotesEditor::Content : public juce::Component
         };
         addChildComponent (skinBox);
 
-        modeButton.onClick = [this] { owner.setMode (owner.model.mode ? 0 : 1, true); };
-        addAndMakeVisible (modeButton);
-        const char* labels[2] = { "ALLE AUFGABEN L\xc3\x96SCHEN", "INFOS ZUR\xc3\x9c" "CKSETZEN" };
+        const char* labels[2] = { "CLEAR ALL TASKS", "RESET INFO" };
         for (int k = 0; k < 2; ++k)
         {
-            resets[(size_t) k].setButtonText (U8 (labels[k]));
+            resets[(size_t) k].setButtonText (labels[k]);
             resets[(size_t) k].onClick = [this, k] { owner.confirmReset (k); };
             addChildComponent (resets[(size_t) k]);
         }
@@ -117,7 +114,7 @@ struct SessionNotesEditor::Content : public juce::Component
                 g.drawRoundedRectangle ((float) x + 0.5f, 84.5f, (float) gg.colW - 1.0f, 359.0f, 6.0f, 1.0f);
                 g.setColour (col (sk.accent));
                 g.fillRoundedRectangle ((float) x + 12.0f, 96.0f, 26.0f, 26.0f, 4.0f);
-                text (sn::kCatNames[c], { x + 48, 98, 170, 24 }, bold (16.0f), juce::Justification::centredLeft);
+                text (sn::kCatNames[c], { x + 48, 96, 180, 28 }, bold (21.0f), juce::Justification::centredLeft);
             }
             else
             {
@@ -130,7 +127,7 @@ struct SessionNotesEditor::Content : public juce::Component
                 g.setColour (col (sk.sep));
                 g.fillRect (x + (ex ? 12 : 1), rowY (m.mode, r) + gg.rowH - 1, gg.colW - (ex ? 24 : 2), 1);
                 // fixed row number 1..8 instead of a checkbox
-                text (juce::String (r + 1), { x + gg.boxDx, rowY (m.mode, r) + gg.boxDy, gg.box, gg.box }, bold (ex ? 13.0f : 8.0f), juce::Justification::centred);
+                text (juce::String (r + 1), { x + gg.boxDx, rowY (m.mode, r) + gg.boxDy, gg.box, gg.box }, bold (ex ? 16.0f : 8.0f), juce::Justification::centred);
             }
         }
 
@@ -139,7 +136,7 @@ struct SessionNotesEditor::Content : public juce::Component
             text ("LOOPVX", { 30, 14, 200, 24 }, bold (18.0f), juce::Justification::centredLeft);
             text ("VST3 \xc2\xb7 AU PLUGIN", { 30, 40, 200, 14 }, bold (9.0f), juce::Justification::centredLeft);
             text ("SESSION NOTES", { 330, 8, 640, 44 }, bold (32.0f), juce::Justification::centred);
-            text (U8 ("PRODUCTION \xc2\xb7 MIX \xc2\xb7 DESIGN"), { 330, 52, 640, 16 }, bold (10.0f), juce::Justification::centred);
+            text ("PRODUCTION \xc2\xb7 MIX \xc2\xb7 DESIGN", { 330, 52, 640, 16 }, bold (10.0f), juce::Justification::centred);
             text ("SKIN", { 1010, 12, 170, 12 }, bold (8.0f), juce::Justification::centredLeft);
             g.setColour (col (sk.accent));
             g.fillRect (26, 76, 1248, 3);
@@ -147,7 +144,7 @@ struct SessionNotesEditor::Content : public juce::Component
             for (const auto& l : labels)
                 text (l.label, { l.x, 452, l.w, 12 }, bold (8.0f), juce::Justification::centredLeft);
             text (bpmText, { 400, 468, 80, 20 }, bold (14.0f), juce::Justification::centredLeft);
-            text (U8 ("Enter best\xc3\xa4tigt \xc2\xb7 wird mit dem Projekt gespeichert \xc2\xb7 die L\xc3\xb6schen-Kn\xc3\xb6pfe fragen nach"), { 700, 508, 580, 14 }, plain (9.0f), juce::Justification::centredLeft);
+            text ("Enter confirms \xc2\xb7 saved with the project \xc2\xb7 the clear buttons ask first", { 700, 508, 580, 14 }, plain (9.0f), juce::Justification::centredLeft);
         }
         else
         {
@@ -162,7 +159,6 @@ struct SessionNotesEditor::Content : public juce::Component
     std::array<std::unique_ptr<juce::TextEditor>, sn::kCats * sn::kRows> fields;
     std::array<std::unique_ptr<juce::TextEditor>, 4> infos;
     juce::ComboBox skinBox;
-    juce::TextButton modeButton;
     std::array<juce::TextButton, 2> resets;
 };
 
@@ -174,7 +170,7 @@ SessionNotesEditor::SessionNotesEditor (SessionNotesProcessor& p)
     setConstrainer (&constrainer);
     setResizable (true, true);
     processor.changes.addChangeListener (this);
-    setMode (model.mode, true);
+    setMode (1, true);
 }
 
 SessionNotesEditor::~SessionNotesEditor()
@@ -243,9 +239,6 @@ void SessionNotesEditor::layoutChildren()
         content->resets[k].setBounds (resetBounds[k]);
         content->resets[k].setVisible (ex);
     }
-    content->modeButton.setBounds (ex ? juce::Rectangle<int> (1190, 26, 84, 22) : juce::Rectangle<int> (4, 146, 64, 18));
-    content->modeButton.setButtonText (ex ? "KLEIN" : "GROSS");
-    content->modeButton.setTooltip (ex ? U8 ("Zur\xc3\xbc" "ck zur kleinen Ansicht") : U8 ("Gro\xc3\x9f" "e Ansicht mit Kopf- und Fu\xc3\x9f" "zeile"));
 }
 
 void SessionNotesEditor::refreshFromModel()
@@ -306,7 +299,6 @@ void SessionNotesEditor::applySkin()
         b.setColour (juce::TextButton::textColourOffId, col (sk.btnText));
         b.setColour (juce::TextButton::textColourOnId, col (sk.btnText));
     };
-    button (content->modeButton);
     for (auto& b : content->resets)
         button (b);
     content->skinBox.setColour (juce::ComboBox::backgroundColourId, col (sk.edit));
@@ -345,9 +337,9 @@ void SessionNotesEditor::commitInfo (int field)
 
 void SessionNotesEditor::confirmReset (int kind)
 {
-    const char* titles[2] = { "Alle Aufgaben l\xc3\xb6schen?", "Projekt-Infos zur\xc3\xbc" "cksetzen?" };
-    const char* messages[2] = { "Alle 40 Texte werden geleert.", "Projekt, Tonart und Genre werden geleert, das Datum ist wieder heute." };
-    auto options = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, U8 (titles[kind]), U8 (messages[kind]), U8 ("Zur\xc3\xbc" "cksetzen"), "Abbrechen", this);
+    const char* titles[2] = { "Clear all tasks?", "Reset project info?" };
+    const char* messages[2] = { "All 40 texts will be emptied.", "Project, key and genre are emptied, the date is today again." };
+    auto options = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, titles[kind], messages[kind], "Reset", "Cancel", this);
     juce::AlertWindow::showAsync (options, [safe = juce::Component::SafePointer<SessionNotesEditor> (this), kind] (int result) {
         if (result == 1 && safe != nullptr)
             safe->doReset (kind);

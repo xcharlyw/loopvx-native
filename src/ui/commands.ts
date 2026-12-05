@@ -181,6 +181,7 @@ export const COMMANDS: Command[] = [
   { id: 'markers', label: 'Marker umbenennen / löschen …', group: 'Bearbeiten', keys: [], run: () => setState({ panel: 'markers' }), enabled: arrange },
   { id: 'arranger', label: 'AI Arranger …', group: 'Erstellen', run: () => setState({ panel: 'arranger' }) },
   { id: 'songtext', label: 'AI Songtext …', group: 'Erstellen', run: () => setState({ panel: 'songtext' }) },
+  { id: 'notes', label: 'Session Notes …', group: 'Erstellen', run: () => setState({ panel: 'notes' }) },
   { id: 'vocals', label: 'AI Vocals …', group: 'Erstellen', run: () => setState({ vocalsOpen: true }) },
 
   // Ansicht

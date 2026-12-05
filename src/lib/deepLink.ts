@@ -1,7 +1,7 @@
 // Links that open a tool of the app directly ("?open=songtext"), e.g. from the Ableton Bridge: "Stil trainieren in der LOOPVX-App".
 
-export type LinkTarget = 'songtext' | 'vocals' | 'arranger';
-const TARGETS: LinkTarget[] = ['songtext', 'vocals', 'arranger'];
+export type LinkTarget = 'songtext' | 'vocals' | 'arranger' | 'notes';
+const TARGETS: LinkTarget[] = ['songtext', 'vocals', 'arranger', 'notes'];
 
 /** The tool a link asks for (`?open=songtext`), or null. */
 export function targetFromSearch(search: string): LinkTarget | null {

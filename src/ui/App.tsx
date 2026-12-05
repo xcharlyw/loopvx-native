@@ -63,6 +63,7 @@ import { CallDock } from './CallDock';
 import { IncomingCall } from './IncomingCall';
 import { CommunityPanel } from './CommunityPanel';
 import { SongtextPanel } from './SongtextPanel';
+import { NotesPanel } from './NotesPanel';
 
 const getStateBrowserW = () => getState().browserW;
 
@@ -89,6 +90,7 @@ function panelBody(panel: Panel) {
       {panel === 'automation' && <AutomationPanel />}
       {panel === 'arranger' && <ArrangerPanel />}
       {panel === 'songtext' && <SongtextPanel />}
+      {panel === 'notes' && <NotesPanel />}
       {panel === 'markers' && <MarkersPanel />}
       {panel === 'shortcuts' && <ShortcutsPanel />}
       {panel === 'menu' && <MenuPanel />}

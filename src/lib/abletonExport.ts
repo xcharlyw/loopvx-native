@@ -2,6 +2,7 @@ import { applyNoteFx } from '../audio/notefx';
 import { deviceDef } from '../audio/devices';
 import type { Clip, DeviceType, Note, Project, Sample, Track } from '../types';
 import { groupMembers, groupOf, trackKind } from './project';
+import { notesText } from './sessionNotes';
 
 // Export for Ableton Live: the project's audio without LOOPVX effects (so Live's own plugins take over), the MIDI of every
 // MIDI track as one .mid from bar 1, a reference mixdown and a text file with everything that does not travel (tempo, key,
@@ -179,6 +180,8 @@ export function projectInfoText(project: Project, samples: Pick<Sample, 'id' | '
     lines.push('', 'Master-Effekte:');
     for (const d of master) lines.push(`  - ${deviceDef(d.type).label}${d.on ? '' : ' (aus)'} → ${LIVE_DEVICE[d.type]}`);
   }
+  // the project's checklist (SESSION NOTES) travels with the export, so it is in front of you in Live
+  if (project.notes) lines.push('', notesText(project.notes, project));
   return lines.join('\n') + '\n';
 }
 

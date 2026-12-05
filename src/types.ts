@@ -1,4 +1,5 @@
 import type { ScaleName } from './lib/melody';
+import type { SessionNotes } from './lib/sessionNotes';
 
 export type SampleCategory = 'kick' | 'top' | 'synth' | 'vocal' | 'other';
 
@@ -359,6 +360,8 @@ export interface Project {
   master?: { devices?: Device[] };
   /** Locators shown in the ruler (sections like "Drop 1"). */
   markers?: Marker[];
+  /** SESSION NOTES: the production checklist saved with the project (`lib/sessionNotes.ts`). */
+  notes?: SessionNotes;
   updatedAt: number;
 }
 

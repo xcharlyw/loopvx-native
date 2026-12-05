@@ -18,9 +18,9 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 if(APPLE)
-  set(SN_FORMATS VST3 AU Standalone)
+  set(SN_FORMATS VST3 AU)
 elseif(WIN32)
-  set(SN_FORMATS VST3 Standalone)
+  set(SN_FORMATS VST3)
 else()
   set(SN_FORMATS VST3)
 endif()

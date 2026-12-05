@@ -1,6 +1,6 @@
 # LOOPVX Session Notes as a VST3 (Windows, Mac, Linux) and an AU (Mac): JUCE project in plugins/session-notes.
 # Each platform builds, runs the model tests and validates the plugin with pluginval; the results go to the release "session-notes-latest".
-# Mac plugins are only ad-hoc signed here (no Developer ID Application certificate needed to build); see plugins/session-notes/README.md.
+# Mac plugins are signed with the Developer ID Application certificate when the secrets DEVID_APP_P12 / DEVID_APP_PASSWORD exist (else ad-hoc); see plugins/session-notes/README.md.
 name: Session Notes VST
 
 on:
@@ -72,11 +72,33 @@ jobs:
       - name: Package
         shell: bash
         working-directory: plugins/session-notes
+        env:
+          APP_P12: ${{ secrets.DEVID_APP_P12 }}
+          APP_P12_PASSWORD: ${{ secrets.DEVID_APP_PASSWORD }}
         run: |
           mkdir -p out
           find build -maxdepth 6 \( -name '*.vst3' -o -name '*.component' \) -exec cp -R {} out/ \;
           if [ "$RUNNER_OS" = "macOS" ]; then
-            for p in out/*; do codesign --force --deep -s - "$p"; done
+            if [ -n "$APP_P12" ]; then
+              # Developer ID Application + hardened runtime + timestamp: what Apple's notarization requires.
+              KC="$RUNNER_TEMP/app.keychain-db"
+              security create-keychain -p ci "$KC"
+              security set-keychain-settings -lut 3600 "$KC"
+              security unlock-keychain -p ci "$KC"
+              echo "$APP_P12" | base64 --decode > "$RUNNER_TEMP/app.p12"
+              security import "$RUNNER_TEMP/app.p12" -k "$KC" -P "$APP_P12_PASSWORD" -T /usr/bin/codesign
+              rm -f "$RUNNER_TEMP/app.p12"
+              security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$KC" > /dev/null
+              security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+              security find-identity -v -p codesigning "$KC"
+              for p in out/*; do
+                codesign --force --deep --timestamp --options runtime --keychain "$KC" -s "Developer ID Application" "$p"
+                codesign --verify --deep --strict --verbose=2 "$p"
+              done
+            else
+              echo "::warning::No DEVID_APP_P12 secret: plugins are only ad-hoc signed."
+              for p in out/*; do codesign --force --deep -s - "$p"; done
+            fi
           fi
           cp README.md out/LIES-MICH.md
           cd out && zip -qr "../LOOPVX-Session-Notes-${{ matrix.name }}.zip" . && cd ..

@@ -1,4 +1,4 @@
-// Builds the LOOPVX Max for Live device (LOOPVX Bridge: AI Vocals, AI Arranger, Aufbau-Vorlagen) from ableton/src into public/ableton/LOOPVX-Ableton.zip,
+// Builds the LOOPVX Max for Live devices (LOOPVX Bridge: AI Vocals, AI Arranger, Aufbau-Vorlagen; LOOPVX Session Notes: the checklist) from ableton/src into public/ableton/LOOPVX-Ableton.zip,
 // served by the web app (Optionen → Ableton-Plugins …). Runs from scripts/copy-web-assets.js (npm install and the Vercel build).
 // A .amxd is a small binary header plus the patcher as JSON (format as Live/Max write it: "ampf", the device type, "meta", "ptch").
 // Max finds the scripts in the device's own folder, so the patch names them by file name only.
@@ -452,6 +452,143 @@ function windowPatcher() {
   };
 }
 
+
+// ---------- LOOPVX Session Notes (Karl: "a note taking feature, and an extra Max for Live plugin") ----------
+// A production checklist: DRUMS | BASS | SYNTHS | VOCALS | FX, 8 rows each (a checkbox and a text), project info (PROJECT, BPM from Live, KEY,
+// GENRE, DATE), six skins. The data lives in ableton/src/session-notes.js; this only lays the widgets out. Two views of one model:
+// the compact device in the chain (346 x 169 px) and the big window (a floating subpatcher, 1300 x 540 px).
+const SN = require(path.join(SRC, 'session-notes.js'));
+const SN_SKIN = SN.SKINS[0]; // the first skin's colours are the ones the widgets are saved with, the script repaints on load
+const SN_GEOM = [
+  // compact: five columns of 66 px next to each other, 8 rows of 15 px
+  { col: (c) => 4 + c * 68, colW: 66, headY: 3, headH: 13, row: (r) => 20 + r * 15, rowH: 15, box: 9, boxDx: 1, boxDy: 3, editDx: 12, editDy: 1, editW: 53, editH: 13, font: 8, headFont: 9 },
+  // expanded: five cards of 240 px, 8 rows of 37 px
+  { col: (c) => 26 + c * 252, colW: 240, headY: 98, headH: 24, row: (r) => 140 + r * 37, rowH: 37, box: 16, boxDx: 14, boxDy: 10, editDx: 38, editDy: 7, editW: 190, editH: 22, font: 12, headFont: 16 },
+];
+
+/** The checklist widgets of one view, wired to `to` (the js object, or the window's outlet). */
+function notesWidgets(p, v, to) {
+  const g = SN_GEOM[v];
+  const P = v ? 'e' : 'c';
+  const nm = (kind, c, r) => `${P}${kind}${c === undefined ? '' : '_' + c}${r === undefined ? '' : '_' + r}`;
+  const pat = (i, j) => [40 + i * 190, 700 + j * 34, 150, 22];
+  const gradient = { type: 'gradient', color1: SN_SKIN.bg1, color2: SN_SKIN.bg2, angle: 270, proportion: 0.5, autogradient: 0 };
+  const color = (c) => ({ type: 'color', color: c });
+  p.obj(`${P}bg`, null, [20, 640, 100, 30], 1, 0, 'panel', v ? [0, 0, 1300, 540] : [0, 0, 346, 169], { bgfillcolor: gradient, background: 1, border: 0, rounded: 0, varname: `${P}bg` });
+  for (let c = 0; c < SN.CATS.length; c++) {
+    const x = g.col(c);
+    if (v) p.obj(nm('card', c), null, pat(c, -1), 1, 0, 'panel', [x, 84, g.colW, 360], { bgfillcolor: color(SN_SKIN.card), bordercolor: SN_SKIN.line, border: 1, rounded: 6, background: 1, varname: nm('card', c) });
+    // the category chip: a lime square with the name next to it (expanded), a lime line under the name (compact)
+    p.obj(nm('q', c), null, pat(c, 0), 1, 0, 'panel', v ? [x + 12, 96, 26, 26] : [x + 1, 17, g.colW - 2, 2], { bgfillcolor: color(SN_SKIN.accent), background: 1, border: 0, rounded: v ? 4 : 0, varname: nm('q', c) });
+    p.comment(nm('h', c), SN.CATS[c], v ? [x + 48, g.headY, 170, g.headH] : [x + 1, g.headY, g.colW - 2, g.headH], { fontsize: g.headFont, fontname: 'Arial', fontface: 1, textcolor: SN_SKIN.text, varname: nm('h', c) });
+    for (let r = 0; r < SN.ROWS; r++) {
+      const y = g.row(r);
+      p.obj(nm('s', c, r), null, pat(c, 1 + r), 1, 0, 'panel', [x + (v ? 12 : 1), y + g.rowH - 1, g.colW - (v ? 24 : 2), 1], { bgfillcolor: color(SN_SKIN.sep), background: 1, border: 0, rounded: 0, varname: nm('s', c, r) });
+      p.obj(nm('k', c, r), null, pat(c, 12 + r), 1, 1, 'toggle', [x + g.boxDx, y + g.boxDy, g.box, g.box], { bgcolor: SN_SKIN.box, checkedcolor: SN_SKIN.check, varname: nm('k', c, r), hint: `${SN.CATS[c]} ${r + 1}` });
+      p.obj(nm('t', c, r), null, pat(c, 24 + r), 1, 4, 'textedit', [x + g.editDx, y + g.editDy, g.editW, g.editH], { keymode: 0, wordwrap: 0, outputmode: 1, fontsize: g.font, fontname: 'Arial', border: 0, rounded: 0, bgcolor: SN_SKIN.edit, textcolor: SN_SKIN.text, text: SN.EXAMPLES[c][r], varname: nm('t', c, r), hint: SN.EXAMPLES[c][r] });
+      const pk = p.obj(`pk${v}_${c}_${r}`, `prepend check ${v} ${c} ${r}`, [pat(c, 36 + r)[0], pat(c, 36 + r)[1], 150, 22]);
+      const pt = p.obj(`pt${v}_${c}_${r}`, `prepend task ${v} ${c} ${r}`, [pat(c, 48 + r)[0], pat(c, 48 + r)[1], 150, 22]);
+      p.wire(nm('k', c, r), pk);
+      p.wire(pk, to);
+      p.wire(nm('t', c, r), pt);
+      p.wire(pt, to);
+    }
+  }
+}
+
+function notesButton(p, id, text, pres, msg, to, y) {
+  p.obj(id, null, [20, 1100 + y, 120, 20], 1, 3, 'textbutton', pres, { text, texton: text, mode: 0, rounded: 6, fontsize: 9, fontname: 'Arial', fontface: 1, bgcolor: SN_SKIN.btn, textcolor: SN_SKIN.btnText, varname: id });
+  p.obj(`${id}_p`, `prepend btn ${msg}`, [160, 1100 + y, 120, 22]);
+  p.wire(id, `${id}_p`);
+  p.wire(`${id}_p`, to);
+}
+
+function notesWindow() {
+  const w = patch();
+  w.obj('pin', null, [20, 20, 30, 30], 0, 1, 'inlet');
+  w.obj('out', null, [20, 1500, 30, 30], 1, 0, 'outlet');
+  notesWidgets(w, 1, 'out');
+  const label = (id, text, pres, extra = {}) => w.comment(id, text, pres, Object.assign({ fontsize: 9, fontname: 'Arial', fontface: 1, textcolor: SN_SKIN.text, varname: id }, extra));
+  w.obj('e_stripe', null, [20, 700, 100, 4], 1, 0, 'panel', [26, 76, 1248, 3], { bgfillcolor: { type: 'color', color: SN_SKIN.accent }, background: 1, border: 0, rounded: 0, varname: 'e_stripe' });
+  label('e_logo', 'LOOPVX', [30, 14, 200, 24], { fontsize: 18 });
+  label('e_logo2', 'MAX FOR LIVE', [30, 40, 200, 14], { fontsize: 9 });
+  label('e_title', 'SESSION NOTES', [330, 8, 640, 44], { fontsize: 32, textjustification: 1 });
+  label('e_sub', 'PRODUCTION · MIX · DESIGN', [330, 52, 640, 16], { fontsize: 10, textjustification: 1 });
+  label('e_l_skin', 'SKIN', [1010, 12, 170, 12], { fontsize: 8 });
+  w.obj('e_skin', null, [20, 1200, 120, 22], 1, 3, 'umenu', [1010, 26, 170, 22], { items: SN.SKINS.map((s) => s.name), fontsize: 10, fontname: 'Arial', bgcolor: SN_SKIN.edit, textcolor: SN_SKIN.text, varname: 'e_skin' });
+  w.obj('e_skin_p', 'prepend skin', [160, 1200, 90, 22]);
+  w.wire('e_skin', 'e_skin_p');
+  w.wire('e_skin_p', 'out');
+  notesButton(w, 'e_b_compact', 'COMPACT', [1190, 26, 84, 22], 'compact', 'out', 0);
+  // footer: PROJECT, BPM (from Live), KEY, GENRE, DATE
+  const f = [['project', 'PROJECT', 30, 350], ['bpm', 'BPM', 400, 80], ['key', 'KEY', 490, 150], ['genre', 'GENRE', 660, 200], ['date', 'DATE', 880, 130]];
+  for (const [id, text, x, wd] of f) {
+    label(`e_l_${id}`, text, [x, 452, wd, 12], { fontsize: 8 });
+    if (id === 'bpm') {
+      label('e_bpm', '–', [x, 468, wd, 20], { fontsize: 14 });
+      continue;
+    }
+    w.obj(`e_i_${id}`, null, [20, 1300 + f.findIndex((q) => q[0] === id) * 30, 150, 22], 1, 4, 'textedit', [x, 466, wd, 22], { keymode: 0, wordwrap: 0, outputmode: 1, fontsize: 11, fontname: 'Arial', border: 0, rounded: 0, bgcolor: SN_SKIN.edit, textcolor: SN_SKIN.text, varname: `e_i_${id}` });
+    w.obj(`e_ip_${id}`, `prepend info ${id}`, [200, 1300 + f.findIndex((q) => q[0] === id) * 30, 120, 22]);
+    w.wire(`e_i_${id}`, `e_ip_${id}`);
+    w.wire(`e_ip_${id}`, 'out');
+  }
+  label('e_prog', '0 / 40', [1030, 468, 100, 20], { fontsize: 14 });
+  label('e_l_prog', 'DONE', [1030, 452, 100, 12], { fontsize: 8 });
+  notesButton(w, 'e_b_checks', 'ALLE HÄKCHEN LÖSCHEN', [30, 504, 210, 22], 'checks', 'out', 40);
+  notesButton(w, 'e_b_tasks', 'ALLE AUFGABEN LÖSCHEN', [250, 504, 210, 22], 'tasks', 'out', 80);
+  notesButton(w, 'e_b_info', 'INFOS ZURÜCKSETZEN', [470, 504, 210, 22], 'info', 'out', 120);
+  label('e_hint', 'Enter bestätigt eine Aufgabe · die Reset-Knöpfe fragen einmal nach · alles wird mit dem Live-Set gespeichert', [700, 508, 580, 14], { fontsize: 9, fontface: 0 });
+  return {
+    fileversion: 1,
+    appversion: { major: 9, minor: 1, revision: 5, architecture: 'x64', modernui: 1 },
+    classnamespace: 'box',
+    rect: [120, 120, 1300, 540],
+    openinpresentation: 1,
+    toolbarvisible: 0,
+    enablehscroll: 0,
+    enablevscroll: 0,
+    default_fontsize: 10,
+    default_fontname: 'Arial',
+    boxes: w.boxes,
+    lines: w.lines,
+  };
+}
+
+/** LOOPVX Session Notes: the compact device; the expanded view is the floating window [p SESSION NOTES]. */
+function sessionNotesDevice() {
+  const p = patch();
+  // audio effect that only passes the signal on (Live needs it for an audio effect); nothing is computed
+  p.obj('plugin', 'plugin~', [20, 20, 60, 22], 2, 2);
+  p.obj('plugout', 'plugout~', [20, 560, 60, 22], 2, 0);
+  p.wire('plugin', 'plugout', 0, 0);
+  p.wire('plugin', 'plugout', 1, 1);
+  p.obj('snjs', 'js session-notes.js', [300, 120, 150, 22], 1, 2);
+  p.obj('thisdev', 'live.thisdevice', [300, 40, 100, 22], 1, 3);
+  p.msg('initmsg', 'init', [300, 80, 40, 22]);
+  p.wire('thisdev', 'initmsg');
+  p.wire('initmsg', 'snjs');
+  // the project's state: one Blob parameter that Live saves with the set; it only changes when the user does
+  p.obj('sn_state', 'pattr sn_state', [520, 120, 100, 22], 1, 3, 'newobj', null, Object.assign(param('Session Notes State', 'State', 3, { parameter_invisible: 1, parameter_initial_enable: 0 }), { varname: 'sn_state' }));
+  p.obj('sn_restore', 'prepend restore', [520, 160, 100, 22]);
+  p.wire('snjs', 'sn_state', 0, 0);
+  p.wire('sn_state', 'sn_restore', 0, 0);
+  p.wire('sn_restore', 'snjs');
+  // the window
+  p.obj('win', 'p SESSION NOTES', [700, 200, 130, 22], 1, 1, 'newobj', null, { patcher: notesWindow(), varname: 'win' });
+  p.obj('pctl', 'pcontrol', [520, 200, 70, 22], 1, 1);
+  p.wire('snjs', 'pctl', 1, 0);
+  p.wire('pctl', 'win', 0, 0);
+  p.wire('win', 'snjs', 0, 0);
+  notesWidgets(p, 0, 'snjs');
+  notesButton(p, 'c_b_expand', '⤢ GROSS', [4, 146, 64, 18], 'expand', 'snjs', 0);
+  p.obj('c_stripe', null, [20, 700, 100, 4], 1, 0, 'panel', [4, 143, 338, 1], { bgfillcolor: { type: 'color', color: SN_SKIN.accent }, background: 1, border: 0, rounded: 0, varname: 'c_stripe' });
+  p.comment('c_bpm', 'BPM –', [74, 147, 72, 14], { fontsize: 9, fontname: 'Arial', fontface: 1, textcolor: SN_SKIN.text, varname: 'c_bpm' });
+  p.comment('c_prog', '0 / 40', [150, 147, 56, 14], { fontsize: 9, fontname: 'Arial', fontface: 1, textcolor: SN_SKIN.text, varname: 'c_prog' });
+  p.comment('c_brand', 'LOOPVX SESSION NOTES', [210, 147, 134, 14], { fontsize: 8, fontname: 'Arial', fontface: 1, textcolor: SN_SKIN.text, textjustification: 2, varname: 'c_brand' });
+  return finish(p, 346);
+}
+
 function finish(p, width) {
   return {
     patcher: {
@@ -568,6 +705,27 @@ Das LOOPVX-Fenster
 "⧉ Fenster" in der Seitenleiste öffnet das große LOOPVX-Fenster: alle Seiten im Design der LOOPVX-App,
 frei verschiebbar, auch auf einen zweiten Bildschirm. Es arbeitet mit derselben Bridge (Schlüssel,
 Vorlagen, Texte), das kleine Gerät und das Fenster zeigen dasselbe.
+
+LOOPVX Session Notes (zweites Gerät, eigene Checkliste)
+-------------------------------------------------------
+"LOOPVX Session Notes.amxd" ist eine kleine Produktions-Checkliste für Live, unabhängig von der Bridge
+(kein Schlüssel, kein Internet): fünf Spalten DRUMS | BASS | SYNTHS | VOCALS | FX mit je 8 Zeilen (Häkchen und
+Text), unten PROJECT, BPM (kommt automatisch von Live), KEY, GENRE, DATE. Als Audio-Effekt auf irgendeine Spur
+ziehen (er lässt das Audio unverändert durch und rechnet nichts).
+  Klein    das Gerät in der Kette (346 x 169 px): alle 40 Zeilen auf einmal. Lange Aufgaben sind links bündig
+           abgeschnitten angezeigt, aber komplett gespeichert: Maus drauf (Live-Infobereich) zeigt den ganzen
+           Text, in das Feld klicken zeigt ihn zum Bearbeiten. Enter oder Tab übernimmt eine Aufgabe.
+  Groß     "⤢ GROSS" öffnet das große Fenster (1300 x 540 px, frei verschiebbar) mit Kopfzeile, Fußzeile,
+           Skin-Auswahl und den drei Reset-Knöpfen. "COMPACT" im Fenster schließt es wieder. Beide
+           Ansichten zeigen dieselben Daten.
+  Skins    CHROME LIME (Standard), DARK CHROME, BLACKOUT, TITANIUM, LIME CYBER, PURE SILVER: nur Farben,
+           alles andere bleibt, nichts geht beim Wechseln verloren.
+  Reset    "Alle Häkchen löschen", "Alle Aufgaben löschen", "Infos zurücksetzen": jeder Knopf fragt einmal
+           nach ("SICHER? NOCHMAL KLICKEN", drei Sekunden Zeit), dann erst wird gelöscht.
+  Speichern  Alles (40 Aufgaben, 40 Häkchen, Infos, Skin, Ansicht) wird mit dem Live-Set gespeichert und beim
+           Öffnen wiederhergestellt. Die Daten stehen in einem versteckten Parameter des Geräts.
+Dieselbe Checkliste gibt es in der LOOPVX-App (Erstellen → Session Notes …), dort speichert sie das Projekt.
+Die Datei session-notes.js muss neben dem Gerät bleiben (der Installer legt beides richtig ab).
 
 Einrichten
 ----------
@@ -690,6 +848,8 @@ function build(outDir = path.join(ROOT, 'public', 'ableton')) {
   const read = (f) => fs.readFileSync(path.join(SRC, f));
   const files = [
     { name: `${FOLDER}/LOOPVX Bridge.amxd`, data: amxd(bridgeDevice()) },
+    { name: `${FOLDER}/LOOPVX Session Notes.amxd`, data: amxd(sessionNotesDevice()) },
+    { name: `${FOLDER}/session-notes.js`, data: read('session-notes.js') },
     { name: `${FOLDER}/loopvx-net.js`, data: read('loopvx-net.js') },
     { name: `${FOLDER}/loopvx-layout.js`, data: read('loopvx-layout.js') },
     { name: `${FOLDER}/loopvx-live.js`, data: read('loopvx-live.js') },
@@ -703,7 +863,7 @@ function build(outDir = path.join(ROOT, 'public', 'ableton')) {
   return { out, files };
 }
 
-module.exports = { build, amxd, zip, crc32, bridgeDevice };
+module.exports = { build, amxd, zip, crc32, bridgeDevice, sessionNotesDevice };
 
 if (require.main === module) {
   const { out } = build();

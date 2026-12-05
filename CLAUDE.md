@@ -1125,6 +1125,25 @@ arranger has to. Optionen → **"Ableton-Plugins …"** (`PluginPanel.tsx`, pane
   and Sync `~/Google Drive/LOOPVX`), tells when macOS refuses `~/Library/CloudStorage` (EPERM: Festplattenvollzugriff for Live), and finds unzipped exports in Downloads /
   Music/LOOPVX / Desktop (only folders with `Projekt-Info.txt` or `LIES MICH.txt`, also one level down); the same name twice keeps the newer; menu "Name · 28.11." (+ "(Download)").
   Choosing a template or project writes its sections / path into the status line. Tests in abletonLayout, abletonLive, abletonProjects. **Not run in Live.**
+- **SESSION NOTES** (Karl, 2026-12-05, with a six-skin design sheet: "a note taking feature in LOOPVX, and an extra Max for Live plugin", LOOPVX lime instead of the purple, "LOOPVX" instead of the sheet's brand):
+  a production checklist, **5 categories (DRUMS, BASS, SYNTHS, VOCALS, FX) x 8 rows** = 40 checkboxes + 40 texts, footer PROJECT / BPM (automatic) / KEY / GENRE / DATE (dd.mm.yyyy). **App**: pure
+  `lib/sessionNotes.ts` (tested: `defaultNotes` with example labels, `cleanNotes`, `setTask/setDone/setInfo`, `clearChecks/clearTasks/resetInfo`, `notesProgress` (rows without text are no task),
+  `notesText`), `Project.notes` (saved, undone and Drive-synced like any project data; edits through `updateProject(..., { reschedule: false, merge: true })`), panel `notes` (`NotesPanel.tsx`: five
+  columns, one category at a time with tabs on a phone, a text is saved on Enter / blur, the three resets ask with `confirmDestructive`, "Als Text kopieren"), command "Session Notes …"
+  (Erstellen), deep link `?open=notes`, and the Ableton export's `Projekt-Info.txt` ends with `notesText` when the project has notes. Checked in Chromium (desktop + iPhone 14 Pro Max): ticks,
+  Enter, resets. **Max for Live device `LOOPVX Session Notes.amxd`** (second device in the same ZIP/installer, `scripts/build-ableton.js` `sessionNotesDevice` + `notesWindow`, script
+  `ableton/src/session-notes.js`, ES5; tests `tests/sessionNotes.test.ts` run the real script in a fake Max against the generated patch): an audio effect that only passes audio through
+  (no DSP, no timers, no polling, no jweb). **Two views of one model**: compact = the device (346 x 169 px, objects `c*`), expanded = the floating window `[p SESSION NOTES]` (1300 x 540 px,
+  objects `e*`, opened by `pcontrol`, header LOOPVX / SESSION NOTES / PRODUCTION · MIX · DESIGN, footer, skin menu, reset buttons); the script owns the model and writes it into both views by
+  scripting names (`getnamed`, `message('set' …)`), so nothing is duplicated and switching loses nothing. **Skins** are only colours the script sends (`SKINS` in session-notes.js: CHROME LIME
+  default, DARK CHROME, BLACKOUT, TITANIUM (keeps a cool blue, #5cb8f0), LIME CYBER, PURE SILVER; panels use gradient `bgfillcolor`, no images). **Persistence**: the whole model is one URI-encoded
+  symbol in a hidden `pattr` with `parameter_type 3` (Blob) and `parameter_enable 1`, so Live saves it with the set; the script never writes before the user changes something (a restored
+  state may still arrive after `live.thisdevice`), ignores an echo of its own state, and repairs a damaged one. A long task is stored whole, shown clipped in the narrow compact field, full in
+  the `hint` (Live's info view). Completed tasks are dimmed (a textedit cannot strike through). BPM: a `LiveAPI` observer on `live_set tempo` (one callback per change). Resets: a second click
+  within 3 s (Max has no confirm dialog; a press+release double event counts once). A text is committed on Enter / Tab (read from the textedit's `text` attribute, so the "text" selector
+  question of textedit's output does not matter); clicking away without Enter does not commit. **NOT run in Max or Live** (no Mac here): to check there: the Blob `pattr` really restores after
+  reopening a set (if the device comes up with the examples, that is the first suspect), the gradient `bgfillcolor_*` attribute messages, `getattr('text')` on a textedit, `pcontrol` open / close
+  of the window, and `textbutton` output (the script ignores a repeat within 250 ms). The preview images of the six skins were drawn from the generated presentation rects, not by Max.
 - **Offline** (Karl: "without internet the arranger can use the 20 templates anyway"): templates never touch the network or the key (`tests/abletonOffline.test.ts` spies on `http.request`);
   "Arrangieren" without a key uses the club default (`defaultSections`) instead of Gemini, and network failures read as German sentences (`netText`).
 Tests: `abletonLayout`, `abletonNet` (net script against a local server, max-api mocked), `abletonLive` (live script in a vm against a fake LiveAPI set), `abletonBuild` (header,

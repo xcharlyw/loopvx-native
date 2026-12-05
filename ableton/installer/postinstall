@@ -8,6 +8,6 @@ HOME_DIR=$(dscl . -read "/Users/$USER_NAME" NFSHomeDirectory | awk '{print $2}')
 DEST="$HOME_DIR/Music/Ableton/User Library/Presets/Audio Effects/Max Audio Effect/LOOPVX"
 sudo -u "$USER_NAME" mkdir -p "$DEST"
 # keep nothing stale from an older version, but never touch the user's settings (~/Library/Application Support/LOOPVX/ableton.json)
-sudo -u "$USER_NAME" rm -f "$DEST"/*.amxd "$DEST"/loopvx-*.js "$DEST"/loopvx-ui.html
+sudo -u "$USER_NAME" rm -f "$DEST"/*.amxd "$DEST"/loopvx-*.js "$DEST"/loopvx-ui.html "$DEST"/session-notes.js
 sudo -u "$USER_NAME" cp -R "$SRC/." "$DEST/"
 exit 0

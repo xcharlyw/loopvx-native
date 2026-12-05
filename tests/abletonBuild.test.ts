@@ -122,7 +122,7 @@ describe('Ableton device files', () => {
     expect(zip.readUInt16LE(zip.length - 12)).toBe(files.length);
     const names = files.map((f: { name: string }) => f.name);
     expect(names).not.toContain('LOOPVX Ableton/LOOPVX AI Vocals.amxd');
-    expect(names).toEqual(expect.arrayContaining(['LOOPVX Ableton/LOOPVX Bridge.amxd', 'LOOPVX Ableton/loopvx-net.js', 'LOOPVX Ableton/loopvx-layout.js', 'LOOPVX Ableton/loopvx-live.js', 'LOOPVX Ableton/loopvx-patterns.js', 'LOOPVX Ableton/LIES MICH.txt']));
+    expect(names).toEqual(expect.arrayContaining(['LOOPVX Ableton/LOOPVX Bridge.amxd', 'LOOPVX Ableton/loopvx-net.js', 'LOOPVX Ableton/loopvx-layout.js', 'LOOPVX Ableton/loopvx-live.js', 'LOOPVX Ableton/loopvx-patterns.js', 'LOOPVX Ableton/LOOPVX Session Notes.amxd', 'LOOPVX Ableton/session-notes.js', 'LOOPVX Ableton/LIES MICH.txt']));
     // the net script requires the layout from its own folder
     const net = files.find((f: { name: string }) => f.name.endsWith('loopvx-net.js')).data.toString();
     expect(net).toContain("require('./loopvx-layout.js')");

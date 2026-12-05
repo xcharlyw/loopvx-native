@@ -76,6 +76,7 @@ export function PluginPanel() {
           </Btn>
         </View>
         <Txt style={s.note}>
+          Im selben Paket liegt <Txt style={s.strong}>LOOPVX Session Notes</Txt>: eine kleine Checkliste (Drums, Bass, Synths, Vocals, FX mit je 8 Zeilen, BPM von Live, sechs Skins) als eigenes Gerät, ohne Schlüssel und ohne Internet. Dieselbe Liste gibt es in der App unter Erstellen → „Session Notes …“.{' '}
           Der Installer legt die Bridge in deine User Library (Live: Orte → User Library → Presets → Audio Effects → Max Audio Effect → LOOPVX). Auf eine Spur ziehen, dann „⧉ Fenster“ öffnet das große LOOPVX-Fenster, das du frei verschieben kannst.
           Ohne Installer: den Ordner „LOOPVX Ableton“ aus dem ZIP entpacken und an einen festen Ort legen (z. B. Musik/Ableton/User Library/Presets/Audio Effects/Max Audio Effect). Die .js-Dateien bleiben neben der Bridge. Dann die Bridge auf eine Audiospur ziehen und unten den Schlüssel eintragen.
         </Txt>

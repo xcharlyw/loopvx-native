@@ -9,7 +9,8 @@ import { barLevels, stemKindOf } from './referenceArrange';
 import { readStemSignals, stemsOf, type StemSignal } from './refStems';
 import { lowBand, mixBars, structureFromMix } from './refTunes';
 import { readSampleData, sampleSource } from './samples';
-import { separateTune, type StemStep } from './stems';
+import { separateTune } from './stems';
+import { stepLine } from './stemTexts';
 import { stemFolder, tuneName } from './stemNames';
 import { errorText, getState, upsertSamples } from './store';
 import { getSession } from './supabase';
@@ -107,10 +108,8 @@ export async function analyzeReferenceFromStems(sample: Sample, stems: Sample[])
   return out;
 }
 
-const STEP_TEXT: Record<StemStep, string> = { upload: 'Lade den Tune in deinen Drive-Ordner …', separate: 'ElevenLabs trennt die Stems (dauert 1–3 Minuten) …', download: 'Lade Stem' };
-
 export interface ReadHooks {
-  /** Asked before anything that costs ElevenLabs credits: separate this tune into stems? */
+  /** Asked before a stem separation (ElevenLabs credits or Replicate time): separate this tune into stems? */
   askSeparate: (tune: string) => Promise<boolean>;
   /** Progress text while the stems are made. */
   onStep: (text: string) => void;
@@ -118,7 +117,7 @@ export interface ReadHooks {
 
 /**
  * The best reading of a reference tune that is possible: its stems when they are in the library, else (signed in with Drive, and only
- * when the user agrees to the ElevenLabs credits) stems made now, else the signal processing of the finished mix. `note` says, in
+ * when the user agrees to the separation) stems made now, else the signal processing of the finished mix. `note` says, in
  * German, why a better reading was not possible when that was the case.
  */
 export async function readReference(
@@ -134,7 +133,7 @@ export async function readReference(
       note = 'Ohne Anmeldung mit Google (Drive) gibt es keine Stem-Trennung: Analyse per Signalverarbeitung.';
     } else if (await hooks.askSeparate(tuneName(sample.name))) {
       try {
-        const added = await separateTune({ name: sample.name, data: await readSampleData(sample) }, (step, detail) => hooks.onStep(`${STEP_TEXT[step]}${detail ? ` ${detail} …` : ''}`));
+        const added = await separateTune({ name: sample.name, data: await readSampleData(sample) }, (step, detail) => hooks.onStep(stepLine(step, detail)));
         stems = added.length ? stemsOf(sample, getState().samples) : [];
         if (!stems.length) note = `Die Stems von „${tuneName(sample.name)}“ liegen nicht in ${stemFolder(tuneName(sample.name))}: Analyse per Signalverarbeitung.`;
       } catch (e) {

@@ -1,5 +1,6 @@
 import { zipSync } from 'fflate';
-import { POST, stemLabel } from '../api/stems';
+import { outputFiles } from '../api/_lib/replicate';
+import { GET, POST, stemLabel } from '../api/stems';
 
 describe('stem labels', () => {
   it('names the six ElevenLabs stems in German', () => {
@@ -65,5 +66,81 @@ describe('POST /api/stems', () => {
     const res = await POST(request(ok));
     expect(res.status).toBe(402);
     expect(await res.text()).toContain('quota exceeded');
+  });
+
+  describe('with Demucs on Replicate', () => {
+    function replicate(statuses: string[], output: unknown = { drums: 'https://replicate.delivery/x/drums.mp3', vocals: 'https://replicate.delivery/x/vocals.mp3', piano: null, other: 'https://replicate.delivery/x/other.mp3' }) {
+      const calls = setup();
+      delete process.env.ELEVENLABS_API_KEY;
+      process.env.REPLICATE_API_TOKEN = 'r8-tok';
+      process.env.REPLICATE_POLL_MS = '0';
+      const base = globalThis.fetch;
+      let poll = 0;
+      globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+        const pred = (status: string) => new Response(JSON.stringify({ id: 'p1', status, output: status === 'succeeded' ? output : null, error: status === 'failed' ? 'CUDA out of memory' : null, urls: { get: 'https://api.replicate.com/v1/predictions/p1' } }));
+        if (url === 'https://api.replicate.com/v1/files') return (calls.push({ url, init }), new Response(JSON.stringify({ urls: { get: 'https://api.replicate.com/v1/files/f1' } })));
+        if (url === 'https://api.replicate.com/v1/models/ryan5453/demucs') return (calls.push({ url, init }), new Response(JSON.stringify({ latest_version: { id: 'v123' } })));
+        if (url === 'https://api.replicate.com/v1/predictions') return (calls.push({ url, init }), pred(statuses[0]));
+        if (url === 'https://api.replicate.com/v1/predictions/p1') return (calls.push({ url, init }), pred(statuses[Math.min(++poll, statuses.length - 1)]));
+        if (url.endsWith('/cancel')) return (calls.push({ url, init }), new Response('{}'));
+        if (url.startsWith('https://replicate.delivery/')) return (calls.push({ url, init }), new Response(new Uint8Array([7, 7, 7])));
+        return base(url, init);
+      }) as unknown as typeof fetch;
+      return calls;
+    }
+
+    it('uploads the tune, runs htdemucs_6s, waits for it and writes the stems into the tune folder', async () => {
+      const calls = replicate(['starting', 'processing', 'succeeded']);
+      const res = await POST(request(ok));
+      expect(res.status).toBe(200);
+      const { stems, engine } = (await res.json()) as { stems: { name: string; stem: string }[]; engine: string };
+      expect(engine).toBe('demucs');
+      expect(stems.map((x) => x.stem).sort()).toEqual(['Drums', 'Synth + FX', 'Vocal']);
+      expect(stems.find((x) => x.stem === 'Vocal')!.name).toBe('My Tune 155 BPM - Vocal.mp3');
+      const run = calls.find((c) => c.url === 'https://api.replicate.com/v1/predictions')!;
+      expect((run.init!.headers as Record<string, string>).Authorization).toBe('Bearer r8-tok');
+      expect(JSON.parse(String(run.init!.body))).toEqual({ version: 'v123', input: { audio: 'https://api.replicate.com/v1/files/f1', model: 'htdemucs_6s', output_format: 'mp3' } });
+      expect(calls.some((c) => c.url.includes('elevenlabs'))).toBe(false);
+    });
+
+    it('takes a pinned version and extra input from the settings', async () => {
+      const calls = replicate(['succeeded']);
+      process.env.REPLICATE_DEMUCS_MODEL = 'someone/demucs:abc';
+      process.env.REPLICATE_DEMUCS_INPUT = '{"model":"htdemucs_ft","shifts":2}';
+      expect((await POST(request(ok))).status).toBe(200);
+      expect(calls.some((c) => c.url.includes('/models/'))).toBe(false);
+      const body = JSON.parse(String(calls.find((c) => c.url === 'https://api.replicate.com/v1/predictions')!.init!.body));
+      expect(body.version).toBe('abc');
+      expect(body.input).toMatchObject({ model: 'htdemucs_ft', shifts: 2 });
+    });
+
+    it('a failed prediction is a 502 with Replicate\'s error', async () => {
+      replicate(['processing', 'failed']);
+      const res = await POST(request(ok));
+      expect(res.status).toBe(502);
+      expect(await res.text()).toContain('CUDA out of memory');
+    });
+
+    it('needs no ElevenLabs key but keeps the allowed-users list', async () => {
+      replicate(['succeeded']);
+      process.env.ALLOWED_EMAILS = 'someone@else.com';
+      const res = await POST(new Request('http://x/api/stems', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok', 'x-elevenlabs-key': 'own-key-123456789' }, body: JSON.stringify(ok) }));
+      expect(res.status).toBe(403);
+    });
+
+    it('says which engine runs', async () => {
+      process.env.REPLICATE_API_TOKEN = 'r8';
+      expect(await GET().json()).toEqual({ engine: 'demucs' });
+      delete process.env.REPLICATE_API_TOKEN;
+      expect(await GET().json()).toEqual({ engine: 'elevenlabs' });
+    });
+  });
+});
+
+describe('Replicate output files', () => {
+  it('reads named outputs and plain lists, skipping empty stems', () => {
+    expect(outputFiles({ drums: 'https://r.d/a/drums.wav?x=1', piano: null })).toEqual([{ name: 'drums.wav', url: 'https://r.d/a/drums.wav?x=1' }]);
+    expect(outputFiles(['https://r.d/a/bass.mp3', 'nope'])).toEqual([{ name: 'bass.mp3', url: 'https://r.d/a/bass.mp3' }]);
+    expect(outputFiles(null)).toEqual([]);
   });
 });

@@ -53,7 +53,7 @@ describe('readReference', () => {
     const r = await readReference(sample, h, read);
     expect(h.askSeparate).toHaveBeenCalledWith('Kirk - The Clock');
     expect(mockSeparate).toHaveBeenCalledTimes(1);
-    expect(h.onStep).toHaveBeenCalledWith(expect.stringContaining('ElevenLabs trennt'));
+    expect(h.onStep).toHaveBeenCalledWith(expect.stringContaining('trennt die Stems'));
     expect(r.analysis.source).toBe('stems');
   });
 

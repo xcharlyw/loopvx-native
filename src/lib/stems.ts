@@ -12,13 +12,14 @@ import { stemFolder } from './stemNames';
 import { getSession } from './supabase';
 import { serverErrorText } from './driveError';
 import { elevenHeaders } from './elevenKey';
+import { costText, stemEngine, stepLine, type StemStep } from './stemTexts';
 
-export type StemStep = 'upload' | 'separate' | 'download';
+export type { StemStep } from './stemTexts';
 
 const mimeOf = (name: string) => (/\.wav$/i.test(name) ? 'audio/wav' : /\.(aif|aiff)$/i.test(name) ? 'audio/aiff' : /\.flac$/i.test(name) ? 'audio/flac' : /\.m4a$/i.test(name) ? 'audio/mp4' : 'audio/mpeg');
 
 /**
- * Splits a tune into stems: upload to LOOPVX/Stems Export/<tune> in Drive, separation on the server (ElevenLabs, the stems land
+ * Splits a tune into stems: upload to LOOPVX/Stems Export/<tune> in Drive, separation on the server (Demucs or ElevenLabs, see api/stems.ts; the stems land
  * next to the tune in Drive), then every stem into the library folder "Stems Export/<tune>". All stems get the tune's tempo
  * (from the name, else measured on the drums), so they line up when played together.
  */
@@ -72,19 +73,17 @@ export async function separateTune(file: { name: string; data?: ArrayBuffer; dri
   return added;
 }
 
-const STEP_TEXT: Record<StemStep, string> = { upload: 'Lade den Tune in deinen Drive-Ordner …', separate: 'ElevenLabs trennt die Stems (dauert 1–3 Minuten) …', download: 'Lade Stem' };
-
 /** Confirms the credits, separates, opens the stems' folder. */
 async function runSeparation(file: { name: string; data?: ArrayBuffer; driveId?: string }): Promise<void> {
   const tune = tuneName(file.name);
   const ok = await confirmDestructive(
     `„${tune}“ in Stems trennen?`,
-    'ElevenLabs trennt den Tune in Drums, Bass, Synth + FX, Keys, Gitarre und Vocal. Das kostet ElevenLabs-Credits (wie die AI Vocals). Tune und Stems liegen danach auch in Google Drive unter LOOPVX/Stems Export.',
+    `Die KI trennt den Tune in Drums, Bass, Synth + FX, Keys, Gitarre und Vocal. ${costText(await stemEngine())} Tune und Stems liegen danach auch in Google Drive unter LOOPVX/Stems Export.`,
     'Trennen',
   );
   if (!ok) return;
   setState({ panel: 'library', stemStatus: 'Startet …' });
-  const added = await separateTune(file, (step, detail) => setState({ stemStatus: `${STEP_TEXT[step]}${detail ? ` ${detail} …` : ''}` }));
+  const added = await separateTune(file, (step, detail) => setState({ stemStatus: stepLine(step, detail) }));
   setState({ libraryJump: stemFolder(tune) });
   toast(`${added.length} Stems von „${tune}“ in der Library (Stems Export/${tune})`);
 }

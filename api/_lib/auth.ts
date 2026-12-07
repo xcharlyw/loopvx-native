@@ -49,25 +49,23 @@ export function allowedEmails(): string[] {
     .filter(Boolean);
 }
 
-/**
- * Returns an error message, or null when the caller may proceed (answer it with `deniedStatus`). With `{ anyUser: true }`
- * (the caller pays with their own ElevenLabs key) any signed-in user with a verified e-mail passes and `ALLOWED_EMAILS` is not
- * checked. Otherwise the e-mail must be on `ALLOWED_EMAILS`; an empty or unset list denies everyone.
- */
-export async function authorize(req: Request, opts: { anyUser?: boolean } = {}): Promise<string | null> {
+/** Who calls: an error (not signed in, bad key …) or the signed-in user and whether ALLOWED_EMAILS lets them use the server's paid accounts. */
+export type Caller = { error: string } | { email: string; allowed: boolean; reason?: string };
+
+export async function identify(req: Request): Promise<Caller> {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const anon = process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
-  if (!url || !anon) return 'Supabase ist auf dem Server nicht konfiguriert';
+  if (!url || !anon) return { error: 'Supabase ist auf dem Server nicht konfiguriert' };
   const token = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
   const plugin = pluginKey(req);
   let email: string | undefined;
   if (token) {
     const res = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: `Bearer ${token}` } });
-    if (!res.ok) return 'Sitzung ungültig, bitte neu anmelden';
+    if (!res.ok) return { error: 'Sitzung ungültig, bitte neu anmelden' };
     const user = (await res.json()) as { email?: string; email_confirmed_at?: string | null; confirmed_at?: string | null };
     email = user.email;
     // Supabase sets email_confirmed_at once the address is verified (Google sign-in does it at once).
-    if (!user.email_confirmed_at && !user.confirmed_at) return NOT_VERIFIED;
+    if (!user.email_confirmed_at && !user.confirmed_at) return { error: NOT_VERIFIED };
   } else if (plugin) {
     // The Ableton devices sign in with a plugin key made in the app (supabase/plugin.sql): the database trades it for the owner's e-mail.
     const res = await fetch(`${url}/rest/v1/rpc/plugin_email`, {
@@ -76,16 +74,27 @@ export async function authorize(req: Request, opts: { anyUser?: boolean } = {}):
       body: JSON.stringify({ p_token: plugin }),
     });
     email = res.ok ? ((await res.json()) as string | null) ?? undefined : undefined;
-    if (!email) return 'Plugin-Schlüssel ungültig: erstelle in der App einen neuen (Optionen → Ableton-Plugins …)';
-  } else return 'Bitte zuerst anmelden';
-  if (opts.anyUser) return null;
+    if (!email) return { error: 'Plugin-Schlüssel ungültig: erstelle in der App einen neuen (Optionen → Ableton-Plugins …)' };
+  } else return { error: 'Bitte zuerst anmelden' };
   const allowed = allowedEmails();
   if (!allowed.length) {
     console.warn('[auth] ALLOWED_EMAILS is empty or not set: every request to the paid API routes is denied. Set it in the Vercel environment.');
-    return NOT_CONFIGURED;
+    return { email: email ?? '', allowed: false, reason: NOT_CONFIGURED };
   }
-  if (!allowed.includes((email ?? '').trim().toLowerCase())) return NOT_ALLOWED;
-  return null;
+  if (!allowed.includes((email ?? '').trim().toLowerCase())) return { email: email ?? '', allowed: false, reason: NOT_ALLOWED };
+  return { email: email ?? '', allowed: true };
+}
+
+/**
+ * Returns an error message, or null when the caller may proceed (answer it with `deniedStatus`). With `{ anyUser: true }`
+ * (the caller pays with their own ElevenLabs key) any signed-in user with a verified e-mail passes and `ALLOWED_EMAILS` is not
+ * checked. Otherwise the e-mail must be on `ALLOWED_EMAILS`; an empty or unset list denies everyone.
+ */
+export async function authorize(req: Request, opts: { anyUser?: boolean } = {}): Promise<string | null> {
+  const who = await identify(req);
+  if ('error' in who) return who.error;
+  if (opts.anyUser || who.allowed) return null;
+  return who.reason ?? NOT_ALLOWED;
 }
 
 export function text(status: number, message: string): Response {

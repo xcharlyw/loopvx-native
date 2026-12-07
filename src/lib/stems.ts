@@ -12,7 +12,7 @@ import { stemFolder } from './stemNames';
 import { getSession } from './supabase';
 import { serverErrorText } from './driveError';
 import { elevenHeaders } from './elevenKey';
-import { browserCostText, costText, localStepLine, stemEngine, stemModeFor, stepLine, type LocalStep, type StemStep } from './stemTexts';
+import { browserCostText, costText, localStepLine, MAX_LOCAL_MINUTES, minSec, stemEngine, stemModeFor, stepLine, TooLongForBrowser, type LocalStep, type StemStep } from './stemTexts';
 import { cancelLocal, localEnv, separateLocally } from './stemsBrowser';
 import { encodeWav } from '../audio/wav';
 
@@ -137,9 +137,26 @@ async function runSeparation(file: { name: string; data?: ArrayBuffer; driveId?:
   );
   if (!ok) return;
   setState({ panel: 'library', stemStatus: 'Startet …' });
-  const added = local
-    ? await separateTuneLocally(file, (step) => setState({ stemStatus: localStepLine(step) }))
-    : await separateTune(file, (step, detail) => setState({ stemStatus: stepLine(step, detail) }));
+  const onServer = () => separateTune(file, (step, detail) => setState({ stemStatus: stepLine(step, detail) }));
+  let added: Sample[];
+  if (!local) added = await onServer();
+  else {
+    try {
+      added = await separateTuneLocally(file, (step) => setState({ stemStatus: localStepLine(step) }));
+    } catch (e) {
+      if (!(e instanceof TooLongForBrowser)) throw e;
+      // too long for the browser's memory: offer the server (Demucs on Replicate, or ElevenLabs) with the same file
+      setState({ stemStatus: null });
+      const go = await confirmDestructive(
+        `„${tune}“ ist zu lang für den Browser`,
+        `Der Browser trennt Tunes bis ${MAX_LOCAL_MINUTES} Minuten, dieser hat ${minSec(e.durationSec)}. Stattdessen auf dem Server trennen? Dann gibt es 6 Stems (Drums, Bass, Synth + FX, Keys, Gitarre, Vocal). ${costText(await stemEngine())}`,
+        'Auf dem Server trennen',
+      );
+      if (!go) return;
+      setState({ stemStatus: 'Startet …' });
+      added = await onServer();
+    }
+  }
   setState({ libraryJump: stemFolder(tune) });
   toast(`${added.length} Stems von „${tune}“ in der Library (Stems Export/${tune})`);
 }

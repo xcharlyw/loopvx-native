@@ -3,8 +3,8 @@
   "main": "expo-router/entry",
   "version": "1.0.0",
   "dependencies": {
-    "@audio/neural-runtime": "^0.2.1",
-    "@audio/neural-separate": "^0.7.1",
+    "@audio/neural-runtime": "0.2.1",
+    "@audio/neural-separate": "0.7.1",
     "@config-plugins/react-native-webrtc": "^15.0.2",
     "@expo-google-fonts/barlow-condensed": "^0.4.1",
     "@expo-google-fonts/inter": "^0.4.2",

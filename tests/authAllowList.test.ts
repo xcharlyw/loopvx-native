@@ -1,4 +1,4 @@
-import { authorize, deniedStatus, NOT_ALLOWED, NOT_CONFIGURED, NOT_VERIFIED } from '../api/_lib/auth';
+import { authorize, deniedStatus, identify, NOT_ALLOWED, NOT_CONFIGURED, NOT_VERIFIED } from '../api/_lib/auth';
 import { POST as arrange } from '../api/arrange';
 import { POST as lyrics } from '../api/lyrics';
 import { POST as style } from '../api/style';
@@ -38,6 +38,19 @@ describe('ALLOWED_EMAILS allow list', () => {
     }) as unknown as typeof fetch;
     return calls;
   }
+  it('identify tells the signed-in user apart from the allow list', async () => {
+    const req = new Request('http://x', { headers: { Authorization: 'Bearer tok' } });
+    setup('karl@example.com', 'karl@example.com');
+    expect(await identify(req)).toEqual({ email: 'karl@example.com', allowed: true });
+    setup('stranger@example.com', 'karl@example.com');
+    expect(await identify(req)).toEqual({ email: 'stranger@example.com', allowed: false, reason: NOT_ALLOWED });
+    setup('stranger@example.com', '');
+    expect(await identify(req)).toMatchObject({ allowed: false, reason: NOT_CONFIGURED });
+    setup('karl@example.com', 'karl@example.com', false);
+    expect(await identify(req)).toEqual({ error: NOT_VERIFIED });
+    expect(await identify(new Request('http://x'))).toEqual({ error: 'Bitte zuerst anmelden' });
+  });
+
   const req = (url = 'http://x/api/arrange') =>
     new Request(url, { method: 'POST', headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
 
@@ -97,15 +110,20 @@ describe('ALLOWED_EMAILS allow list', () => {
     expect(calls.filter((c) => /generativelanguage|elevenlabs|replicate/.test(c))).toEqual([]);
   });
 
-  it('every api route that calls ElevenLabs or Gemini goes through authorize', () => {
+  it('every api route that calls ElevenLabs or Gemini goes through authorize (or identify + its deny answer)', () => {
     const dir = path.join(__dirname, '..', 'api');
     const paid = fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).filter((f) => /generativelanguage\.googleapis|api\.elevenlabs\.io|api\.replicate\.com/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
     expect(paid.length).toBeGreaterThanOrEqual(7);
     for (const f of paid) {
       const src = fs.readFileSync(path.join(dir, f), 'utf8');
-      expect({ f, guarded: /await authorize\(/.test(src) && /deniedStatus\(denied\)/.test(src) }).toEqual({ f, guarded: true });
-      // the check runs before the first call to the paid host
-      expect(src.indexOf('await authorize(')).toBeLessThan(src.search(/await fetch\(|fetch\(`\$\{(GEMINI|ELEVEN)/));
+      const viaAuthorize = /await authorize\(/.test(src) && /deniedStatus\(denied\)/.test(src);
+      const viaIdentify = /await identify\(req\)/.test(src) && /deniedStatus\(pick\.denied\)/.test(src);
+      expect({ f, guarded: viaAuthorize || viaIdentify }).toEqual({ f, guarded: true });
+      // the check runs before the first call to the paid host (in the POST handler)
+      const post = src.slice(src.indexOf('export async function POST'));
+      const check = viaAuthorize ? post.indexOf('await authorize(') : post.indexOf('await identify(req)');
+      expect(check).toBeGreaterThanOrEqual(0);
+      expect(check).toBeLessThan(post.search(/await fetch\(|fetch\(`\$\{(GEMINI|ELEVEN)|uploadFile\(|elevenStems\(/));
     }
   });
 });

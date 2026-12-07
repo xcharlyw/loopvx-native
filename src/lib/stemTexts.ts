@@ -9,15 +9,30 @@ export const STEP_TEXT: Record<StemStep, string> = { upload: 'Lade den Tune in d
 /** One progress line: the step's text plus what it works on ("Lade Stem Bass …"). */
 export const stepLine = (step: StemStep, detail?: string) => `${STEP_TEXT[step]}${detail ? ` ${detail} …` : ''}`;
 
-let known: StemEngine | null = null;
+/** The answer per own-key state (a key added or removed changes it: a user not on the allow list with an own key pays ElevenLabs). */
+const known = new Map<boolean, StemEngine>();
 
-/** The engine the server separates with (asked once; ElevenLabs when the answer does not come, the careful wording). */
-export async function stemEngine(): Promise<StemEngine> {
-  if (known) return known;
+/** Session token and own ElevenLabs key for the question (loaded lazily: this module is also used by pure tests). */
+async function callerHeaders(): Promise<Record<string, string>> {
   try {
-    const res = await fetch(STEMS_ENDPOINT, { method: 'GET' });
+    const [{ getSession }, { elevenHeaders }] = await Promise.all([import('./supabase'), import('./elevenKey')]);
+    const session = await getSession();
+    return session ? { Authorization: `Bearer ${session.access_token}`, ...(await elevenHeaders()) } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The engine the server separates with for this user (ElevenLabs when the answer does not come: the careful wording). */
+export async function stemEngine(): Promise<StemEngine> {
+  try {
+    const headers = await callerHeaders();
+    const own = 'x-elevenlabs-key' in headers;
+    const cached = known.get(own);
+    if (cached) return cached;
+    const res = await fetch(STEMS_ENDPOINT, { method: 'GET', headers });
     const engine = res.ok ? ((await res.json()) as { engine?: string }).engine : undefined;
-    if (engine === 'demucs' || engine === 'elevenlabs') known = engine;
+    if (engine === 'demucs' || engine === 'elevenlabs') known.set(own, engine);
     return engine === 'demucs' ? 'demucs' : 'elevenlabs';
   } catch {
     return 'elevenlabs';
@@ -39,8 +54,28 @@ export const BROWSER_STEMS: Record<string, string> = { drums: 'Drums', bass: 'Ba
 /** The size of the model file (downloaded once, then kept in the browser's cache). */
 export const MODEL_MB = 13;
 
-/** Longest tune the browser path takes (memory: ~3 GB at 5 minutes on the package's figures). */
-export const MAX_LOCAL_MINUTES = 10;
+/**
+ * Longest tune the browser path takes. The model runs in pieces of CHUNK_SEC, each in a fresh worker (its WebAssembly heap is
+ * freed after every piece, so the ~3 GB peak the package measures does not grow with the tune), but the tune and its 4 stereo
+ * stems stay in the page: about 0.9 GB at 8 minutes (4 stems x 2 channels x 8 min x 44.1 kHz x 4 bytes + the input).
+ */
+export const MAX_LOCAL_MINUTES = 8;
+/** Length of one piece the worker separates (seconds) and how much neighbouring pieces overlap for the crossfade. */
+export const CHUNK_SEC = 60;
+export const CHUNK_OVERLAP_SEC = 4;
+
+/** m:ss of a duration in seconds. */
+export const minSec = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+
+/** A tune longer than MAX_LOCAL_MINUTES: the app offers the server instead. */
+export class TooLongForBrowser extends Error {
+  constructor(readonly durationSec: number) {
+    super(
+      `Der Tune ist ${minSec(durationSec)} lang: der Browser trennt Tunes bis ${MAX_LOCAL_MINUTES} Minuten, sonst reicht der Speicher nicht. Trenne ihn auf dem Server (Library → Stems → „Server“).`,
+    );
+    this.name = 'TooLongForBrowser';
+  }
+}
 
 export interface BrowserEnv {
   web: boolean;
@@ -64,7 +99,7 @@ export const localMinutes = (durationSec: number, gpu: boolean | null) => {
 };
 
 export const browserCostText = (durationSec?: number) =>
-  `Gratis: die Trennung läuft auf deinem Computer im Browser${durationSec ? `, ca. ${localMinutes(durationSec, null)} Minuten` : ''} (beim ersten Mal lädt sie das Modell, ${MODEL_MB} MB). Lass den Tab offen. Es gibt 4 Stems: Drums, Bass, Synth + FX und Vocal.`;
+  `Gratis: die Trennung läuft auf deinem Computer im Browser${durationSec ? `, ca. ${localMinutes(durationSec, null)} Minuten` : ''} (beim ersten Mal lädt sie das Modell, ${MODEL_MB} MB). Lass den Tab offen. Tunes bis ${MAX_LOCAL_MINUTES} Minuten. Es gibt 4 Stems: Drums, Bass, Synth + FX und Vocal.`;
 
 /** Progress of the browser path as one line. */
 export type LocalStep =
@@ -81,7 +116,7 @@ export function localStepLine(step: LocalStep): string {
     case 'download':
       return `Lade das Trenn-Modell (einmalig, ${MODEL_MB} MB)${pct(step.done, step.total)} …`;
     case 'separate':
-      return `Trenne auf deinem Computer${step.device === 'webgpu' ? ' (Grafikkarte)' : step.device === 'wasm' ? ' (Prozessor)' : ''}: ${step.done} / ${step.total || '?'} …`;
+      return `Trenne auf deinem Computer${step.device === 'webgpu' ? ' (Grafikkarte)' : step.device === 'wasm' ? ' (Prozessor)' : ''}${pct(step.done, step.total)} …`;
     case 'save':
       return `Speichere Stem ${step.stem} (Library + Drive) …`;
   }

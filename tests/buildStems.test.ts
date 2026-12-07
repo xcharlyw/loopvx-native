@@ -17,4 +17,19 @@ describe('build-stems', () => {
     }
     for (const f of GLUE) expect(fs.existsSync(path.join(path.dirname(out.out), f))).toBe(true);
   }, 60000);
+
+  it('stops the build on Vercel or in CI when the worker cannot be built, only warns locally', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { buildOrFail } = require('../scripts/build-stems');
+    const broken = () => {
+      throw new Error('Could not resolve "@audio/neural-separate"');
+    };
+    const log = { log: jest.fn(), warn: jest.fn() };
+    expect(() => buildOrFail({ VERCEL: '1' }, broken, log)).toThrow(/stem worker build failed: Could not resolve/);
+    expect(() => buildOrFail({ CI: 'true' }, broken, log)).toThrow(/stem worker build failed/);
+    expect(buildOrFail({}, broken, log)).toBeNull();
+    expect(log.warn).toHaveBeenCalledWith('stem worker not built:', 'Could not resolve "@audio/neural-separate"');
+    const ok = buildOrFail({ VERCEL: '1' }, () => ({ out: 'public/stems/worker.js' }), log);
+    expect(ok).toEqual({ out: 'public/stems/worker.js' });
+  });
 });

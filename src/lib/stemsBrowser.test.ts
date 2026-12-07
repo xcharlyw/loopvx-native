@@ -1,5 +1,6 @@
-import { BROWSER_STEMS, browserCostText, canSeparateLocally, localMinutes, localStepLine, stemModeFor } from './stemTexts';
-import { localErrorText, runWorker } from './stemsBrowser.web';
+import { BROWSER_STEMS, MAX_LOCAL_MINUTES, TooLongForBrowser, browserCostText, canSeparateLocally, localMinutes, localStepLine, stemModeFor } from './stemTexts';
+import { localErrorText, runWorker, separateChannels, separateLocally, type LocalStems } from './stemsBrowser.web';
+import { engine } from '../audio/engine';
 import { stemKindOf } from './referenceArrange';
 import { encodeWav } from '../audio/wav';
 
@@ -19,7 +20,7 @@ describe('engine choice', () => {
     expect(browserCostText(300)).toMatch(/Gratis.*ca\. 5–10 Minuten.*13 MB/);
     expect(localMinutes(300, true)).toBe('5–7');
     expect(localStepLine({ phase: 'download', done: 4, total: 10 })).toMatch(/40 %/);
-    expect(localStepLine({ phase: 'separate', done: 3, total: 31, device: 'webgpu' })).toBe('Trenne auf deinem Computer (Grafikkarte): 3 / 31 …');
+    expect(localStepLine({ phase: 'separate', done: 3, total: 31, device: 'webgpu' })).toBe('Trenne auf deinem Computer (Grafikkarte) 10 % …');
     expect(localErrorText('RangeError: Array buffer allocation failed')).toMatch(/Zu wenig Speicher/);
   });
   it('names the 4 stems so the reference reading and the rebuild find them', () => {
@@ -70,7 +71,7 @@ describe('worker conversation', () => {
     const out = await p;
     expect(out.stems.map((s) => s.stem)).toEqual(['Drums', 'Bass', 'Synth + FX', 'Vocal']);
     expect(out.stems[0].channels[0][0]).toBe(1);
-    expect(steps).toEqual(['Lade das Trenn-Modell (einmalig, 13 MB) 100 % …', 'Trenne auf deinem Computer (Prozessor): 1 / 2 …']);
+    expect(steps).toEqual(['Lade das Trenn-Modell (einmalig, 13 MB) 100 % …', 'Trenne auf deinem Computer (Prozessor) 50 % …']);
     expect(w.terminated).toBe(true);
     // the WAV of a stem is a plain 16-bit stereo file
     const wav = encodeWav({ sampleRate: out.sampleRate, channels: out.stems[0].channels });
@@ -87,5 +88,56 @@ describe('worker conversation', () => {
     ac.abort();
     await expect(q).rejects.toThrow('Abgebrochen.');
     expect(w.terminated).toBe(true);
+  });
+});
+
+describe('separation in pieces', () => {
+  const sr = 100;
+  // a fake worker that "separates" a piece into drums = input and bass = half the input
+  const runs: number[] = [];
+  const fake = async (chs: Float32Array[], rate: number, onStep: (s: never) => void): Promise<LocalStems> => {
+    runs.push(chs[0].length);
+    (onStep as (s: unknown) => void)({ phase: 'separate', done: 1, total: 2, device: 'wasm' });
+    (onStep as (s: unknown) => void)({ phase: 'separate', done: 2, total: 2, device: 'wasm' });
+    return { sampleRate: rate, device: 'wasm', stems: [{ stem: 'Bass', channels: chs.map((c) => c.map((v) => v / 2)) }, { stem: 'Drums', channels: chs.map((c) => c.slice()) }] };
+  };
+
+  it('runs one worker per minute, stitches the stems back seamlessly and counts progress over the whole tune', async () => {
+    runs.length = 0;
+    const total = 150 * sr; // 2:30
+    const left = Float32Array.from({ length: total }, (_, i) => Math.sin(i / 13));
+    const right = Float32Array.from({ length: total }, (_, i) => Math.cos(i / 9));
+    const steps: number[] = [];
+    const out = await separateChannels([left, right], sr, (s) => s.phase === 'separate' && steps.push(s.done / s.total), undefined, fake);
+    expect(runs).toEqual([6000, 6000, 3800]);
+    expect(out.stems.map((s) => s.stem)).toEqual(['Drums', 'Bass']);
+    for (let i = 0; i < total; i += 37) {
+      expect(out.stems[0].channels[0][i]).toBeCloseTo(left[i], 5);
+      expect(out.stems[0].channels[1][i]).toBeCloseTo(right[i], 5);
+      expect(out.stems[1].channels[0][i]).toBeCloseTo(left[i] / 2, 5);
+    }
+    expect(steps[steps.length - 1]).toBe(1);
+    expect(steps.every((v, k) => k === 0 || v >= steps[k - 1])).toBe(true);
+    // the input is not handed over (the page keeps it), pieces are copies
+    expect(left.length).toBe(total);
+  });
+
+  it('stops between pieces when cancelled', async () => {
+    const ac = new AbortController();
+    let n = 0;
+    const p = separateChannels([new Float32Array(200 * sr)], sr, () => undefined, ac.signal, async (chs, rate, onStep, signal) => {
+      n++;
+      ac.abort();
+      return fake(chs, rate, onStep as never);
+    });
+    await expect(p).rejects.toThrow('Abgebrochen.');
+    expect(n).toBe(1);
+  });
+
+  it('refuses a tune over the limit with a message that names the server', async () => {
+    (engine as unknown as { decodePreview: unknown }).decodePreview = async () => ({ duration: MAX_LOCAL_MINUTES * 60 + 5, sampleRate: sr, numberOfChannels: 1, getChannelData: () => new Float32Array(1) });
+    const err = await separateLocally(new ArrayBuffer(4), () => undefined).catch((e) => e);
+    expect(err).toBeInstanceOf(TooLongForBrowser);
+    expect(err.message).toMatch(/8:05 lang.*bis 8 Minuten.*Server/);
   });
 });

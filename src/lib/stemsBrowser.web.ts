@@ -2,7 +2,8 @@
 // scripts/build-stems.js) that runs SCNet (MIT, 13 MB int8 ONNX from Hugging Face, kept in the Cache API) with onnxruntime-web,
 // on the graphics card (WebGPU) where there is one, else on the CPU (WebAssembly, single-threaded: no COOP/COEP headers).
 import { engine } from '../audio/engine';
-import { BROWSER_STEMS, MAX_LOCAL_MINUTES, type LocalStep } from './stemTexts';
+import { chunkPlan, overlapBefore, stitchInto } from './stemChunks';
+import { BROWSER_STEMS, CHUNK_OVERLAP_SEC, CHUNK_SEC, MAX_LOCAL_MINUTES, TooLongForBrowser, type LocalStep } from './stemTexts';
 
 export const WORKER_URL = '/stems/worker.js';
 
@@ -38,10 +39,55 @@ export function cancelLocal() {
 export async function separateLocally(data: ArrayBuffer, onStep: (s: LocalStep) => void, signal?: AbortSignal): Promise<LocalStems> {
   onStep({ phase: 'decode' });
   const buffer = await engine.decodePreview(data.slice(0));
-  if (buffer.duration > MAX_LOCAL_MINUTES * 60) throw new Error(`Der Tune ist länger als ${MAX_LOCAL_MINUTES} Minuten: dafür reicht der Speicher im Browser nicht.`);
-  const ch0 = buffer.getChannelData(0).slice();
-  const channels = [ch0, buffer.numberOfChannels > 1 ? buffer.getChannelData(1).slice() : ch0.slice()];
-  return runWorker(channels, buffer.sampleRate, onStep, signal);
+  if (buffer.duration > MAX_LOCAL_MINUTES * 60) throw new TooLongForBrowser(buffer.duration);
+  const ch0 = buffer.getChannelData(0);
+  const channels = [ch0, buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : ch0];
+  return separateChannels(channels, buffer.sampleRate, onStep, signal);
+}
+
+type Runner = (channels: Float32Array[], sampleRate: number, onStep: (s: LocalStep) => void, signal?: AbortSignal) => Promise<LocalStems>;
+
+/**
+ * Separates the tune in pieces of CHUNK_SEC (CHUNK_OVERLAP_SEC overlap), one fresh worker each: the worker is terminated after
+ * its piece, so the model's WebAssembly memory is freed and the peak stays that of one minute of audio whatever the tune's length.
+ * The pieces' stems are crossfaded into whole-tune buffers; progress counts over all pieces.
+ */
+export async function separateChannels(channels: Float32Array[], sampleRate: number, onStep: (s: LocalStep) => void, signal?: AbortSignal, run: Runner = runWorker): Promise<LocalStems> {
+  const total = channels[0].length;
+  const plan = chunkPlan(total, sampleRate, CHUNK_SEC, CHUNK_OVERLAP_SEC);
+  const whole = new Map<string, Float32Array[]>();
+  let device = '';
+  let rate = sampleRate;
+  for (let i = 0; i < plan.length; i++) {
+    if (signal?.aborted) throw new Error('Abgebrochen.');
+    const { start, end } = plan[i];
+    // copies: the worker takes the buffers over (transferables)
+    const piece = channels.map((c) => c.slice(start, end));
+    const got = await run(
+      piece,
+      sampleRate,
+      (s) => {
+        if (s.phase !== 'separate') return onStep(s);
+        // the whole tune as one count: piece i of n, its own progress inside
+        const frac = s.total > 0 ? s.done / s.total : 0;
+        onStep({ phase: 'separate', done: Math.round((i + frac) * 100), total: plan.length * 100, device: s.device });
+      },
+      signal,
+    );
+    device = got.device || device;
+    rate = got.sampleRate;
+    if (rate !== sampleRate) throw new Error(`Trennung im Browser fehlgeschlagen: Abtastrate ${rate} statt ${sampleRate}.`);
+    const fadeIn = overlapBefore(plan, i);
+    const fadeOut = i + 1 < plan.length ? overlapBefore(plan, i + 1) : 0;
+    for (const { stem, channels: chs } of got.stems) {
+      if (!whole.has(stem)) whole.set(stem, chs.map(() => new Float32Array(total)));
+      const out = whole.get(stem)!;
+      chs.forEach((c, k) => out[k] && stitchInto(out[k], c, start, fadeIn, fadeOut));
+    }
+  }
+  const order = Object.values(BROWSER_STEMS);
+  const stems = order.filter((s) => whole.has(s)).map((stem) => ({ stem, channels: whole.get(stem)! }));
+  return { sampleRate: rate, stems, device };
 }
 
 /** The worker conversation (also used by the tests with a fake Worker). */

@@ -1,6 +1,6 @@
 import { zipSync } from 'fflate';
 import { outputFiles } from '../api/_lib/replicate';
-import { GET, POST, stemLabel } from '../api/stems';
+import { DEMUCS_DEFAULT, GET, POST, stemLabel } from '../api/stems';
 
 describe('stem labels', () => {
   it('names the six ElevenLabs stems in German', () => {
@@ -99,7 +99,10 @@ describe('POST /api/stems', () => {
       expect(stems.find((x) => x.stem === 'Vocal')!.name).toBe('My Tune 155 BPM - Vocal.mp3');
       const run = calls.find((c) => c.url === 'https://api.replicate.com/v1/predictions')!;
       expect((run.init!.headers as Record<string, string>).Authorization).toBe('Bearer r8-tok');
-      expect(JSON.parse(String(run.init!.body))).toEqual({ version: 'v123', input: { audio: 'https://api.replicate.com/v1/files/f1', model: 'htdemucs_6s', output_format: 'mp3' } });
+      // the pinned version, without asking Replicate for the latest one
+      expect(DEMUCS_DEFAULT).toMatch(/^ryan5453\/demucs:[0-9a-f]{64}$/);
+      expect(JSON.parse(String(run.init!.body))).toEqual({ version: DEMUCS_DEFAULT.split(':')[1], input: { audio: 'https://api.replicate.com/v1/files/f1', model: 'htdemucs_6s', output_format: 'mp3' } });
+      expect(calls.some((c) => c.url.includes('/models/'))).toBe(false);
       expect(calls.some((c) => c.url.includes('elevenlabs'))).toBe(false);
     });
 
@@ -121,18 +124,44 @@ describe('POST /api/stems', () => {
       expect(await res.text()).toContain('CUDA out of memory');
     });
 
-    it('needs no ElevenLabs key but keeps the allowed-users list', async () => {
-      replicate(['succeeded']);
+    const ownKey = (body: unknown) => new Request('http://x/api/stems', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok', 'x-elevenlabs-key': 'own-key-123456789' }, body: JSON.stringify(body) });
+
+    it('a user not on the list who brings an own ElevenLabs key separates with ElevenLabs on that key (no 403, no Replicate)', async () => {
+      const calls = replicate(['succeeded']);
       process.env.ALLOWED_EMAILS = 'someone@else.com';
-      const res = await POST(new Request('http://x/api/stems', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok', 'x-elevenlabs-key': 'own-key-123456789' }, body: JSON.stringify(ok) }));
-      expect(res.status).toBe(403);
+      const res = await POST(ownKey(ok));
+      expect(res.status).toBe(200);
+      const { stems, engine } = (await res.json()) as { stems: { stem: string }[]; engine: string };
+      expect(engine).toBe('elevenlabs');
+      expect(stems.map((x) => x.stem).sort()).toEqual(['Drums', 'Synth + FX', 'Vocal']);
+      const sep = calls.find((c) => c.url.endsWith('/stem-separation'))!;
+      expect((sep.init!.headers as Record<string, string>)['xi-api-key']).toBe('own-key-123456789');
+      expect(calls.some((c) => c.url.includes('replicate.com'))).toBe(false);
     });
 
-    it('says which engine runs', async () => {
-      process.env.REPLICATE_API_TOKEN = 'r8';
-      expect(await GET().json()).toEqual({ engine: 'demucs' });
+    it('a user not on the list without an own key is still refused', async () => {
+      const calls = replicate(['succeeded']);
+      process.env.ALLOWED_EMAILS = 'someone@else.com';
+      const res = await POST(request(ok));
+      expect(res.status).toBe(403);
+      expect(calls.some((c) => c.url.includes('replicate.com') || c.url.endsWith('/stem-separation'))).toBe(false);
+    });
+
+    it('an allowed user runs Demucs even with an own key (no ElevenLabs credits spent)', async () => {
+      const calls = replicate(['succeeded']);
+      const res = await POST(ownKey(ok));
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { engine: string }).engine).toBe('demucs');
+      expect(calls.some((c) => c.url.endsWith('/stem-separation'))).toBe(false);
+    });
+
+    it('says which engine runs, per caller when signed in', async () => {
+      replicate(['succeeded']);
+      expect(await (await GET()).json()).toEqual({ engine: 'demucs' });
+      process.env.ALLOWED_EMAILS = 'someone@else.com';
+      expect(await (await GET(new Request('http://x/api/stems', { headers: { Authorization: 'Bearer tok', 'x-elevenlabs-key': 'own-key-123456789' } }))).json()).toEqual({ engine: 'elevenlabs' });
       delete process.env.REPLICATE_API_TOKEN;
-      expect(await GET().json()).toEqual({ engine: 'elevenlabs' });
+      expect(await (await GET()).json()).toEqual({ engine: 'elevenlabs' });
     });
   });
 });

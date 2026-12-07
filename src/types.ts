@@ -146,6 +146,15 @@ export interface SynthSettings {
   /** LFO on the cutoff, tempo-synced: `lfoRate` cycles per bar, `lfoDepth` 0..1 of the cutoff. */
   lfoRate?: number;
   lfoDepth?: number;
+  /**
+   * Which engine plays the oscillator synth: 'classic' (default: Web Audio nodes) or 'dsp' (the new engine, `audio/dsp/`:
+   * an AudioWorklet that renders the same recipe sample by sample, band-limited, plus the drive). Web only for now; where the
+   * new engine is not available the classic one plays.
+   */
+  engine?: 'classic' | 'dsp';
+  /** Drive after the filter (new engine only): 0..1 = 0..30 dB into the curve, peaks kept; `driveMode` soft (tanh) / hard (clip) / fold. */
+  drive?: number;
+  driveMode?: 'soft' | 'hard' | 'fold';
 }
 
 export type OscWave = 'sawtooth' | 'square' | 'sine' | 'triangle';

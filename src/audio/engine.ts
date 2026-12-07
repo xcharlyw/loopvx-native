@@ -28,6 +28,8 @@ import { preparePageAudio } from './pageAudio';
 import { kickLayerPlan, kickSampleIds } from './kickbuilder';
 import { adsrPoints, glideSources, glideTime, isBipolar, lowNoiseRms, kickSweep, morphRange, noiseSamples, noteHold, pitchRate, planVoice, slicePlan, voicePeak, type OscPart } from './synth';
 import { tableSpectrum } from './wavetables';
+import { loadDsp, startDspVoice } from './dsp/dspVoice';
+import { usesDsp } from './dsp/spec';
 import { beatsInWindow, clipEnvelope, clipGainAt, dbToGain, loopEndSeconds, nextBoundary, planClip, planPreview, projectEndBars, sampleLengthBars, secondsPerBar, warpRate } from './timing';
 
 type AnyContext = BaseAudioContext;
@@ -512,7 +514,14 @@ function startSynthVoice(
   bpm: number,
   fromPitch?: number,
 ): Voice | null {
-  if (isOscWave(synth.wave)) return startOscVoice(ctx, synth, pitch, level, when, hold, bpm, dest, fromPitch);
+  if (isOscWave(synth.wave)) {
+    if (usesDsp(synth)) {
+      // The new engine (AudioWorklet); the classic one plays while it is not loaded in this context or not available.
+      const v = startDspVoice(ctx, synth, pitch, level, when, hold, bpm, dest, fromPitch);
+      if (v) return new SynthVoice([v], v.lead);
+    }
+    return startOscVoice(ctx, synth, pitch, level, when, hold, bpm, dest, fromPitch);
+  }
   if (synth.wave === 'kit909') return startKitVoice(ctx, synth, pitch, level, when, dest);
   if (synth.wave === 'kickbuilder') return startKickBuilderVoice(ctx, synth, level, when, dest, buffers);
   let osc: AudioBufferSourceNode | OscillatorNode;
@@ -749,6 +758,7 @@ export class AudioEngine {
       limiter.output.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
       this.mix = new MixGraph(this.ctx, this.master);
+      void loadDsp(this.ctx); // the new synth engine's worklet, ready before the first note in most cases
     }
     return this.ctx;
   }
@@ -1431,6 +1441,8 @@ export class AudioEngine {
     const off = new OfflineAudioContext(2, Math.ceil((seconds + lead) * sampleRate) + sampleRate, sampleRate);
     const limiter = createLimiter(off);
     limiter.output.connect(off.destination);
+    // The new synth engine must be in the offline context before its first note is scheduled.
+    if (project.tracks.some((t) => usesDsp(trackSynth(t)))) await loadDsp(off);
     const mix = new MixGraph(off, limiter.input);
     mix.apply(project, false);
     mix.schedulePump(project, lead, region.from, region.to);

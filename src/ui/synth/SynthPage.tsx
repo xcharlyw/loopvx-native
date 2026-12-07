@@ -13,7 +13,7 @@ import { SERUM, Tint, alpha, useTint } from './tint';
 
 // The synth page, laid out like Serum 2 (Karl's favourite synth) with only the controls that matter. A wide window shows it as one plugin
 // screen: SUB | OSC A | OSC B | NOISE | FILTER on top (each oscillator with Serum's 3D wavetable view, its source bar and number boxes),
-// below them ENV | LFO | VOICING; the mod matrix is its own page (the MATRIX tab of the header). Narrower windows stack the same panels,
+// below them ENV | LFO | ENGINE (engine ALT / NEU, glide, drive); the mod matrix is its own page (the MATRIX tab of the header). Narrower windows stack the same panels,
 // a phone switches between OSC / FILTER / MOD. Modulated knobs (cutoff, resonance, wavetable positions) carry a white ring showing the sweep.
 
 /** Every knob of this page wears the plugin skin. */
@@ -35,6 +35,11 @@ const FILTERS: { type: NonNullable<SynthSettings['filterType']>; label: string }
   { type: 'bandpass', label: 'BP' },
 ];
 const ENV2 = { attack: 0.01, decay: 0.4, sustain: 0, release: 0.2 };
+const DRIVES: { mode: NonNullable<SynthSettings['driveMode']>; label: string }[] = [
+  { mode: 'soft', label: 'SOFT' },
+  { mode: 'hard', label: 'HART' },
+  { mode: 'fold', label: 'FOLD' },
+];
 const SOURCE_NAMES: Record<ModSource, string> = { lfo1: 'LFO 1', lfo2: 'LFO 2', env2: 'ENV 2' };
 /** Each mod source keeps one colour in the matrix, so a row reads at a glance. */
 const SOURCE_COLORS: Record<ModSource, string> = { env2: SERUM.blue, lfo1: '#a98ff5', lfo2: '#f0a55c' };
@@ -223,11 +228,11 @@ export function SynthPage({ synth, width, page = 'osc', section, set, setB, setM
   const mods = synth.mods ?? [];
   const uses = (src: ModSource) => mods.some((m) => m.source === src);
 
-  // Widths. rack: SUB | OSC A | OSC B | NOISE | FILTER, then ENV | LFO | VOICING. columns: OSC A | OSC B, SUB | NOISE | FILTER,
-  // ENV | LFO | VOICING. tabs: everything at the full width.
+  // Widths. rack: SUB | OSC A | OSC B | NOISE | FILTER, then ENV | LFO | ENGINE. columns: OSC A | OSC B, SUB | NOISE | FILTER,
+  // ENV | LFO | ENGINE. tabs: everything at the full width.
   const SUB_W = 84;
   const NOISE_W = 96;
-  const VOICE_W = 116;
+  const VOICE_W = 150;
   const rack = layout === 'rack';
   const grow = layout !== 'tabs';
   const oscRest = width - SUB_W - NOISE_W - 4 * GAP;
@@ -418,14 +423,36 @@ export function SynthPage({ synth, width, page = 'osc', section, set, setB, setM
     </Panel>
   );
   const glideOn = (synth.glide ?? 0) > 0;
+  const dsp = synth.engine === 'dsp';
   const voicing = (
-    <Panel title="VOICING" style={grow ? { width: VOICE_W } : undefined}>
+    <Panel
+      title="ENGINE"
+      on={dsp}
+      style={grow ? { width: VOICE_W } : undefined}
+      right={
+        <View style={s.seg}>
+          <Seg label="ALT" on={!dsp} onPress={() => set({ engine: undefined })} a11y="Klassische Engine" />
+          <Seg label="NEU" on={dsp} onPress={() => set({ engine: 'dsp' })} a11y="Neue Engine (Web)" />
+        </View>
+      }
+    >
       <View style={grow ? s.column : s.voiceLine}>
         <View style={[s.tagBox, glideOn && s.tagOn]}>
           <Txt style={[s.tagText, glideOn && { color: SERUM.inset }]}>LEGATO</Txt>
         </View>
         <Knob label="Porta" value={synth.glide ?? 0} min={0} max={0.5} step={0.005} reset={0} format={(v) => (v ? SECOND(v) : 'Aus')} onChange={(v) => set({ glide: v || undefined })} />
-        <Txt style={[s.hint, grow && { textAlign: 'center' }]}>Überlappende Noten gleiten.</Txt>
+        {dsp ? (
+          <>
+            <Knob label="Drive" value={synth.drive ?? 0} min={0} max={1} reset={0} format={(v) => (v ? `${Math.round(v * 30)} dB` : 'Aus')} onChange={(v) => set({ drive: Math.round(v * 100) / 100 || undefined })} />
+            <View style={s.seg}>
+              {DRIVES.map((d) => (
+                <Seg key={d.mode} label={d.label} on={(synth.driveMode ?? 'soft') === d.mode} onPress={() => set({ driveMode: d.mode === 'soft' ? undefined : d.mode })} a11y={`Drive ${d.label}`} />
+              ))}
+            </View>
+          </>
+        ) : (
+          <Txt style={[s.hint, grow && { textAlign: 'center' }]}>NEU: sauberere Höhen und Drive (Web).</Txt>
+        )}
       </View>
     </Panel>
   );

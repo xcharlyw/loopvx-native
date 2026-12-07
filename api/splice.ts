@@ -1,7 +1,7 @@
 // Vercel Function: LOOPVX's connection to Splice (search the catalog, download sounds into the library).
 // One POST endpoint with an `action`; see api/_lib/splice.ts for what happens behind each one. The caller must be
 // signed in to LOOPVX (and on ALLOWED_EMAILS); the user's Splice tokens come with each request from their device.
-import { authorize, text } from './_lib/auth';
+import { authorize, deniedStatus, text } from './_lib/auth';
 import { SpliceError, allowedDownloadHost, callTool, exchangeCode, extractDownloadUrl, refreshTokens, startLogin } from './_lib/splice';
 
 const str = (v: unknown, max = 2000) => (typeof v === 'string' && v.length <= max ? v : undefined);
@@ -9,7 +9,7 @@ const int = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.
 
 export async function POST(req: Request): Promise<Response> {
   const denied = await authorize(req);
-  if (denied) return text(401, denied);
+  if (denied) return text(deniedStatus(denied), denied);
 
   let body: Record<string, unknown>;
   try {

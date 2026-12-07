@@ -1,7 +1,7 @@
 // Vercel Function: endless lyric / hook ideas for AI vocals with Gemini.
 // The key (GEMINI_API_KEY) stays on the server; callers must be signed-in LOOPVX users (see _lib/auth.ts).
 import { DEFAULT_MODEL, FALLBACK_MODEL, extractJson, googleMessage } from './arrange';
-import { authorize, text } from './_lib/auth';
+import { authorize, deniedStatus, text } from './_lib/auth';
 import { rhymeScheme, rhymeScore } from './_lib/rhyme';
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -130,7 +130,7 @@ export async function POST(req: Request): Promise<Response> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return text(500, 'GEMINI_API_KEY fehlt auf dem Server (Vercel → Settings → Environment Variables)');
   const denied = await authorize(req);
-  if (denied) return text(401, denied);
+  if (denied) return text(deniedStatus(denied), denied);
 
   let body: Body;
   try {

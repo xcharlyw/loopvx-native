@@ -1,7 +1,7 @@
 // Vercel Function: voice cloning with ElevenLabs Instant Voice Cloning.
 // POST multipart (name, file, consent=1) creates a voice from the uploaded recording and returns { voiceId, name };
 // POST JSON { action: 'delete', voiceId } removes it, { action: 'list' } lists the voices of the account (ready-made ones too). The API key stays on the server; callers need a Supabase session.
-import { authorize, elevenAccess, NO_ELEVEN_KEY, text } from './_lib/auth';
+import { authorize, deniedStatus, elevenAccess, NO_ELEVEN_KEY, text } from './_lib/auth';
 
 const ELEVEN = 'https://api.elevenlabs.io/v1';
 /** Vercel Functions accept at most ~4.5 MB per request. */
@@ -37,7 +37,7 @@ export async function POST(req: Request): Promise<Response> {
   const { apiKey, own } = elevenAccess(req);
   if (!apiKey) return text(400, NO_ELEVEN_KEY);
   const denied = await authorize(req, { anyUser: own });
-  if (denied) return text(401, denied);
+  if (denied) return text(deniedStatus(denied), denied);
 
   if ((req.headers.get('content-type') ?? '').includes('application/json')) {
     const body = (await req.json().catch(() => ({}))) as { action?: string; voiceId?: string };

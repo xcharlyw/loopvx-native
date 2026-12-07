@@ -3,7 +3,7 @@
 // reachable, the caller must be a signed-in LOOPVX user, and the Google token travels along in X-Drive-Token (nothing is stored here).
 // The answer is always HTTP 200 with Google's status in X-Drive-Status, so a 308 (resumable upload) or a 4xx reaches the app unchanged.
 // Vercel limits a request and an answer to 4.5 MB: the app sends and fetches big files in chunks.
-import { authorize, text } from './_lib/auth';
+import { authorize, deniedStatus, text } from './_lib/auth';
 
 const HOST = 'www.googleapis.com';
 const PATHS = ['/drive/v3/', '/upload/drive/v3/'];
@@ -23,7 +23,7 @@ export function allowedTarget(raw: string): URL | null {
 
 export async function POST(req: Request): Promise<Response> {
   const denied = await authorize(req);
-  if (denied) return text(401, denied);
+  if (denied) return text(deniedStatus(denied), denied);
 
   const target = allowedTarget(req.headers.get('x-drive-url') ?? '');
   if (!target) return text(400, 'Nur Google Drive ist erlaubt');

@@ -12,11 +12,11 @@ describe('POST /api/voice', () => {
     process.env.ELEVENLABS_API_KEY = 'el-key';
     process.env.SUPABASE_URL = 'https://sb.example';
     process.env.SUPABASE_ANON_KEY = 'anon';
-    process.env.ALLOWED_EMAILS = '';
+    process.env.ALLOWED_EMAILS = 'karl@example.com,k@x.com';
     const calls: { url: string; init?: RequestInit }[] = [];
     globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com' }));
+      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' }));
       if (url.endsWith('/v1/voices/add')) return new Response(JSON.stringify({ voice_id: 'voice_new123' }));
       if (url.includes('/v1/voices/')) return new Response('{}');
       return new Response('nope', { status: 404 });
@@ -64,7 +64,7 @@ describe('POST /api/voice', () => {
   it('lists the voices of the account with a short description', async () => {
     setup();
     (globalThis.fetch as jest.Mock).mockImplementation(async (url: string) => {
-      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'k@x.com' }));
+      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'k@x.com', email_confirmed_at: '2026-01-01T00:00:00Z' }));
       if (url.endsWith('/v1/voices')) {
         return new Response(
           JSON.stringify({
@@ -86,7 +86,7 @@ describe('POST /api/voice', () => {
   it('explains a missing voices_write permission', async () => {
     setup();
     (globalThis.fetch as jest.Mock).mockImplementation(async (url: string) => {
-      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'k@x.com' }));
+      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'k@x.com', email_confirmed_at: '2026-01-01T00:00:00Z' }));
       return new Response('{"detail":{"status":"missing_permissions","message":"missing the permission voices_write"}}', { status: 401 });
     });
     const res = await POST(upload({ name: 'X', consent: '1' }));

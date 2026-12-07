@@ -24,7 +24,7 @@ describe('POST /api/drive-token', () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com' }));
+      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' }));
       if (url === 'https://oauth2.googleapis.com/token') return new Response(JSON.stringify(google.body), { status: google.status ?? 200 });
       return new Response('not found', { status: 404 });
     }) as unknown as typeof fetch;
@@ -51,7 +51,7 @@ describe('POST /api/drive-token', () => {
   it('rejects users that are not on the allow list without calling Google', async () => {
     const calls = setup({ body: {} }, 'someone@else.com');
     const res = await POST(request({ refreshToken: '1//r' }));
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
     expect(calls.some((c) => c.url.includes('oauth2'))).toBe(false);
   });
 

@@ -22,12 +22,12 @@ describe('POST /api/stems', () => {
     process.env.ELEVENLABS_API_KEY = 'el-key';
     process.env.SUPABASE_URL = 'https://sb.example';
     process.env.SUPABASE_ANON_KEY = 'anon';
-    process.env.ALLOWED_EMAILS = '';
+    process.env.ALLOWED_EMAILS = 'karl@example.com,k@x.com';
     const calls: { url: string; init?: RequestInit }[] = [];
     let n = 0;
     globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com' }));
+      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' }));
       if (url.includes('/drive/v3/files/tuneFileId123?alt=media')) return new Response(new Uint8Array([1, 2, 3, 4]), { headers: { 'content-type': 'audio/wav' } });
       if (url.endsWith('/v1/music/stem-separation')) return new Response(zipSync({ 'drums.mp3': new Uint8Array([1]), 'vocals.mp3': new Uint8Array([2, 2]), 'other.mp3': new Uint8Array([3]) }));
       if (url.includes('uploadType=resumable')) return new Response('', { headers: { location: `https://upload.example/session/${++n}` } });

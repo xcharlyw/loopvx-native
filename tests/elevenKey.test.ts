@@ -21,7 +21,7 @@ describe('per-user ElevenLabs key', () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email }));
+      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email, email_confirmed_at: '2026-01-01T00:00:00Z' }));
       if (url.endsWith('/v1/voices')) return new Response(JSON.stringify({ voices: [] }));
       return new Response('nope', { status: 404 });
     }) as unknown as typeof fetch;
@@ -51,7 +51,7 @@ describe('per-user ElevenLabs key', () => {
   it('keeps the allow list for the server key', async () => {
     const calls = setup();
     const res = await voice(req());
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
     expect(calls.some((c) => c.url.includes('elevenlabs'))).toBe(false);
   });
 

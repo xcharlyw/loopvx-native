@@ -1,7 +1,7 @@
 // Vercel Function: trades the user's Google refresh token for a short-lived Drive access token.
 // Refreshing needs the OAuth client secret, which must never reach the app, so it lives here
 // (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET: the same Google client the Supabase login uses).
-import { authorize, text } from './_lib/auth';
+import { authorize, deniedStatus, text } from './_lib/auth';
 
 export async function POST(req: Request): Promise<Response> {
   // trim: a pasted secret often carries a trailing newline or space, which Google answers with invalid_client
@@ -9,7 +9,7 @@ export async function POST(req: Request): Promise<Response> {
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
   if (!clientId || !clientSecret) return text(500, 'Google Drive ist auf dem Server nicht eingerichtet (GOOGLE_CLIENT_ID/SECRET fehlen)');
   const denied = await authorize(req);
-  if (denied) return text(401, denied);
+  if (denied) return text(deniedStatus(denied), denied);
 
   let refreshToken: string | undefined;
   try {

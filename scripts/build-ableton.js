@@ -454,16 +454,16 @@ function windowPatcher() {
 
 
 // ---------- LOOPVX Session Notes (Karl: "a note taking feature, and an extra Max for Live plugin") ----------
-// A production checklist: DRUMS | BASS | SYNTHS | VOCALS | FX, 8 rows each (a checkbox and a text), project info (PROJECT, BPM from Live, KEY,
+// A production checklist: DRUMS | BASS | SYNTHS | VOCALS | FX, 8 rows each (a fixed number 1-8 and a text), project info (PROJECT, BPM from Live, KEY,
 // GENRE, DATE), six skins. The data lives in ableton/src/session-notes.js; this only lays the widgets out. Two views of one model:
 // the compact device in the chain (346 x 169 px) and the big window (a floating subpatcher, 1300 x 540 px).
 const SN = require(path.join(SRC, 'session-notes.js'));
-const SN_SKIN = SN.SKINS[0]; // the first skin's colours are the ones the widgets are saved with, the script repaints on load
+const SN_SKIN = SN.SKINS[1]; // Dark Chrome (the default skin): its colours are the ones the widgets are saved with, the script repaints on load
 const SN_GEOM = [
   // compact: five columns of 66 px next to each other, 8 rows of 15 px
-  { col: (c) => 4 + c * 68, colW: 66, headY: 3, headH: 13, row: (r) => 20 + r * 15, rowH: 15, box: 9, boxDx: 1, boxDy: 3, editDx: 12, editDy: 1, editW: 53, editH: 13, font: 8, headFont: 9 },
+  { col: (c) => 4 + c * 68, colW: 66, headY: 3, headH: 13, row: (r) => 20 + r * 15, rowH: 15, box: 11, boxDx: 0, boxDy: 1, editDx: 12, editDy: 1, editW: 53, editH: 13, font: 8, headFont: 9, numFont: 7 },
   // expanded: five cards of 240 px, 8 rows of 37 px
-  { col: (c) => 26 + c * 252, colW: 240, headY: 98, headH: 24, row: (r) => 140 + r * 37, rowH: 37, box: 16, boxDx: 14, boxDy: 10, editDx: 38, editDy: 7, editW: 190, editH: 22, font: 12, headFont: 16 },
+  { col: (c) => 26 + c * 252, colW: 240, headY: 98, headH: 24, row: (r) => 140 + r * 37, rowH: 37, box: 24, boxDx: 10, boxDy: 5, editDx: 38, editDy: 4, editW: 192, editH: 29, font: 15, headFont: 21, numFont: 16 },
 ];
 
 /** The checklist widgets of one view, wired to `to` (the js object, or the window's outlet). */
@@ -484,12 +484,9 @@ function notesWidgets(p, v, to) {
     for (let r = 0; r < SN.ROWS; r++) {
       const y = g.row(r);
       p.obj(nm('s', c, r), null, pat(c, 1 + r), 1, 0, 'panel', [x + (v ? 12 : 1), y + g.rowH - 1, g.colW - (v ? 24 : 2), 1], { bgfillcolor: color(SN_SKIN.sep), background: 1, border: 0, rounded: 0, varname: nm('s', c, r) });
-      p.obj(nm('k', c, r), null, pat(c, 12 + r), 1, 1, 'toggle', [x + g.boxDx, y + g.boxDy, g.box, g.box], { bgcolor: SN_SKIN.box, checkedcolor: SN_SKIN.check, varname: nm('k', c, r), hint: `${SN.CATS[c]} ${r + 1}` });
-      p.obj(nm('t', c, r), null, pat(c, 24 + r), 1, 4, 'textedit', [x + g.editDx, y + g.editDy, g.editW, g.editH], { keymode: 0, wordwrap: 0, outputmode: 1, fontsize: g.font, fontname: 'Arial', border: 0, rounded: 0, bgcolor: SN_SKIN.edit, textcolor: SN_SKIN.text, text: SN.EXAMPLES[c][r], varname: nm('t', c, r), hint: SN.EXAMPLES[c][r] });
-      const pk = p.obj(`pk${v}_${c}_${r}`, `prepend check ${v} ${c} ${r}`, [pat(c, 36 + r)[0], pat(c, 36 + r)[1], 150, 22]);
+      p.comment(nm('n', c, r), String(r + 1), [x + g.boxDx, y + g.boxDy, g.box, g.box], { fontsize: g.numFont, fontname: 'Arial', fontface: 1, textcolor: SN_SKIN.text, textjustification: 1, varname: nm('n', c, r) }); // a fixed row number, no checkbox
+      p.obj(nm('t', c, r), null, pat(c, 24 + r), 1, 4, 'textedit', [x + g.editDx, y + g.editDy, g.editW, g.editH], { keymode: 0, wordwrap: 0, outputmode: 1, fontsize: g.font, fontname: 'Arial', border: 0, rounded: 0, bgcolor: SN_SKIN.edit, textcolor: SN_SKIN.text, varname: nm('t', c, r), hint: `${SN.CATS[c]} ${r + 1}` });
       const pt = p.obj(`pt${v}_${c}_${r}`, `prepend task ${v} ${c} ${r}`, [pat(c, 48 + r)[0], pat(c, 48 + r)[1], 150, 22]);
-      p.wire(nm('k', c, r), pk);
-      p.wire(pk, to);
       p.wire(nm('t', c, r), pt);
       p.wire(pt, to);
     }
@@ -533,12 +530,9 @@ function notesWindow() {
     w.wire(`e_i_${id}`, `e_ip_${id}`);
     w.wire(`e_ip_${id}`, 'out');
   }
-  label('e_prog', '0 / 40', [1030, 468, 100, 20], { fontsize: 14 });
-  label('e_l_prog', 'DONE', [1030, 452, 100, 12], { fontsize: 8 });
-  notesButton(w, 'e_b_checks', 'ALLE HÄKCHEN LÖSCHEN', [30, 504, 210, 22], 'checks', 'out', 40);
-  notesButton(w, 'e_b_tasks', 'ALLE AUFGABEN LÖSCHEN', [250, 504, 210, 22], 'tasks', 'out', 80);
-  notesButton(w, 'e_b_info', 'INFOS ZURÜCKSETZEN', [470, 504, 210, 22], 'info', 'out', 120);
-  label('e_hint', 'Enter bestätigt eine Aufgabe · die Reset-Knöpfe fragen einmal nach · alles wird mit dem Live-Set gespeichert', [700, 508, 580, 14], { fontsize: 9, fontface: 0 });
+  notesButton(w, 'e_b_tasks', 'CLEAR ALL TASKS', [30, 504, 210, 22], 'tasks', 'out', 80);
+  notesButton(w, 'e_b_info', 'RESET INFO', [250, 504, 210, 22], 'info', 'out', 120);
+  label('e_hint', 'Enter confirms a task · the clear buttons ask once · everything is saved with the Live set', [700, 508, 580, 14], { fontsize: 9, fontface: 0 });
   return {
     fileversion: 1,
     appversion: { major: 9, minor: 1, revision: 5, architecture: 'x64', modernui: 1 },
@@ -581,10 +575,9 @@ function sessionNotesDevice() {
   p.wire('pctl', 'win', 0, 0);
   p.wire('win', 'snjs', 0, 0);
   notesWidgets(p, 0, 'snjs');
-  notesButton(p, 'c_b_expand', '⤢ GROSS', [4, 146, 64, 18], 'expand', 'snjs', 0);
+  notesButton(p, 'c_b_expand', '⤢ WINDOW', [4, 146, 64, 18], 'expand', 'snjs', 0);
   p.obj('c_stripe', null, [20, 700, 100, 4], 1, 0, 'panel', [4, 143, 338, 1], { bgfillcolor: { type: 'color', color: SN_SKIN.accent }, background: 1, border: 0, rounded: 0, varname: 'c_stripe' });
   p.comment('c_bpm', 'BPM –', [74, 147, 72, 14], { fontsize: 9, fontname: 'Arial', fontface: 1, textcolor: SN_SKIN.text, varname: 'c_bpm' });
-  p.comment('c_prog', '0 / 40', [150, 147, 56, 14], { fontsize: 9, fontname: 'Arial', fontface: 1, textcolor: SN_SKIN.text, varname: 'c_prog' });
   p.comment('c_brand', 'LOOPVX SESSION NOTES', [210, 147, 134, 14], { fontsize: 8, fontname: 'Arial', fontface: 1, textcolor: SN_SKIN.text, textjustification: 2, varname: 'c_brand' });
   return finish(p, 346);
 }
@@ -709,20 +702,20 @@ Vorlagen, Texte), das kleine Gerät und das Fenster zeigen dasselbe.
 LOOPVX Session Notes (zweites Gerät, eigene Checkliste)
 -------------------------------------------------------
 "LOOPVX Session Notes.amxd" ist eine kleine Produktions-Checkliste für Live, unabhängig von der Bridge
-(kein Schlüssel, kein Internet): fünf Spalten DRUMS | BASS | SYNTHS | VOCALS | FX mit je 8 Zeilen (Häkchen und
+(kein Schlüssel, kein Internet): fünf Spalten DRUMS | BASS | SYNTHS | VOCALS | FX mit je 8 Zeilen (feste Nummer 1–8 und
 Text), unten PROJECT, BPM (kommt automatisch von Live), KEY, GENRE, DATE. Als Audio-Effekt auf irgendeine Spur
 ziehen (er lässt das Audio unverändert durch und rechnet nichts).
   Klein    das Gerät in der Kette (346 x 169 px): alle 40 Zeilen auf einmal. Lange Aufgaben sind links bündig
            abgeschnitten angezeigt, aber komplett gespeichert: Maus drauf (Live-Infobereich) zeigt den ganzen
            Text, in das Feld klicken zeigt ihn zum Bearbeiten. Enter oder Tab übernimmt eine Aufgabe.
-  Groß     "⤢ GROSS" öffnet das große Fenster (1300 x 540 px, frei verschiebbar) mit Kopfzeile, Fußzeile,
+  Groß     "⤢ WINDOW" öffnet das große Fenster (öffnet sich beim Laden von selbst) (1300 x 540 px, frei verschiebbar) mit Kopfzeile, Fußzeile,
            Skin-Auswahl und den drei Reset-Knöpfen. "COMPACT" im Fenster schließt es wieder. Beide
            Ansichten zeigen dieselben Daten.
-  Skins    CHROME LIME (Standard), DARK CHROME, BLACKOUT, TITANIUM, LIME CYBER, PURE SILVER: nur Farben,
+  Skins    DARK CHROME (Standard), CHROME LIME, BLACKOUT, TITANIUM, LIME CYBER, PURE SILVER: nur Farben,
            alles andere bleibt, nichts geht beim Wechseln verloren.
-  Reset    "Alle Häkchen löschen", "Alle Aufgaben löschen", "Infos zurücksetzen": jeder Knopf fragt einmal
-           nach ("SICHER? NOCHMAL KLICKEN", drei Sekunden Zeit), dann erst wird gelöscht.
-  Speichern  Alles (40 Aufgaben, 40 Häkchen, Infos, Skin, Ansicht) wird mit dem Live-Set gespeichert und beim
+  Reset    "CLEAR ALL TASKS", "RESET INFO": jeder Knopf fragt einmal
+           nach ("SURE? CLICK AGAIN", drei Sekunden Zeit), dann erst wird gelöscht.
+  Speichern  Alles (40 Aufgaben, Infos, Skin, Ansicht) wird mit dem Live-Set gespeichert und beim
            Öffnen wiederhergestellt. Die Daten stehen in einem versteckten Parameter des Geräts.
 Dieselbe Checkliste gibt es in der LOOPVX-App (Erstellen → Session Notes …), dort speichert sie das Projekt.
 Die Datei session-notes.js muss neben dem Gerät bleiben (der Installer legt beides richtig ab).

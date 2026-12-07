@@ -1,15 +1,15 @@
 // LOOPVX Session Notes (Max for Live, classic [js], ES5): the data model and all glue of the device. No audio, no polling, no timers
 // that run by themselves: everything happens when the user touches a widget, a project is opened or Live's tempo changes.
 //
-// One model (5 categories x 8 rows: a task text and a checkbox, plus project info, skin and mode) and two views of it:
+// One model (5 categories x 8 rows: a fixed row number 1-8 and a task text, plus project info, skin and mode) and two views of it:
 //   compact  = the device in Live's device chain (objects named c*),
 //   expanded = the big floating window, the subpatcher [p SESSION NOTES] (objects named e*).
 // Both views are only widgets: this script owns the data, writes it into both and into [pattr] (a Blob parameter, so Live saves it with
 // the project). Colours of the six skins live here and are sent to the widgets as attribute messages (no images).
 //
-// Messages in:   task <view> <c> <r> ...   a task field was committed (Enter / Tab)      check <view> <c> <r> <0|1>
+// Messages in:   task <view> <c> <r> ...   a task field was committed (Enter / Tab)
 //                info <field> ...          project / key / genre / date (expanded)       skin <n>
-//                btn <name>                expand | compact | checks | tasks | info      restore <symbol>  (from [pattr])
+//                btn <name>                expand | compact | tasks | info               restore <symbol>  (from [pattr])
 //                init                      from [live.thisdevice]: the device is ready
 // Outlets:       0 = the state as one symbol (to [pattr]),  1 = 'open' / 'close' (to [pcontrol] of the window)
 inlets = 1;
@@ -18,13 +18,6 @@ outlets = 2;
 var CATS = ['DRUMS', 'BASS', 'SYNTHS', 'VOCALS', 'FX'];
 var ROWS = 8;
 var MAX_TASK = 2000; // a guard for the project file, a task is never cut silently below this
-var EXAMPLES = [
-  ['Kick', 'Clap', 'Snare', 'Closed Hat', 'Open Hat', 'Percussion', 'Ride', 'Drum Bus'],
-  ['Sub', 'Rumble', 'Reese', 'Mid Bass', 'Acid', 'Bass Bus', 'Sidechain', 'Mono Check'],
-  ['Lead', 'Screech', 'Stab', 'Pad', 'Arp', 'Chords', 'Pluck', 'Synth Bus'],
-  ['Lead Vox', 'Hook', 'Chops', 'Adlibs', 'Harmony', 'Vocal FX', 'De-Ess', 'Vocal Bus'],
-  ['Impact', 'Riser', 'Downlifter', 'Sweep', 'Crash', 'Noise', 'Reverse', 'FX Bus']
-];
 
 function hex(h) {
   return [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255, 1];
@@ -64,11 +57,11 @@ function fresh() {
   var d = [];
   for (var c = 0; c < CATS.length; c++) {
     for (var r = 0; r < ROWS; r++) {
-      t.push(EXAMPLES[c][r]);
+      t.push('');
       d.push(0);
     }
   }
-  return { v: 1, t: t, d: d, i: { project: '', key: '', genre: '', date: today() }, skin: 0, mode: 0 };
+  return { v: 1, t: t, d: d, i: { project: '', key: '', genre: '', date: today() }, skin: 1, mode: 1 }; // DARK CHROME, the big window
 }
 
 function str(v, max) {
@@ -91,8 +84,8 @@ function clean(raw) {
   s.i.key = str(info.key, 40);
   s.i.genre = str(info.genre, 60);
   s.i.date = str(info.date, 20) || today();
-  s.skin = raw.skin >= 0 && raw.skin < SKINS.length ? Math.floor(raw.skin) : 0;
-  s.mode = raw.mode === 1 ? 1 : 0;
+  s.skin = raw.skin >= 0 && raw.skin < SKINS.length ? Math.floor(raw.skin) : 1;
+  s.mode = raw.mode === 0 ? 0 : 1; // the big window opens by default; closing it is remembered
   return s;
 }
 
@@ -107,17 +100,6 @@ function decode(sym) {
   } catch (e) {
     return null;
   }
-}
-
-function progress(s) {
-  var done = 0;
-  var total = 0;
-  for (var i = 0; i < s.t.length; i++) {
-    if (!s.t[i].replace(/\s+/g, '')) continue;
-    total++;
-    if (s.d[i]) done++;
-  }
-  return { done: done, total: total };
 }
 
 var state = fresh();
@@ -193,7 +175,7 @@ function taskAt(c, r) {
 function paintTask(v, c, r) {
   var sk = SKINS[state.skin];
   var t = obj(v, nm(v, 't', c, r));
-  put(t, 'textcolor', state.d[c * ROWS + r] ? sk.dim : sk.text);
+  put(t, 'textcolor', sk.text);
 }
 
 function showTask(v, c, r) {
@@ -201,16 +183,7 @@ function showTask(v, c, r) {
   var text = taskAt(c, r);
   setText(t, text);
   if (t) t.message('hint', text || CATS[c] + ' ' + (r + 1));
-  var k = obj(v, nm(v, 'k', c, r));
-  if (k) k.message('set', state.d[c * ROWS + r]);
   paintTask(v, c, r);
-}
-
-function showProgress() {
-  var p = progress(state);
-  var label = p.done + ' / ' + p.total;
-  setText(obj(0, 'c_prog'), label);
-  setText(obj(1, 'e_prog'), label);
 }
 
 function showBpm() {
@@ -244,15 +217,14 @@ function paintView(v) {
     for (r = 0; r < ROWS; r++) {
       var t = obj(v, nm(v, 't', c, r));
       put(t, 'bgcolor', sk.edit);
-      put(obj(v, nm(v, 'k', c, r)), 'bgcolor', sk.box);
-      put(obj(v, nm(v, 'k', c, r)), 'checkedcolor', sk.check);
+      put(obj(v, nm(v, 'n', c, r)), 'textcolor', sk.text);
       solid(obj(v, nm(v, 's', c, r)), sk.sep);
       paintTask(v, c, r);
     }
   }
-  var texts = v ? ['e_title', 'e_sub', 'e_logo', 'e_logo2', 'e_bpm', 'e_prog', 'e_l_project', 'e_l_bpm', 'e_l_key', 'e_l_genre', 'e_l_date', 'e_l_skin', 'e_hint'] : ['c_bpm', 'c_prog', 'c_brand'];
+  var texts = v ? ['e_title', 'e_sub', 'e_logo', 'e_logo2', 'e_bpm', 'e_l_project', 'e_l_bpm', 'e_l_key', 'e_l_genre', 'e_l_date', 'e_l_skin', 'e_hint'] : ['c_bpm', 'c_brand'];
   for (var i = 0; i < texts.length; i++) put(obj(v, texts[i]), 'textcolor', sk.text);
-  var buttons = v ? ['e_b_compact', 'e_b_checks', 'e_b_tasks', 'e_b_info'] : ['c_b_expand'];
+  var buttons = v ? ['e_b_compact', 'e_b_tasks', 'e_b_info'] : ['c_b_expand'];
   for (i = 0; i < buttons.length; i++) {
     var b = obj(v, buttons[i]);
     put(b, 'bgcolor', sk.btn);
@@ -280,7 +252,6 @@ function refreshAll() {
     }
   }
   showInfo();
-  showProgress();
   showBpm();
   paintView(0);
   paintView(1);
@@ -312,23 +283,6 @@ function task(v, c, r) {
   showTask(v ? 0 : 1, c, r); // the other view
   var me = obj(v ? 1 : 0, nm(v ? 1 : 0, 't', c, r));
   if (me) me.message('hint', text || CATS[c] + ' ' + (r + 1));
-  showProgress();
-  save();
-}
-
-/** check <view> <c> <r> <0|1> */
-function check(v, c, r, on) {
-  c = Math.floor(Number(c));
-  r = Math.floor(Number(r));
-  if (!(c >= 0 && c < CATS.length && r >= 0 && r < ROWS)) return;
-  var value = Number(on) ? 1 : 0;
-  if (state.d[c * ROWS + r] === value) return;
-  state.d[c * ROWS + r] = value;
-  paintTask(0, c, r);
-  paintTask(1, c, r);
-  var other = obj(v ? 0 : 1, nm(v ? 0 : 1, 'k', c, r));
-  if (other) other.message('set', value);
-  showProgress();
   save();
 }
 
@@ -366,13 +320,13 @@ function setMode(mode) {
   outlet(1, mode ? 'open' : 'close');
 }
 
-var CONFIRM = { checks: 'e_b_checks', tasks: 'e_b_tasks', info: 'e_b_info' };
-var LABEL = { checks: 'ALLE HÄKCHEN LÖSCHEN', tasks: 'ALLE AUFGABEN LÖSCHEN', info: 'INFOS ZURÜCKSETZEN' };
+var CONFIRM = { tasks: 'e_b_tasks', info: 'e_b_info' };
+var LABEL = { tasks: 'CLEAR ALL TASKS', info: 'RESET INFO' };
 
 function relabel() {
   for (var k in CONFIRM) {
     var b = obj(1, CONFIRM[k]);
-    if (b) b.message('text', pending === k ? 'SICHER? NOCHMAL KLICKEN' : LABEL[k]);
+    if (b) b.message('text', pending === k ? 'SURE? CLICK AGAIN' : LABEL[k]);
   }
 }
 
@@ -383,9 +337,7 @@ function cancelPending() {
 
 function runReset(kind) {
   var i;
-  if (kind === 'checks') {
-    for (i = 0; i < state.d.length; i++) state.d[i] = 0;
-  } else if (kind === 'tasks') {
+  if (kind === 'tasks') {
     for (i = 0; i < state.t.length; i++) state.t[i] = '';
   } else {
     state.i = { project: '', key: '', genre: '', date: today() };
@@ -444,7 +396,7 @@ function init() {
     tempoApi = new LiveAPI(onTempo, 'live_set');
     tempoApi.property = 'tempo';
   } catch (e) {
-    post('LOOPVX Session Notes: kein Tempo von Live (' + e + ')\n');
+    post('LOOPVX Session Notes: no tempo from Live (' + e + ')\n');
   }
   refreshAll();
   // nothing is written back here: a state Live restored from the project may still arrive, and defaults must never overwrite it
@@ -456,5 +408,5 @@ function bang() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { CATS: CATS, ROWS: ROWS, SKINS: SKINS, EXAMPLES: EXAMPLES, hex: hex };
+  module.exports = { CATS: CATS, ROWS: ROWS, SKINS: SKINS, hex: hex };
 }

@@ -90,10 +90,11 @@ function load() {
 const decodeState = (sym: string) => JSON.parse(decodeURIComponent(sym)) as { t: string[]; d: number[]; i: Record<string, string>; skin: number; mode: number };
 
 describe('LOOPVX Session Notes: the device', () => {
-  it('has 5 categories x 8 rows: 40 checkboxes and 40 text fields in the compact view and the same in the window', () => {
+  it('has 5 categories x 8 rows: 40 fixed row numbers (no checkboxes) and 40 text fields in the compact view and the same in the window', () => {
     for (const p of [main, win]) {
       const boxes = p.boxes.map((b) => b.box);
-      expect(boxes.filter((b) => b.maxclass === 'toggle')).toHaveLength(40);
+      expect(boxes.filter((b) => b.maxclass === 'toggle')).toHaveLength(0);
+      expect(boxes.filter((b) => b.maxclass === 'comment' && /^[ce]n_\d_\d$/.test(b.varname ?? '')).map((b) => b.text)).toEqual(Array.from({ length: 40 }, (_, i) => String((i % 8) + 1)));
       const fields = boxes.filter((b) => b.maxclass === 'textedit').map((b) => b.varname);
       expect(fields.filter((n) => /^[ce]t_\d_\d$/.test(n!))).toHaveLength(40);
       for (const cat of ['DRUMS', 'BASS', 'SYNTHS', 'VOCALS', 'FX']) expect(boxes.some((b) => b.maxclass === 'comment' && b.text === cat)).toBe(true);
@@ -170,13 +171,13 @@ describe('LOOPVX Session Notes: the device', () => {
 });
 
 describe('LOOPVX Session Notes: the script', () => {
-  it('shows the examples in both views on start, the date, the tempo from Live (only when it changes), and touches only widgets that exist', () => {
+  it('starts with empty rows in both views, the date, the tempo from Live (only when it changes), and touches only widgets that exist', () => {
     const d = load();
     d.call('init');
-    expect(d.get(0, 'ct_0_0').last('set')).toEqual(['set', 'Kick']);
-    expect(d.get(1, 'et_4_7').last('set')).toEqual(['set', 'FX Bus']);
+    expect(d.get(0, 'ct_0_0').last('clear')).toBeDefined();
+    expect(d.get(0, 'ct_0_0').last('set')).toBeUndefined();
+    expect(d.get(1, 'et_4_7').last('clear')).toBeDefined();
     expect(d.get(1, 'e_i_date').last('set')![1]).toMatch(/^\d\d\.\d\d\.\d{4}$/);
-    expect(d.get(0, 'c_prog').last('set')).toEqual(['set', '0 / 40']);
     d.tempo(155);
     expect(d.get(0, 'c_bpm').last('set')).toEqual(['set', 'BPM 155']);
     expect(d.get(1, 'e_bpm').last('set')).toEqual(['set', '155']);
@@ -186,7 +187,7 @@ describe('LOOPVX Session Notes: the script', () => {
     expect(d.missing).toEqual([]);
   });
 
-  it('keeps both views in step: a task typed in one shows in the other, checkboxes too, and each change is saved once', () => {
+  it('keeps both views in step: a task typed in one shows in the other, and each change is saved once', () => {
     const d = load();
     d.call('init');
     d.get(0, 'ct_1_2').typed = 'Reese 150 Hz, sidechain to kick, check mono below 120 Hz';
@@ -200,26 +201,21 @@ describe('LOOPVX Session Notes: the script', () => {
     // the textedit's attribute is not available: the message itself is used, a leading "text" removed once
     d.call('task', 1, 4, 0, 'text', 'text', 'fx');
     expect(decodeState(d.saved()[1]).t[4 * 8]).toBe('text fx');
-    d.call('check', 1, 3, 7, 1);
-    expect(d.get(0, 'ck_3_7').last('set')).toEqual(['set', 1]);
-    expect(decodeState(d.saved()[2]).d[3 * 8 + 7]).toBe(1);
-    expect(d.get(0, 'c_prog').last('set')).toEqual(['set', '1 / 40']);
-    expect(d.get(1, 'et_3_7').last('textcolor')).toBeDefined(); // a done task is dimmed
-    d.call('check', 0, 3, 7, 1);
-    expect(d.saved()).toHaveLength(3);
     d.call('task', 0, 9, 0, 'x'); // out of range
     d.call('task', 0, 0, 8, 'x');
-    expect(d.saved()).toHaveLength(3);
+    expect(d.saved()).toHaveLength(2);
     expect(d.missing).toEqual([]);
   });
 
-  it('a task can be emptied; an emptied row is no task for the progress', () => {
+  it('a task can be emptied again', () => {
     const d = load();
     d.call('init');
+    d.get(0, 'ct_0_0').typed = 'Kick';
+    d.call('task', 0, 0, 0, 'text');
     d.get(0, 'ct_0_0').typed = '';
     d.call('task', 0, 0, 0, 'text');
     expect(d.get(1, 'et_0_0').last('clear')).toBeDefined();
-    expect(d.get(0, 'c_prog').last('set')).toEqual(['set', '0 / 39']);
+    expect(decodeState(d.saved()[d.saved().length - 1]).t[0]).toBe('');
   });
 
   it('switches the six skins in both views without touching the data', () => {
@@ -227,7 +223,7 @@ describe('LOOPVX Session Notes: the script', () => {
     d.call('init');
     d.call('task', 0, 0, 0, 'text', 'Kick 909');
     const before = decodeState(d.saved()[0]);
-    for (let n = 1; n < 6; n++) {
+    for (const n of [0, 2, 3, 4, 5]) {
       d.call('skin', n);
       const s = decodeState(d.saved()[d.saved().length - 1]);
       expect(s.skin).toBe(n);
@@ -259,21 +255,15 @@ describe('LOOPVX Session Notes: the script', () => {
   it('the reset buttons ask once: the second click within three seconds does it, otherwise the question expires', () => {
     const d = load();
     d.call('init');
-    d.call('check', 0, 0, 0, 1);
-    d.call('check', 0, 2, 3, 1);
-    d.call('btn', 'checks');
-    expect(d.get(1, 'e_b_checks').last('text')![1]).toBe('SICHER? NOCHMAL KLICKEN');
-    expect(decodeState(d.saved()[d.saved().length - 1]).d.filter(Boolean)).toHaveLength(2); // nothing cleared yet
+    for (let i = 0; i < 40; i++) {
+      d.get(0, `ct_${Math.floor(i / 8)}_${i % 8}`).typed = `task ${i}`;
+      d.call('task', 0, Math.floor(i / 8), i % 8, 'text');
+    }
+    d.call('btn', 'tasks');
+    expect(d.get(1, 'e_b_tasks').last('text')![1]).toBe('SURE? CLICK AGAIN');
+    expect(decodeState(d.saved()[d.saved().length - 1]).t.filter(Boolean)).toHaveLength(40); // nothing cleared yet
     d.tasks[d.tasks.length - 1].fn(); // three seconds pass
-    expect(d.get(1, 'e_b_checks').last('text')![1]).toBe('ALLE HÄKCHEN LÖSCHEN');
-    d.clock.now += 5000;
-    d.call('btn', 'checks');
-    d.clock.now += 1000;
-    d.call('btn', 'checks');
-    const s = decodeState(d.saved()[d.saved().length - 1]);
-    expect(s.d.filter(Boolean)).toHaveLength(0);
-    expect(s.t[0]).toBe('Kick'); // tasks stay
-    expect(d.get(0, 'ck_0_0').last('set')).toEqual(['set', 0]);
+    expect(d.get(1, 'e_b_tasks').last('text')![1]).toBe('CLEAR ALL TASKS');
     // a double event of one click (press and release) is one click
     d.clock.now += 5000;
     d.call('btn', 'tasks');
@@ -295,7 +285,6 @@ describe('LOOPVX Session Notes: the script', () => {
     a.call('init');
     a.get(0, 'ct_2_1').typed = 'Screech 7 voices';
     a.call('task', 0, 2, 1, 'text');
-    a.call('check', 1, 0, 3, 1);
     a.call('info', 'project', 'text', 'Afterglow');
     a.call('info', 'key', 'text', 'F', 'minor');
     a.call('info', 'genre', 'text', 'Hard', 'Techno');
@@ -313,7 +302,6 @@ describe('LOOPVX Session Notes: the script', () => {
       if (!early) b.call('restore', sym);
       expect(b.get(0, 'ct_2_1').last('set')).toEqual(['set', 'Screech 7 voices']);
       expect(b.get(1, 'et_2_1').last('set')).toEqual(['set', 'Screech 7 voices']);
-      expect(b.get(0, 'ck_0_3').last('set')).toEqual(['set', 1]);
       expect(b.get(1, 'e_i_project').last('set')).toEqual(['set', 'Afterglow']);
       expect(b.get(1, 'e_i_key').last('set')).toEqual(['set', 'F minor']);
       expect(b.get(1, 'e_i_genre').last('set')).toEqual(['set', 'Hard Techno']);
@@ -333,8 +321,8 @@ describe('LOOPVX Session Notes: the script', () => {
     d.call('restore', '%7Bnot json');
     d.call('restore', encodeURIComponent(JSON.stringify({ t: ['a'], d: 5, skin: 99, mode: 'x', i: { date: 7 } })));
     d.call('init');
-    expect(d.get(0, 'ct_0_0').last('set')).toEqual(['set', 'Kick']);
+    expect(d.get(0, 'ct_0_0').last('set')).toBeUndefined(); // empty rows
     expect(d.get(1, 'e_i_date').last('set')![1]).toMatch(/^\d\d\.\d\d\.\d{4}$/);
-    expect(d.out.some((o) => o.outlet === 1 && o.args[0] === 'open')).toBe(false);
+    expect(d.out.some((o) => o.outlet === 1 && o.args[0] === 'open')).toBe(true); // default: the big window
   });
 });

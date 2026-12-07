@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { C, font } from '../constants/theme';
-import { NOTE_CATS, NOTE_ROWS, clearChecks, clearTasks, notesOf, notesProgress, notesText, resetInfo, setDone, setInfo, setTask, type NotesInfo, type SessionNotes } from '../lib/sessionNotes';
+import { NOTE_CATS, NOTE_ROWS, clearTasks, notesOf, notesText, resetInfo, setInfo, setTask, type NotesInfo, type SessionNotes } from '../lib/sessionNotes';
 import { toast, updateProject, useStore } from '../lib/store';
 import { confirmDestructive } from './confirm';
 import { useSmall } from './hooks';
@@ -11,8 +11,8 @@ import { Sheet } from './Sheet';
 /** Every edit goes through updateProject: undo, autosave and Drive sync carry the notes like any project data. */
 const edit = (fn: (n: SessionNotes) => SessionNotes) => updateProject((p) => ({ ...p, notes: fn(notesOf(p)) }), { reschedule: false, merge: true });
 
-/** One checklist row: a checkbox and a text. The text is saved when the field loses focus or Enter is pressed. */
-function NoteRow({ c, r, text, done }: { c: number; r: number; text: string; done: boolean }) {
+/** One checklist row: a fixed number 1-8 and a text. The text is saved when the field loses focus or Enter is pressed. */
+function NoteRow({ c, r, text }: { c: number; r: number; text: string }) {
   const [draft, setDraft] = useState(text);
   const focused = useRef(false);
   useEffect(() => {
@@ -24,9 +24,7 @@ function NoteRow({ c, r, text, done }: { c: number; r: number; text: string; don
   };
   return (
     <View style={s.row}>
-      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: done }} accessibilityLabel={`${NOTE_CATS[c]} ${r + 1} erledigt`} onPress={() => edit((n) => setDone(n, c, r, !done))} style={[s.box, done && s.boxOn]} hitSlop={8}>
-        {done && <Txt style={s.tick}>✓</Txt>}
-      </Pressable>
+      <Txt style={s.num}>{r + 1}</Txt>
       <TextInput
         value={draft}
         onChangeText={setDraft}
@@ -35,7 +33,7 @@ function NoteRow({ c, r, text, done }: { c: number; r: number; text: string; don
         onSubmitEditing={commit}
         placeholder={`${NOTE_CATS[c]} ${r + 1}`}
         placeholderTextColor={C.dim}
-        style={[s.input, done && s.inputDone]}
+        style={s.input}
         returnKeyType="done"
         selectTextOnFocus
       />
@@ -44,16 +42,14 @@ function NoteRow({ c, r, text, done }: { c: number; r: number; text: string; don
 }
 
 function Column({ c, notes }: { c: number; notes: SessionNotes }) {
-  const open = notes.tasks[c].filter((t, r) => t.trim() && !notes.done[c][r]).length;
   return (
     <View style={s.col}>
       <View style={s.colHead}>
         <View style={s.chip} />
         <Txt style={s.colTitle}>{NOTE_CATS[c]}</Txt>
-        {open > 0 && <Txt style={s.open}>{open}</Txt>}
       </View>
       {Array.from({ length: NOTE_ROWS }, (_, r) => (
-        <NoteRow key={r} c={c} r={r} text={notes.tasks[c][r]} done={notes.done[c][r]} />
+        <NoteRow key={r} c={c} r={r} text={notes.tasks[c][r]} />
       ))}
     </View>
   );
@@ -81,7 +77,7 @@ function InfoField({ label, field, value, placeholder, readOnly }: { label: stri
 
 /**
  * SESSION NOTES (Karl: "a note taking feature in LOOPVX, and an extra Max for Live plugin"): a production checklist, five categories
- * (Drums, Bass, Synths, Vocals, FX) of eight rows, saved with the project. Wide screens show the five columns side by side, a phone one
+ * (DRUMS, BASS, SYNTHS, VOCALS, FX) of eight rows, saved with the project. Wide screens show the five columns side by side, a phone one
  * category at a time. The Max for Live device "LOOPVX Session Notes" has the same layout inside Live.
  */
 export function NotesPanel() {
@@ -89,13 +85,12 @@ export function NotesPanel() {
   const project = useStore((st) => st.project);
   const notes = notesOf(project);
   const [cat, setCat] = useState(0);
-  const p = notesProgress(notes);
   const reset = async (title: string, message: string, run: (n: SessionNotes) => SessionNotes) => {
-    if (await confirmDestructive(title, message, 'Zurücksetzen')) edit(run);
+    if (await confirmDestructive(title, message, 'Reset')) edit(run);
   };
   return (
     <Sheet title="Session Notes">
-      <Txt style={s.sub}>{`${p.done} von ${p.total} erledigt · wird mit dem Projekt gespeichert`}</Txt>
+      <Txt style={s.sub}>Saved with the project</Txt>
       {small ? (
         <>
           <View style={s.tabs}>
@@ -122,18 +117,17 @@ export function NotesPanel() {
         <InfoField label="DATE" field="date" value={notes.info.date} />
       </View>
       <View style={s.actions}>
-        <Chip onPress={() => reset('Alle Häkchen löschen?', 'Die Aufgaben bleiben, nur die Häkchen verschwinden.', clearChecks)}>Alle Häkchen löschen</Chip>
-        <Chip onPress={() => reset('Alle Aufgaben löschen?', 'Alle 40 Texte werden geleert. Die Häkchen bleiben.', clearTasks)}>Alle Aufgaben löschen</Chip>
-        <Chip onPress={() => reset('Projekt-Infos zurücksetzen?', 'Projekt, Tonart und Genre werden geleert, das Datum ist wieder heute.', resetInfo)}>Infos zurücksetzen</Chip>
+        <Chip onPress={() => reset('Clear all tasks?', 'All 40 texts will be emptied.', clearTasks)}>Clear all tasks</Chip>
+        <Chip onPress={() => reset('Reset project info?', 'Project, key and genre are emptied, the date is today again.', resetInfo)}>Reset info</Chip>
         <Chip
           onPress={() => {
             const text = notesText(notes, project);
             const nav = typeof navigator !== 'undefined' ? navigator : undefined;
-            if (nav?.clipboard) void nav.clipboard.writeText(text).then(() => toast('Session Notes kopiert.'));
+            if (nav?.clipboard) void nav.clipboard.writeText(text).then(() => toast('Session notes copied.'));
             else toast(text);
           }}
         >
-          Als Text kopieren
+          Copy as text
         </Chip>
       </View>
     </Sheet>
@@ -147,14 +141,10 @@ const s = StyleSheet.create({
   col: { flex: 1, minWidth: 150, backgroundColor: C.panel2, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 10 },
   colHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
   chip: { width: 14, height: 14, borderRadius: 4, backgroundColor: C.accent },
-  colTitle: { color: C.text, fontSize: 13, letterSpacing: 1, ...font(700) },
-  open: { marginLeft: 'auto', color: C.accentInk, backgroundColor: C.accent, borderRadius: 8, paddingHorizontal: 6, fontSize: 10, overflow: 'hidden', ...font(700) },
+  colTitle: { color: C.text, fontSize: 16, letterSpacing: 1, ...font(700) },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: C.lineSoft, paddingVertical: 3 },
-  box: { width: 20, height: 20, borderRadius: 5, borderWidth: 1.5, borderColor: C.dim, alignItems: 'center', justifyContent: 'center' },
-  boxOn: { backgroundColor: C.accent, borderColor: C.accent },
-  tick: { color: C.accentInk, fontSize: 13, lineHeight: 15, ...font(700) },
-  input: { flex: 1, color: C.text, ...font(500), fontSize: 13, paddingVertical: 6, paddingHorizontal: 6, outlineWidth: 0, minWidth: 0 },
-  inputDone: { color: C.dim, textDecorationLine: 'line-through' },
+  num: { width: 22, textAlign: 'center', color: C.accent, fontSize: 16, ...font(700) },
+  input: { flex: 1, color: C.text, ...font(500), fontSize: 15, paddingVertical: 7, paddingHorizontal: 6, outlineWidth: 0, minWidth: 0 },
   infoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 },
   info: { flexGrow: 1, flexBasis: 120 },
   infoLabel: { color: C.muted, fontSize: 10, letterSpacing: 1, ...font(700) },

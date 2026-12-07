@@ -1,5 +1,5 @@
 // SESSION NOTES: a production checklist saved with the project (Karl: "a note taking feature in LOOPVX, and an extra Max for Live plugin").
-// Five categories with eight rows each (a checkbox and a free text), plus project info (Projekt, BPM, Tonart, Genre, Datum).
+// Five categories with eight rows each (a fixed number 1-8 and a free text), plus project info (project, BPM, key, genre, date).
 // The Max for Live device LOOPVX Session Notes (ableton/src/session-notes.js) has the same shape. Pure and tested.
 import type { Project } from '../types';
 
@@ -22,18 +22,10 @@ export interface NotesInfo {
 export interface SessionNotes {
   /** [category][row] */
   tasks: string[][];
+  /** Kept in the saved shape (the Max device and the plugin share it); the rows have no checkbox any more. */
   done: boolean[][];
   info: NotesInfo;
 }
-
-/** The example labels the notes start with (all editable, "Alle Aufgaben löschen" empties them). */
-export const EXAMPLE_TASKS: string[][] = [
-  ['Kick', 'Clap', 'Snare', 'Closed Hat', 'Open Hat', 'Percussion', 'Ride', 'Drum Bus'],
-  ['Sub', 'Rumble', 'Reese', 'Mid Bass', 'Acid', 'Bass Bus', 'Sidechain', 'Mono Check'],
-  ['Lead', 'Screech', 'Stab', 'Pad', 'Arp', 'Chords', 'Pluck', 'Synth Bus'],
-  ['Lead Vox', 'Hook', 'Chops', 'Adlibs', 'Harmony', 'Vocal FX', 'De-Ess', 'Vocal Bus'],
-  ['Impact', 'Riser', 'Downlifter', 'Sweep', 'Crash', 'Noise', 'Reverse', 'FX Bus'],
-];
 
 const grid = <T,>(fill: (c: number, r: number) => T): T[][] => NOTE_CATS.map((_, c) => Array.from({ length: NOTE_ROWS }, (_, r) => fill(c, r)));
 
@@ -47,7 +39,7 @@ export function formatDate(now: number = Date.now()): string {
 export const emptyInfo = (now: number = Date.now()): NotesInfo => ({ project: '', key: '', genre: '', date: formatDate(now) });
 
 export function defaultNotes(now: number = Date.now()): SessionNotes {
-  return { tasks: grid((c, r) => EXAMPLE_TASKS[c][r]), done: grid(() => false), info: emptyInfo(now) };
+  return { tasks: grid(() => ''), done: grid(() => false), info: emptyInfo(now) };
 }
 
 /** Whatever was stored (an older version, a hand-edited file) as valid notes: 5 x 8 cells, strings and booleans only. */
@@ -56,7 +48,7 @@ export function cleanNotes(raw: unknown, now: number = Date.now()): SessionNotes
   const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, MAX_TASK_CHARS) : '');
   const info = (r.info ?? {}) as Partial<NotesInfo>;
   return {
-    tasks: grid((c, i) => (Array.isArray(r.tasks) && Array.isArray(r.tasks[c]) ? text(r.tasks[c][i]) : EXAMPLE_TASKS[c][i])),
+    tasks: grid((c, i) => (Array.isArray(r.tasks) && Array.isArray(r.tasks[c]) ? text(r.tasks[c][i]) : '')),
     done: grid((c, i) => !!(Array.isArray(r.done) && Array.isArray(r.done[c]) && r.done[c][i] === true)),
     info: {
       project: text(info.project).slice(0, 120),
@@ -79,44 +71,20 @@ export function setTask(notes: SessionNotes, c: number, r: number, text: string)
   return { ...notes, tasks: notes.tasks.map((col, i) => (i === c ? col.map((t, j) => (j === r ? value : t)) : col)) };
 }
 
-export function setDone(notes: SessionNotes, c: number, r: number, done: boolean): SessionNotes {
-  if (!inside(c, r) || notes.done[c][r] === done) return notes;
-  return { ...notes, done: notes.done.map((col, i) => (i === c ? col.map((d, j) => (j === r ? done : d)) : col)) };
-}
-
-export const toggleDone = (notes: SessionNotes, c: number, r: number): SessionNotes => (inside(c, r) ? setDone(notes, c, r, !notes.done[c][r]) : notes);
-
 export function setInfo(notes: SessionNotes, field: keyof NotesInfo, text: string): SessionNotes {
   if (notes.info[field] === text) return notes;
   return { ...notes, info: { ...notes.info, [field]: text } };
 }
 
-export const clearChecks = (notes: SessionNotes): SessionNotes => ({ ...notes, done: grid(() => false) });
 export const clearTasks = (notes: SessionNotes): SessionNotes => ({ ...notes, tasks: grid(() => '') });
 export const resetInfo = (notes: SessionNotes, now: number = Date.now()): SessionNotes => ({ ...notes, info: emptyInfo(now) });
 
-/** Ticked rows out of the rows that have a text ("5 / 31"): an empty row is no task. */
-export function notesProgress(notes: SessionNotes): { done: number; total: number } {
-  let done = 0;
-  let total = 0;
-  notes.tasks.forEach((col, c) =>
-    col.forEach((t, r) => {
-      if (!t.trim()) return;
-      total++;
-      if (notes.done[c][r]) done++;
-    }),
-  );
-  return { done, total };
-}
-
 /** The notes as plain text (for Projekt-Info.txt of the Ableton export and for copying). */
 export function notesText(notes: SessionNotes, project: Pick<Project, 'name' | 'bpm' | 'key'>): string {
-  const lines = [`SESSION NOTES: ${notes.info.project || project.name}`, `BPM ${Math.round(project.bpm * 100) / 100} · Tonart ${notes.info.key || project.key}${notes.info.genre ? ` · ${notes.info.genre}` : ''} · ${notes.info.date}`, ''];
+  const lines = [`SESSION NOTES: ${notes.info.project || project.name}`, `BPM ${Math.round(project.bpm * 100) / 100} · Key ${notes.info.key || project.key}${notes.info.genre ? ` · ${notes.info.genre}` : ''} · ${notes.info.date}`, ''];
   NOTE_CATS.forEach((cat, c) => {
-    const rows = notes.tasks[c].map((t, r) => (t.trim() ? `  [${notes.done[c][r] ? 'x' : ' '}] ${t.trim()}` : '')).filter(Boolean);
+    const rows = notes.tasks[c].map((t, r) => (t.trim() ? `  ${r + 1}. ${t.trim()}` : '')).filter(Boolean);
     if (rows.length) lines.push(cat, ...rows, '');
   });
-  const p = notesProgress(notes);
-  lines.push(`${p.done} von ${p.total} erledigt`);
-  return lines.join('\n');
+  return lines.join('\n').trimEnd();
 }

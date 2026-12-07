@@ -2,7 +2,7 @@ import { DEFAULT_SEQ } from '../audio/notefx';
 import type { Clip, Project, Track } from '../types';
 import { hasEffects, wetProject, noteName, samplerFileName, samplerSample, clipNotes, exportableTracks, instrumentText, liveColor, midiTrackNotes, projectInfoText, readmeText, trackEffectHints, trackFileName, wavInfo } from './abletonExport';
 import { encodeWav } from '../audio/wav';
-import { defaultNotes, toggleDone } from './sessionNotes';
+import { defaultNotes, setTask } from './sessionNotes';
 
 const clip = (start: number, length: number, notes?: Clip['notes'], extra: Partial<Clip> = {}): Clip => ({ id: `c${start}`, sampleId: notes ? '' : 's1', start, length, offset: 0, notes, ...extra });
 const track = (over: Partial<Track> = {}): Track => ({ id: 't', name: 'Lead', category: 'synth', color: '#fff', volume: 1, muted: false, solo: false, clips: [], ...over }) as Track;
@@ -71,10 +71,10 @@ describe('ableton export', () => {
   it('puts the project\'s session notes into Projekt-Info.txt only when there are some', () => {
     const t = track({ name: 'Bass' });
     expect(projectInfoText(project([t]), [], [])).not.toContain('SESSION NOTES');
-    const notes = toggleDone(defaultNotes(0), 0, 0);
+    const notes = setTask(defaultNotes(0), 0, 0, 'Kick');
     const info = projectInfoText({ ...project([t]), notes }, [], []);
     expect(info).toContain('SESSION NOTES:');
-    expect(info).toContain('DRUMS\n  [x] Kick');
+    expect(info).toContain('DRUMS\n  1. Kick');
   });
 
   it('describes instruments and the how-to', () => {

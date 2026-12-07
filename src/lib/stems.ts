@@ -12,7 +12,9 @@ import { stemFolder } from './stemNames';
 import { getSession } from './supabase';
 import { serverErrorText } from './driveError';
 import { elevenHeaders } from './elevenKey';
-import { costText, stemEngine, stepLine, type StemStep } from './stemTexts';
+import { browserCostText, costText, localStepLine, stemEngine, stemModeFor, stepLine, type LocalStep, type StemStep } from './stemTexts';
+import { cancelLocal, localEnv, separateLocally } from './stemsBrowser';
+import { encodeWav } from '../audio/wav';
 
 export type { StemStep } from './stemTexts';
 
@@ -30,9 +32,7 @@ export async function separateTune(file: { name: string; data?: ArrayBuffer; dri
   const tune = tuneName(file.name);
 
   onStep('upload');
-  const root = await folder('root', 'LOOPVX');
-  const exportDir = await folder('stems', STEMS_ROOT, root);
-  const tuneDir = await createFile({ name: tune, mimeType: FOLDER_MIME, parents: [exportDir] });
+  const tuneDir = await stemDir(tune);
   const meta = { name: file.name, parents: [tuneDir.id], appProperties: { loopvx: 'stem-source' } };
   // A tune that is already in Drive is copied inside Drive (nothing goes through the phone); bytes are uploaded.
   let uploaded: { id: string } | null = null;
@@ -62,28 +62,84 @@ export async function separateTune(file: { name: string; data?: ArrayBuffer; dri
     setSamples([...getState().samples.filter((x) => x.id !== sample.id), sample]);
   }
 
-  // One tempo for all stems: from the name, else measured on the drums (the clearest rhythm).
-  if (!added[0]?.bpm) {
-    const drums = added.find((x) => /- Drums\./.test(x.name)) ?? added.find((x) => x.category !== 'vocal');
-    if (drums && (await autoDetectTempos([drums]))) {
-      const bpm = getState().samples.find((x) => x.id === drums.id)?.bpm;
-      if (bpm) await upsertSamples(getState().samples.filter((x) => added.some((a) => a.id === x.id) && x.bpm !== bpm).map((x) => ({ ...x, bpm })));
-    }
-  }
+  await oneTempo(added);
   return added;
 }
 
-/** Confirms the credits, separates, opens the stems' folder. */
+/** A new folder LOOPVX/Stems Export/<tune> in Drive. */
+async function stemDir(tune: string) {
+  const root = await folder('root', 'LOOPVX');
+  const exportDir = await folder('stems', STEMS_ROOT, root);
+  return createFile({ name: tune, mimeType: FOLDER_MIME, parents: [exportDir] });
+}
+
+/** One tempo for all stems: from the name, else measured on the drums (the clearest rhythm). */
+async function oneTempo(added: Sample[]) {
+  if (added[0]?.bpm) return;
+  const drums = added.find((x) => /- Drums\./.test(x.name)) ?? added.find((x) => x.category !== 'vocal');
+  if (drums && (await autoDetectTempos([drums]))) {
+    const bpm = getState().samples.find((x) => x.id === drums.id)?.bpm;
+    if (bpm) await upsertSamples(getState().samples.filter((x) => added.some((a) => a.id === x.id) && x.bpm !== bpm).map((x) => ({ ...x, bpm })));
+  }
+}
+
+/** The tune's bytes: given, from this device's library copy or from Drive. */
+async function tuneBytes(file: { data?: ArrayBuffer; driveId?: string }): Promise<ArrayBuffer> {
+  const data = file.data ?? (file.driveId ? await download(file.driveId) : undefined);
+  if (!data) throw new Error('Kein Audio für den Tune gefunden.');
+  return data;
+}
+
+let localAbort: AbortController | null = null;
+
+/** Stops a separation running in the browser. */
+export function cancelStemSeparation() {
+  localAbort?.abort();
+  cancelLocal();
+}
+
+/**
+ * The free path: SCNet separates on this computer (stemsBrowser.web.ts), each stem is written as a 16-bit WAV to
+ * LOOPVX/Stems Export/<tune> in Drive and stored in the library under its Drive id, like the server's stems.
+ */
+export async function separateTuneLocally(file: { name: string; data?: ArrayBuffer; driveId?: string }, onStep: (step: LocalStep) => void): Promise<Sample[]> {
+  if (!(await driveLinked())) throw new Error('Für Stems braucht die App Google Drive: bitte mit Google anmelden.');
+  const tune = tuneName(file.name);
+  onStep({ phase: 'decode' });
+  localAbort = new AbortController();
+  const result = await separateLocally(await tuneBytes(file), onStep, localAbort.signal).finally(() => (localAbort = null));
+  const tuneDir = await stemDir(tune);
+  const added: Sample[] = [];
+  for (const { stem, channels } of result.stems) {
+    onStep({ phase: 'save', stem });
+    const wav = encodeWav({ sampleRate: result.sampleRate, channels });
+    const name = `${tune} - ${stem}.wav`;
+    const up = await uploadLarge({ name, parents: [tuneDir.id], appProperties: { loopvx: 'stem' } }, new Uint8Array(wav), 'audio/wav');
+    const sample = stemSample(file.name, { id: up.id, name, stem, size: wav.byteLength });
+    await storeSampleAudio(sample, wav, 'wav');
+    added.push(sample);
+    setSamples([...getState().samples.filter((x) => x.id !== sample.id), sample]);
+  }
+  await oneTempo(added);
+  return added;
+}
+
+/** Confirms (credits or the free browser path), separates, opens the stems' folder. */
 async function runSeparation(file: { name: string; data?: ArrayBuffer; driveId?: string }): Promise<void> {
   const tune = tuneName(file.name);
+  const local = stemModeFor(getState().stemMode, localEnv()) === 'browser';
   const ok = await confirmDestructive(
     `„${tune}“ in Stems trennen?`,
-    `Die KI trennt den Tune in Drums, Bass, Synth + FX, Keys, Gitarre und Vocal. ${costText(await stemEngine())} Tune und Stems liegen danach auch in Google Drive unter LOOPVX/Stems Export.`,
+    local
+      ? `${browserCostText()} Die Stems liegen danach auch in Google Drive unter LOOPVX/Stems Export.`
+      : `Die KI trennt den Tune in Drums, Bass, Synth + FX, Keys, Gitarre und Vocal. ${costText(await stemEngine())} Tune und Stems liegen danach auch in Google Drive unter LOOPVX/Stems Export.`,
     'Trennen',
   );
   if (!ok) return;
   setState({ panel: 'library', stemStatus: 'Startet …' });
-  const added = await separateTune(file, (step, detail) => setState({ stemStatus: stepLine(step, detail) }));
+  const added = local
+    ? await separateTuneLocally(file, (step) => setState({ stemStatus: localStepLine(step) }))
+    : await separateTune(file, (step, detail) => setState({ stemStatus: stepLine(step, detail) }));
   setState({ libraryJump: stemFolder(tune) });
   toast(`${added.length} Stems von „${tune}“ in der Library (Stems Export/${tune})`);
 }

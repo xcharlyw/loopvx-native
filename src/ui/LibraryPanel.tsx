@@ -7,16 +7,18 @@ import { BROWSER_CATS, SEARCHABLE, searchWords, stepSelection, type BrowserCat }
 import { allFolders, childFolders, countIn, nameOf } from '../lib/folders';
 import { listMidiFiles, loadDriveMidi, uploadFromDevice } from '../lib/deviceUpload';
 import type { DriveFile } from '../lib/drive';
-import { separateLibraryTune, startStemSeparation } from '../lib/stems';
+import { cancelStemSeparation, separateLibraryTune, startStemSeparation } from '../lib/stems';
+import { canSeparateLocally, stemModeFor } from '../lib/stemTexts';
+import { localEnv } from '../lib/stemsBrowser';
 import { tunesToSplit } from '../lib/stemTunes';
-import { errorText, getState, setState, toast, useStore } from '../lib/store';
+import { errorText, getState, setStemMode, setState, toast, useStore } from '../lib/store';
 import type { Sample } from '../types';
 import { DriveImport } from './DriveImport';
 import { SpliceSearch } from './SpliceSearch';
 import { useEngine } from './hooks';
 import { Close, Upload } from './icons';
 import { RecordButton } from './RecordButton';
-import { Btn, Txt } from './kit';
+import { Btn, Chip, Txt } from './kit';
 import { Sheet, SheetPlace } from './Sheet';
 import { FxList, MidiFxList, SoundList } from './browser/ItemLists';
 import { PreviewStrip } from './browser/PreviewStrip';
@@ -291,11 +293,26 @@ function RecordPlace({ open }: { open: (path: string) => void }) {
 function StemsPlace({ query }: { query: string }) {
   const status = useStore((st) => st.stemStatus);
   const samples = useStore((st) => st.samples);
+  const chosen = useStore((st) => st.stemMode);
   const [open, setOpen] = useState(false);
   const tunes = open || query ? tunesToSplit(samples, query, 8) : [];
+  const env = localEnv();
+  const mode = stemModeFor(chosen, env);
+  const local = canSeparateLocally(env);
   return (
     <View style={s.place}>
-      <Txt style={s.note}>Einen fertigen Tune trennen: die KI zerlegt ihn in Drums, Bass, Synth + FX, Keys, Gitarre und Vocal. Die Stems landen im Ordner „Stems Export / Name des Tunes“.</Txt>
+      <Txt style={s.note}>
+        Einen fertigen Tune trennen: {mode === 'browser' ? 'gratis auf deinem Computer, in Drums, Bass, Synth + FX und Vocal' : 'die KI auf dem Server zerlegt ihn in Drums, Bass, Synth + FX, Keys, Gitarre und Vocal'}. Die Stems landen im Ordner „Stems Export / Name des Tunes“.
+      </Txt>
+      <View style={s.wrap}>
+        <Chip variant={mode === 'browser' ? 'on' : 'ghost'} style={!local && { opacity: 0.4 }} accessibilityLabel="Im Browser trennen (gratis)" onPress={local && status === null ? () => setStemMode('browser') : undefined}>
+          Im Browser (gratis)
+        </Chip>
+        <Chip variant={mode === 'server' ? 'on' : 'ghost'} accessibilityLabel="Auf dem Server trennen" onPress={status === null ? () => setStemMode('server') : undefined}>
+          Server
+        </Chip>
+      </View>
+      {!local && <Txt style={s.note}>Die Gratis-Trennung geht nur am Computer im Browser (Chrome oder Safari); auf dem Handy reicht der Speicher nicht.</Txt>}
       <View style={s.wrap}>
         <Btn small kind="primary" disabled={status !== null} accessibilityLabel="Tune aus der Library trennen" onPress={() => setOpen((o) => !o)}>
           {open ? 'Tune aus der Library ▴' : 'Tune aus der Library ▾'}
@@ -305,6 +322,11 @@ function StemsPlace({ query }: { query: string }) {
         </Btn>
       </View>
       {status && <Txt style={[s.note, { color: C.accent }]}>{status}</Txt>}
+      {status && mode === 'browser' && (
+        <Btn small accessibilityLabel="Stem-Trennung abbrechen" onPress={cancelStemSeparation}>
+          Abbrechen
+        </Btn>
+      )}
       {(open || !!query) && !status && (
         <View>
           <Txt style={s.note}>{tunes.length ? 'Tippen zum Trennen (Suche oben grenzt ein):' : 'Kein Tune in der Library gefunden. Importiere ihn über Google Drive oder lade ihn vom Gerät hoch.'}</Txt>

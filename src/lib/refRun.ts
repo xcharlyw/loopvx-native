@@ -9,8 +9,9 @@ import { barLevels, stemKindOf } from './referenceArrange';
 import { readStemSignals, stemsOf, type StemSignal } from './refStems';
 import { lowBand, mixBars, structureFromMix } from './refTunes';
 import { readSampleData, sampleSource } from './samples';
-import { separateTune } from './stems';
-import { stepLine } from './stemTexts';
+import { separateTune, separateTuneLocally } from './stems';
+import { localStepLine, stemModeFor, stepLine } from './stemTexts';
+import { localEnv } from './stemsBrowser';
 import { stemFolder, tuneName } from './stemNames';
 import { errorText, getState, upsertSamples } from './store';
 import { getSession } from './supabase';
@@ -133,7 +134,11 @@ export async function readReference(
       note = 'Ohne Anmeldung mit Google (Drive) gibt es keine Stem-Trennung: Analyse per Signalverarbeitung.';
     } else if (await hooks.askSeparate(tuneName(sample.name))) {
       try {
-        const added = await separateTune({ name: sample.name, data: await readSampleData(sample) }, (step, detail) => hooks.onStep(stepLine(step, detail)));
+        const file = { name: sample.name, data: await readSampleData(sample) };
+        const added =
+          stemModeFor(getState().stemMode, localEnv()) === 'browser'
+            ? await separateTuneLocally(file, (step) => hooks.onStep(localStepLine(step)))
+            : await separateTune(file, (step, detail) => hooks.onStep(stepLine(step, detail)));
         stems = added.length ? stemsOf(sample, getState().samples) : [];
         if (!stems.length) note = `Die Stems von „${tuneName(sample.name)}“ liegen nicht in ${stemFolder(tuneName(sample.name))}: Analyse per Signalverarbeitung.`;
       } catch (e) {

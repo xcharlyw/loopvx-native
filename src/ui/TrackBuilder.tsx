@@ -3,7 +3,8 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { engine } from '../audio/engine';
 import { C } from '../constants/theme';
 import { requestPlan } from '../lib/aiArrange';
-import { costText, stemEngine } from '../lib/stemTexts';
+import { browserCostText, costText, stemEngine, stemModeFor } from '../lib/stemTexts';
+import { localEnv } from '../lib/stemsBrowser';
 import type { ArrangePlan } from '../lib/arrangePlan';
 import { ownMaterial, roleOf } from '../lib/arranger';
 import { trackKind } from '../lib/project';
@@ -168,7 +169,7 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
         askSeparate: async (tune) =>
           confirmDestructive(
             `„${tune}“ in Stems trennen?`,
-            `Mit den Stems (Drums, Bass, Synth + FX, Keys, Gitarre, Vocal) misst die App den Aufbau genau, auch wo Synth und Vocal spielen, und findet Synth und Melodie, die zum Stil passen. ${costText(await stemEngine())} Tune und Stems liegen danach in Google Drive unter LOOPVX/Stems Export. „Abbrechen“ liest den Tune ohne Stems per Signalverarbeitung (gratis, weniger genau: Synth und Vocal sind dann angenommen).`,
+            `Mit den Stems misst die App den Aufbau genau, auch wo Synth und Vocal spielen, und findet Synth und Melodie, die zum Stil passen. ${stemModeFor(getState().stemMode, localEnv()) === 'browser' ? browserCostText() : costText(await stemEngine())} Tune und Stems liegen danach in Google Drive unter LOOPVX/Stems Export. „Abbrechen“ liest den Tune ohne Stems per Signalverarbeitung (gratis, weniger genau: Synth und Vocal sind dann angenommen).`,
             'Trennen',
           ),
         onStep: setReadingText,

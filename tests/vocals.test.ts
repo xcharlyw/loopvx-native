@@ -34,7 +34,7 @@ describe('POST /api/vocals', () => {
       body: JSON.stringify(body),
     });
 
-  function setup(allowed = '') {
+  function setup(allowed = 'karl@example.com') {
     process.env.ELEVENLABS_API_KEY = 'el-key';
     process.env.SUPABASE_URL = 'https://sb.example';
     process.env.SUPABASE_ANON_KEY = 'anon';
@@ -42,7 +42,7 @@ describe('POST /api/vocals', () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com' }));
+      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' }));
       if (url.endsWith('/v1/music')) return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg', 'song-id': 's1' } });
       if (url.endsWith('/v1/music/stem-separation')) {
         const zip = zipSync({ 'instrumental.mp3': new Uint8Array([9]), 'vocals.mp3': new Uint8Array([7, 7]) });
@@ -59,7 +59,7 @@ describe('POST /api/vocals', () => {
   it('rejects users that are not on the allow list', async () => {
     setup('someone@else.com');
     const res = await POST(request({ prompt: 'x' }));
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
   });
 
   it('generates a song and returns only the vocal stem', async () => {

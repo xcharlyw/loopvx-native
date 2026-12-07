@@ -1,6 +1,7 @@
 // Shared by the API functions (the leading underscore keeps Vercel from deploying this file as one).
-// A request must carry the caller's Supabase session token; ALLOWED_EMAILS optionally limits who
-// may use the functions, since they spend paid credits or use the app's Google client secret.
+// A request must carry the caller's Supabase session token with a verified e-mail. ALLOWED_EMAILS limits who may use the
+// functions, since they spend paid credits or use the app's Google client secret: an empty or unset list lets NOBODY in
+// (fail closed), except callers who pay with their own ElevenLabs key (`anyUser`).
 
 /** Header the app sends with the user's own ElevenLabs API key (kept on the device, never stored on the server). */
 export const ELEVEN_KEY_HEADER = 'x-elevenlabs-key';
@@ -31,9 +32,27 @@ export function pluginKey(req: Request): string | null {
 
 export const NO_ELEVEN_KEY = 'Kein ElevenLabs-Key: trage deinen eigenen Key ein (Optionen → ElevenLabs-Account …).';
 
+export const NOT_ALLOWED = 'Dieser Account ist nicht freigeschaltet';
+export const NOT_CONFIGURED = 'ALLOWED_EMAILS ist auf dem Server nicht gesetzt: der Zugriff ist gesperrt';
+export const NOT_VERIFIED = 'E-Mail-Adresse nicht bestätigt';
+
+/** The HTTP status for a message `authorize` returned: 403 when the caller is known but not let in, else 401. */
+export function deniedStatus(message: string): number {
+  return message === NOT_ALLOWED || message === NOT_CONFIGURED || message === NOT_VERIFIED ? 403 : 401;
+}
+
+/** The addresses on `ALLOWED_EMAILS`, trimmed and lower case; empty when the variable is unset or blank. */
+export function allowedEmails(): string[] {
+  return (process.env.ALLOWED_EMAILS ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 /**
- * Returns an error message, or null when the caller may proceed. With `{ anyUser: true }` (the caller pays with their own
- * ElevenLabs key) any signed-in user passes and `ALLOWED_EMAILS` is not checked.
+ * Returns an error message, or null when the caller may proceed (answer it with `deniedStatus`). With `{ anyUser: true }`
+ * (the caller pays with their own ElevenLabs key) any signed-in user with a verified e-mail passes and `ALLOWED_EMAILS` is not
+ * checked. Otherwise the e-mail must be on `ALLOWED_EMAILS`; an empty or unset list denies everyone.
  */
 export async function authorize(req: Request, opts: { anyUser?: boolean } = {}): Promise<string | null> {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
@@ -45,7 +64,10 @@ export async function authorize(req: Request, opts: { anyUser?: boolean } = {}):
   if (token) {
     const res = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: `Bearer ${token}` } });
     if (!res.ok) return 'Sitzung ungültig, bitte neu anmelden';
-    email = ((await res.json()) as { email?: string }).email;
+    const user = (await res.json()) as { email?: string; email_confirmed_at?: string | null; confirmed_at?: string | null };
+    email = user.email;
+    // Supabase sets email_confirmed_at once the address is verified (Google sign-in does it at once).
+    if (!user.email_confirmed_at && !user.confirmed_at) return NOT_VERIFIED;
   } else if (plugin) {
     // The Ableton devices sign in with a plugin key made in the app (supabase/plugin.sql): the database trades it for the owner's e-mail.
     const res = await fetch(`${url}/rest/v1/rpc/plugin_email`, {
@@ -56,12 +78,13 @@ export async function authorize(req: Request, opts: { anyUser?: boolean } = {}):
     email = res.ok ? ((await res.json()) as string | null) ?? undefined : undefined;
     if (!email) return 'Plugin-Schlüssel ungültig: erstelle in der App einen neuen (Optionen → Ableton-Plugins …)';
   } else return 'Bitte zuerst anmelden';
-  const user = { email };
-  const allowed = (process.env.ALLOWED_EMAILS ?? '')
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-  if (!opts.anyUser && allowed.length && !allowed.includes((user.email ?? '').toLowerCase())) return 'Dieser Account ist nicht freigeschaltet';
+  if (opts.anyUser) return null;
+  const allowed = allowedEmails();
+  if (!allowed.length) {
+    console.warn('[auth] ALLOWED_EMAILS is empty or not set: every request to the paid API routes is denied. Set it in the Vercel environment.');
+    return NOT_CONFIGURED;
+  }
+  if (!allowed.includes((email ?? '').trim().toLowerCase())) return NOT_ALLOWED;
   return null;
 }
 

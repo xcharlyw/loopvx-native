@@ -22,11 +22,11 @@ describe('POST /api/transcribe', () => {
     process.env.GEMINI_API_KEY = 'g';
     process.env.SUPABASE_URL = 'https://sb.example';
     process.env.SUPABASE_ANON_KEY = 'anon';
-    process.env.ALLOWED_EMAILS = '';
+    process.env.ALLOWED_EMAILS = 'karl@example.com,k@x.com';
     const calls: { url: string; init?: RequestInit }[] = [];
     globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'k@x.com' }));
+      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'k@x.com', email_confirmed_at: '2026-01-01T00:00:00Z' }));
       return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: answer }] } }] }));
     }) as unknown as typeof fetch;
     return calls;

@@ -1,7 +1,7 @@
 // Vercel Function: turns sung or rapped vocals into text (lyrics) with Gemini's audio understanding.
 // The audio comes as a small mono WAV (see src/lib/transcribe.ts), multipart field "file"; callers must be signed-in LOOPVX users.
 import { DEFAULT_MODEL, FALLBACK_MODEL, extractJson, googleMessage } from './arrange';
-import { authorize, text } from './_lib/auth';
+import { authorize, deniedStatus, text } from './_lib/auth';
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models';
 /** Vercel Functions accept at most ~4.5 MB per request. */
@@ -30,7 +30,7 @@ export async function POST(req: Request): Promise<Response> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return text(500, 'GEMINI_API_KEY fehlt auf dem Server (Vercel → Settings → Environment Variables)');
   const denied = await authorize(req);
-  if (denied) return text(401, denied);
+  if (denied) return text(deniedStatus(denied), denied);
 
   let file: unknown;
   try {

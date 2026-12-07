@@ -26,7 +26,7 @@ describe('POST /api/drive-proxy', () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     globalThis.fetch = jest.fn(async (url: string | URL, init?: RequestInit) => {
       calls.push({ url: String(url), init });
-      if (String(url).endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com' }));
+      if (String(url).endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' }));
       return google;
     }) as unknown as typeof fetch;
     return calls;

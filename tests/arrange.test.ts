@@ -67,7 +67,7 @@ describe('POST /api/arrange', () => {
   const request = (body: unknown) =>
     new Request('http://x/api/arrange', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok' }, body: JSON.stringify(body) });
 
-  function setup(answer: string, allowed = '') {
+  function setup(answer: string, allowed = 'karl@example.com') {
     process.env.GEMINI_API_KEY = 'g-key';
     process.env.SUPABASE_URL = 'https://sb.example';
     process.env.SUPABASE_ANON_KEY = 'anon';
@@ -76,7 +76,7 @@ describe('POST /api/arrange', () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com' }));
+      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' }));
       if (url.includes(':generateContent')) return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: answer }] } }] }));
       return new Response('nf', { status: 404 });
     }) as unknown as typeof fetch;
@@ -91,7 +91,7 @@ describe('POST /api/arrange', () => {
 
   it('rejects users that are not on the allow list', async () => {
     setup('{}', 'other@example.com');
-    expect((await POST(request({ prompt: 'x' }))).status).toBe(401);
+    expect((await POST(request({ prompt: 'x' }))).status).toBe(403);
   });
 
   it('asks Gemini with the key in a header and returns the plan', async () => {

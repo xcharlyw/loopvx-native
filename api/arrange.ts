@@ -1,7 +1,7 @@
 // Vercel Function: turns a text ("dark 160 BPM banger, long break, no pad") into an arrangement plan with Gemini.
 // The key (GEMINI_API_KEY) stays on the server; callers must be signed-in LOOPVX users (see _lib/auth.ts).
 // The model only answers JSON; the app checks every field (src/lib/arrangePlan.ts) and builds the clips itself.
-import { authorize, text } from './_lib/auth';
+import { authorize, deniedStatus, text } from './_lib/auth';
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const DEFAULT_MODEL = 'gemini-3.6-flash';
@@ -174,7 +174,7 @@ export async function POST(req: Request): Promise<Response> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return text(500, 'GEMINI_API_KEY fehlt auf dem Server (Vercel → Settings → Environment Variables)');
   const denied = await authorize(req);
-  if (denied) return text(401, denied);
+  if (denied) return text(deniedStatus(denied), denied);
 
   let body: Body;
   try {

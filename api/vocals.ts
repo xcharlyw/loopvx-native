@@ -2,7 +2,7 @@
 // The API key never reaches the browser. Requests must carry a Supabase session token,
 // optionally restricted to ALLOWED_EMAILS (see _lib/auth.ts), so nobody else can spend your credits.
 import { unzipSync } from 'fflate';
-import { authorize, elevenAccess, NO_ELEVEN_KEY, text } from './_lib/auth';
+import { authorize, deniedStatus, elevenAccess, NO_ELEVEN_KEY, text } from './_lib/auth';
 
 const ELEVEN = 'https://api.elevenlabs.io/v1';
 
@@ -146,7 +146,7 @@ export async function POST(req: Request): Promise<Response> {
   const { apiKey, own } = elevenAccess(req);
   if (!apiKey) return text(400, NO_ELEVEN_KEY);
   const denied = await authorize(req, { anyUser: own });
-  if (denied) return text(401, denied);
+  if (denied) return text(deniedStatus(denied), denied);
 
   let body: Body;
   try {

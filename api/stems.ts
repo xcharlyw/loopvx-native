@@ -3,7 +3,7 @@
 // Drive: the app uploads the tune into LOOPVX/Stems Export/<tune>, this function reads it there with the caller's own Drive
 // token, separates it and writes the stems next to it; the app then downloads them into the library.
 import { unzipSync } from 'fflate';
-import { authorize, elevenAccess, NO_ELEVEN_KEY, text } from './_lib/auth';
+import { authorize, deniedStatus, elevenAccess, NO_ELEVEN_KEY, text } from './_lib/auth';
 import { driveDownload, driveUpload } from './_lib/drive';
 
 const ELEVEN = 'https://api.elevenlabs.io/v1';
@@ -33,7 +33,7 @@ export async function POST(req: Request): Promise<Response> {
   const { apiKey, own } = elevenAccess(req);
   if (!apiKey) return text(400, NO_ELEVEN_KEY);
   const denied = await authorize(req, { anyUser: own });
-  if (denied) return text(401, denied);
+  if (denied) return text(deniedStatus(denied), denied);
   let body: Body;
   try {
     body = (await req.json()) as Body;

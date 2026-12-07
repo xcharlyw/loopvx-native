@@ -146,7 +146,7 @@ describe('POST /api/splice', () => {
     process.env.ALLOWED_EMAILS = allowed;
     const m = splice({ tools });
     globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => {
-      if (url === 'https://sb.example/auth/v1/user') return new Response(JSON.stringify({ email: 'karl@example.com' }));
+      if (url === 'https://sb.example/auth/v1/user') return new Response(JSON.stringify({ email: 'karl@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' }));
       if (url.startsWith('https://files.splice.com/')) return new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'audio/wav' } });
       return m.fetch(url, init);
     }) as unknown as typeof fetch;
@@ -156,7 +156,7 @@ describe('POST /api/splice', () => {
   it('rejects callers that are not on the allow list without talking to Splice', async () => {
     const m = setup('someone@else.com');
     const res = await POST(request({ action: 'search', accessToken: 't', query: 'x' }));
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(403);
     expect(m.calls).toHaveLength(0);
   });
 
@@ -190,8 +190,9 @@ describe('POST /api/splice', () => {
   it('passes on a 401 so the app can ask to connect again', async () => {
     process.env.SUPABASE_URL = 'https://sb.example';
     process.env.SUPABASE_ANON_KEY = 'anon';
+    process.env.ALLOWED_EMAILS = 'karl@example.com';
     const m = splice({ mcpStatus: 401 });
-    globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => (url === 'https://sb.example/auth/v1/user' ? new Response(JSON.stringify({ email: 'karl@example.com' })) : m.fetch(url, init))) as unknown as typeof fetch;
+    globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => (url === 'https://sb.example/auth/v1/user' ? new Response(JSON.stringify({ email: 'karl@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' })) : m.fetch(url, init))) as unknown as typeof fetch;
     expect((await POST(request({ action: 'search', accessToken: 'old', query: 'x' }))).status).toBe(401);
   });
 });

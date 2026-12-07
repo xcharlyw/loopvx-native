@@ -45,6 +45,23 @@ export interface MelodyModel {
 export const MIN_PHRASES = 3;
 
 const posOf = (step: number) => (step % 4 === 0 ? 'b' : step % 2 === 0 ? 'e' : 's');
+
+/**
+ * Density weight of a learned phrase (notes per bar): a sparse stem phrase (1-2 notes/bar) counts 0.25, a hard-techno riff
+ * (about 6 notes/bar) counts 1, a very busy one up to 1.5. Used only when generateMelody picks the phrase whose rhythm (and
+ * contour) an idea takes, so a corpus of mostly stems with a few riffs picks the riffs' rhythms more often. The transition
+ * counts in learnModel stay unweighted apart from the 'kept' x2: weighting them there lowered the held-out likelihood and the
+ * B' pitch match in the eval.
+ */
+export const DENSITY_TARGET = 6;
+export function densityWeight(p: Phrase): number {
+  const perBar = p.bars > 0 ? p.notes.length / p.bars : 0;
+  return Math.max(0.25, Math.min(1.5, perBar / DENSITY_TARGET));
+}
+
+/** Scoring: when the learned corpus is sparser than this (notes per bar), score ideas against this density instead. */
+export const MIN_SCORE_DENSITY = 4;
+
 const phaseOf = (step: number, bars: number) => (Math.floor(step / STEPS) >= bars - 1 ? 'L' : step < STEPS / 4 ? 'S' : 'M');
 const clampInt = (i: number) => Math.max(-MAX_INT, Math.min(MAX_INT, i));
 const mod7 = (d: number) => ((d % 7) + 7) % 7;
@@ -189,7 +206,8 @@ export function generateMelody(m: MelodyModel, o: GenOpts): Idea {
   const rand = seededRandom(o.seed);
   const close = Math.max(0, Math.min(1, o.closeness ?? 0.6));
   const temp = 1.25 - 0.55 * close;
-  const weighted = m.phrases.map((p) => [p, p.source === 'kept' ? 2 : 1] as [Phrase, number]);
+  // source phrases: kept x2, weighted by density (dense riffs are picked more often as the rhythm source)
+  const weighted = m.phrases.map((p) => [p, (p.source === 'kept' ? 2 : 1) * densityWeight(p)] as [Phrase, number]);
   const src = pickWeighted(weighted, rand);
   const other = pickWeighted(weighted, rand);
   const sb = usableBars(src);
@@ -297,8 +315,10 @@ export function scoreIdea(m: MelodyModel, idea: PhraseNote[]): number {
   for (let i = 1; i < ns.length; i++) ll += stepLogP(m, i >= 2 ? clampInt(ns[i - 1].deg - ns[i - 2].deg) : null, ns[i].deg - ns[i - 1].deg, ns[i].step, 4);
   ll /= ns.length - 1;
   const z = (x: number, s: Stat) => Math.min(3, Math.abs(x - s.mean) / s.sd);
+  // a sparse corpus would otherwise reward sparse ideas: never score against a density target below MIN_SCORE_DENSITY
+  const density: Stat = { mean: Math.max(m.density.mean, MIN_SCORE_DENSITY), sd: m.density.sd };
   const sh = shape(ns);
-  let score = ll * 1.5 - 0.6 * z(ns.length / 4, m.density) - 0.4 * z(sh.range, m.range) - 0.4 * z(sh.pcs, m.pcs);
+  let score = ll * 1.5 - 0.6 * z(ns.length / 4, density) - 0.4 * z(sh.range, m.range) - 0.4 * z(sh.pcs, m.pcs);
   if (ns[0].step === 0) score += 0.4;
   if (mod7(ns[0].deg) === 0) score += 0.4;
   const last = ns[ns.length - 1];

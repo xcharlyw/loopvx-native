@@ -19,8 +19,17 @@ import { addNote, duplicateNote, findClip, findNote, mapTrack, noteIndexAt, pars
 import { discardLastHistory, recordHistory, setState, toast, updateProject, useStore } from '../lib/store';
 import { canGenerate, learnedRiff } from '../lib/styleProfile';
 import { learnFromNotes, useBrain } from '../lib/styleRun';
+import { learnKeptIdea, useTraining } from '../lib/melodyTrain';
+import { MIN_PHRASES, bestIdeas, learnModel } from '../lib/melodyModel';
 import { clampPitch, clampScroll, edgeScrollSpeed, GRIP_W, movedNote, noteHitAreas, resizedNote } from '../lib/noteDrag';
 import type { Note } from '../types';
+
+/** How close "Mein Stil" stays to the trained phrases (kept while the app runs). */
+let lastCloseness = 0.6;
+const CLOSENESS = [
+  { label: 'Nah dran', value: 0.85 },
+  { label: 'Frei', value: 0.35 },
+];
 import { useDrag, web } from './drag';
 import { tapX, tapY } from './events';
 import { Fader } from './Fader';
@@ -113,6 +122,8 @@ export function PianoRollPanel() {
   /** Ideas to try (each a whole clip of notes), the one on the clip now, and the notes before the first try. */
   const [ideas, setIdeas] = useState<{ label: string; notes: Note[] }[]>([]);
   const brainProfile = useBrain().profile;
+  const corpus = useTraining().corpus;
+  const [closeness, setCloseness] = useState(lastCloseness);
   const [ideaPick, setIdeaPick] = useState<number | null>(null);
   const [original, setOriginal] = useState<Note[] | null>(null);
   /** The selected note, by identity (pitch and start): stays valid across undo and re-sorting. */
@@ -288,10 +299,16 @@ export function PianoRollPanel() {
   /** Four ideas at once: the chosen style with new seeds, variations of the clip, Euclid riffs. Nothing changes until one is tapped. */
   const makeIdeas = (kind: 'style' | 'vary' | 'euclid' | 'mine') => {
     const label = styleLabel;
+    // the trained model (melody training) writes the best four of many candidates; the older profile fills in without training
+    const trained = kind === 'mine' && corpus.length >= MIN_PHRASES ? bestIdeas(learnModel(corpus), { root, scale, bars: clip.length, seed: newSeed(), closeness }) : [];
     const list = Array.from({ length: 4 }, (_, i) => {
       const seed = newSeed();
       if (kind === 'vary') return { label: `Variante ${i + 1}`, notes: i % 2 ? answer(variation(notes, root, scale, clip.length, seed, 0.25), root, scale, clip.length) : variation(notes, root, scale, clip.length, seed, 0.2 + i * 0.1) };
-      if (kind === 'mine') return { label: `Mein Stil ${i + 1}`, notes: learnedRiff(brainProfile, { root, scale, bars: clip.length, seed }) };
+      if (kind === 'mine') {
+        const own = trained[i];
+        if (own) return { label: `nach ${own.from}`, notes: own.notes };
+        return { label: `Mein Stil ${i + 1}`, notes: learnedRiff(brainProfile, { root, scale, bars: clip.length, seed }) };
+      }
       if (kind === 'euclid') return { label: `Euclid ${i + 1}`, notes: euclidRiff({ root, scale, bars: clip.length, seed, base: notes.length ? Math.round(notes.reduce((a, x) => a + x.pitch, 0) / notes.length / 12) * 12 : 48 }) };
       return { label: `${label} ${i + 1}`, notes: generatePattern(style, { root, bars: clip.length, seed, scale, progression }) };
     });
@@ -315,7 +332,10 @@ export function PianoRollPanel() {
   };
   const closeIdeas = () => {
     // "Behalten" teaches the brain the kept idea's rhythm and contour (melodic tracks only).
-    if (ideaPick !== null && pitched && ideas[ideaPick]) void learnFromNotes(ideas[ideaPick].notes, root, scale).then((ok) => ok && toast('✓ Gemerkt: die App lernt deinen Geschmack'));
+    if (ideaPick !== null && pitched && ideas[ideaPick]) {
+      const kept = ideas[ideaPick];
+      void Promise.all([learnFromNotes(kept.notes, root, scale), learnKeptIdea(kept.notes, root, scale, kept.label)]).then(([a, b]) => (a || b) && toast('✓ Gemerkt: die App lernt deinen Geschmack'));
+    }
     setIdeas([]);
     setIdeaPick(null);
     setOriginal(null);
@@ -380,9 +400,23 @@ export function PianoRollPanel() {
             ✦ Varianten
           </Btn>
         )}
-        {pitched && canGenerate(brainProfile) && (
+        {pitched && (canGenerate(brainProfile) || corpus.length >= MIN_PHRASES) && (
           <Btn small accessibilityLabel="Vier Ideen in meinem Stil" onPress={() => makeIdeas('mine')}>
             ✦ Mein Stil
+          </Btn>
+        )}
+        {pitched && corpus.length >= MIN_PHRASES && (
+          <>
+            {CLOSENESS.map((c) => (
+              <Chip key={c.label} variant={closeness === c.value ? 'on' : 'ghost'} accessibilityLabel={`Mein Stil: ${c.label}`} onPress={() => setCloseness((lastCloseness = c.value))}>
+                {c.label}
+              </Chip>
+            ))}
+          </>
+        )}
+        {pitched && (
+          <Btn small accessibilityLabel="Melodie-Training öffnen" onPress={() => setState({ panel: 'melodytrain' })}>
+            ✦ Training{corpus.length ? ` (${corpus.length})` : ''}
           </Btn>
         )}
         {pitched && (

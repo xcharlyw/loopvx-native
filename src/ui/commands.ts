@@ -182,6 +182,7 @@ export const COMMANDS: Command[] = [
   { id: 'arranger', label: 'AI Arranger …', group: 'Erstellen', run: () => setState({ panel: 'arranger' }) },
   { id: 'songtext', label: 'AI Songtext …', group: 'Erstellen', run: () => setState({ panel: 'songtext' }) },
   { id: 'notes', label: 'Session Notes …', group: 'Erstellen', run: () => setState({ panel: 'notes' }) },
+  { id: 'melodyTrain', label: 'Melodie-Training …', group: 'Erstellen', run: () => setState({ panel: 'melodytrain' }) },
   { id: 'vocals', label: 'AI Vocals …', group: 'Erstellen', run: () => setState({ vocalsOpen: true }) },
 
   // Ansicht

@@ -20,6 +20,14 @@ console.log('copied signalsmithStretch.mjs to public/react-native-audio-api');
 const dsp = require('./build-dsp').build();
 console.log('built', path.relative(path.join(__dirname, '..'), dsp.out));
 
+// The free stem separation in the browser (Web Worker + onnxruntime-web): public/stems/worker.js and the .wasm files.
+try {
+  const stems = require('./build-stems').build();
+  console.log('built', path.relative(path.join(__dirname, '..'), stems.out));
+} catch (e) {
+  console.warn('stem worker not built:', e.message);
+}
+
 // The Max for Live devices (Optionen → Ableton-Plugins …) as a download: public/ableton/LOOPVX-Ableton.zip.
 const { out } = require('./build-ableton').build();
 console.log('built', path.relative(path.join(__dirname, '..'), out));

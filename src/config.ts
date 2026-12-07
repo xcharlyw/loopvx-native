@@ -18,7 +18,7 @@ const API_BASE = Platform.OS === 'web' ? '/api' : 'https://loopvx-native.vercel.
 export const VOCALS_ENDPOINT = `${API_BASE}/vocals`;
 /** Voice cloning (ElevenLabs Instant Voice Cloning). */
 export const VOICE_ENDPOINT = `${API_BASE}/voice`;
-/** Stem separation (ElevenLabs; the tune and its stems travel through the user's Drive). */
+/** Stem separation (Demucs on Replicate or ElevenLabs, see api/stems.ts; the tune and its stems travel through the user's Drive). */
 export const STEMS_ENDPOINT = `${API_BASE}/stems`;
 /** Web Push for the community chats (POST after a message; GET = the VAPID public key). */
 export const PUSH_ENDPOINT = `${API_BASE}/push`;

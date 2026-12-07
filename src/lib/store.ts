@@ -18,7 +18,7 @@ import type { VocalDraft } from './songtext';
 export type View = 'arrange' | 'session';
 /** Size of the open panel: full, half (docked below, the arrangement stays usable) or only its title bar. */
 export type SheetSize = 'full' | 'half' | 'bar';
-export type Panel = 'none' | 'library' | 'mixer' | 'projects' | 'clip' | 'track' | 'export' | 'piano' | 'instrument' | 'devices' | 'notefx' | 'automation' | 'arranger' | 'markers' | 'shortcuts' | 'menu' | 'slice' | 'record' | 'midi' | 'eleven' | 'community' | 'plugins' | 'songtext' | 'notes';
+export type Panel = 'none' | 'library' | 'mixer' | 'projects' | 'clip' | 'track' | 'export' | 'piano' | 'instrument' | 'devices' | 'notefx' | 'automation' | 'arranger' | 'markers' | 'shortcuts' | 'menu' | 'slice' | 'record' | 'midi' | 'eleven' | 'community' | 'plugins' | 'songtext' | 'notes' | 'melodytrain';
 /** Tabs of the Community panel. */
 export type CommunityTab = 'chats' | 'samples' | 'people';
 
@@ -49,6 +49,8 @@ export interface AppState {
   sheetScale: number;
   /** What a running stem separation is doing (shown in the Library), null when none runs. */
   stemStatus: string | null;
+  /** where stems are separated (Library → Stems): null = the device's default (browser on a computer, server elsewhere) */
+  stemMode: 'browser' | 'server' | null;
   /** The progress card of a long export (0..1), null when none runs. */
   exportProgress: ExportProgress | null;
   /** A library folder the Library should open (set after stems arrive), consumed by the Library. */
@@ -138,6 +140,7 @@ let state: AppState = {
   sheetSize: 'full',
   sheetScale: 1,
   stemStatus: null,
+  stemMode: null,
   exportProgress: null,
   libraryJump: null,
   browserOpen: false,
@@ -431,6 +434,11 @@ export function setDevicePresets(list: UserDevicePreset[]) {
   void db.setKv('devicePresets', list);
 }
 
+export function setStemMode(mode: 'browser' | 'server') {
+  setState({ stemMode: mode });
+  void db.setKv('stemMode', mode);
+}
+
 export function setPreviewDb(level: number) {
   const v = Math.max(-24, Math.min(6, Math.round(level * 2) / 2));
   engine.setPreviewDb(v);
@@ -457,7 +465,7 @@ export function errorText(e: unknown): string {
 export const START_BLANK = '__start-blank__';
 
 export async function boot() {
-  const [samples, projects, lastId, metronome, previewDb, folders, uiScale, recSettings, ccMap, browserW, devicePresets] = await Promise.all([
+  const [samples, projects, lastId, metronome, previewDb, folders, uiScale, recSettings, ccMap, browserW, devicePresets, stemMode] = await Promise.all([
     db.getSamples(),
     db.getProjects(),
     db.getKv<string>('lastProjectId'),
@@ -469,9 +477,11 @@ export async function boot() {
     db.getKv<unknown>('ccMap'),
     db.getKv<number>('browserW'),
     db.getKv<unknown>('devicePresets'),
+    db.getKv<string>('stemMode'),
   ]);
   if (Array.isArray(folders)) setState({ folders });
   setState({ uiScale: clampUiScale(uiScale), recSettings: clampRecSettings(recSettings), ccMap: cleanCcMap(ccMap), devicePresets: cleanUserPresets(devicePresets), browserW: typeof browserW === 'number' && Number.isFinite(browserW) ? browserW : null });
+  if (stemMode === 'browser' || stemMode === 'server') setState({ stemMode });
   if (metronome) setMetronome(true);
   if (typeof previewDb === 'number' && Number.isFinite(previewDb)) setPreviewDb(previewDb);
   // Keys the name parser learned to read later ("AMin", "D#Min"): filled in once and stored.

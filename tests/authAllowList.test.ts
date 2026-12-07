@@ -94,12 +94,12 @@ describe('ALLOWED_EMAILS allow list', () => {
     const calls = setup('karl@example.com', '');
     const res = await handler(req(`http://x/api/${name}`));
     expect(res.status).toBe(403);
-    expect(calls.filter((c) => /generativelanguage|elevenlabs/.test(c))).toEqual([]);
+    expect(calls.filter((c) => /generativelanguage|elevenlabs|replicate/.test(c))).toEqual([]);
   });
 
   it('every api route that calls ElevenLabs or Gemini goes through authorize', () => {
     const dir = path.join(__dirname, '..', 'api');
-    const paid = fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).filter((f) => /generativelanguage\.googleapis|api\.elevenlabs\.io/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
+    const paid = fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).filter((f) => /generativelanguage\.googleapis|api\.elevenlabs\.io|api\.replicate\.com/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
     expect(paid.length).toBeGreaterThanOrEqual(7);
     for (const f of paid) {
       const src = fs.readFileSync(path.join(dir, f), 'utf8');

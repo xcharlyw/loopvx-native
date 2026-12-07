@@ -92,7 +92,8 @@ export async function learnFromNotes(notes: Note[], root: number, scale: ScaleNa
   return true;
 }
 
-async function decode(sample: Sample): Promise<AudioBuffer> {
+/** Decodes a library sample, fetching its audio from Drive first when the device has only the metadata. */
+export async function decode(sample: Sample): Promise<AudioBuffer> {
   try {
     return await engine.decodePreview(await sampleSource(sample));
   } catch {

@@ -28,8 +28,29 @@ function build() {
   });
   const dist = path.join(root, 'node_modules', 'onnxruntime-web', 'dist');
   for (const f of [...WASM, ...GLUE]) fs.copyFileSync(path.join(dist, f), path.join(OUT, f));
+  // everything the browser loads must be there and not empty, or the free separation fails later with an unclear worker error
+  for (const f of ['worker.js', ...WASM, ...GLUE]) {
+    const file = path.join(OUT, f);
+    if (!fs.existsSync(file) || fs.statSync(file).size === 0) throw new Error(`public/stems/${f} is missing or empty`);
+  }
   return { out: path.join(OUT, 'worker.js'), wasm: WASM.map((f) => path.join(OUT, f)) };
 }
 
-module.exports = { build, WASM, GLUE };
+/**
+ * The step of copy-web-assets.js: on Vercel or in CI a failed build stops the build (the browser path is the default on a
+ * computer, a deploy without the worker would break it); on a developer's machine it only warns, so `npm install` still works.
+ */
+function buildOrFail(env = process.env, run = build, log = console) {
+  try {
+    const res = run();
+    log.log('built', path.relative(root, res.out));
+    return res;
+  } catch (e) {
+    if (env.VERCEL || env.CI) throw new Error(`stem worker build failed: ${e.message}`);
+    log.warn('stem worker not built:', e.message);
+    return null;
+  }
+}
+
+module.exports = { build, buildOrFail, WASM, GLUE };
 if (require.main === module) console.log('built', path.relative(root, build().out));

@@ -4,14 +4,19 @@
 // Drive: the app uploads the tune into LOOPVX/Stems Export/<tune>, this function reads it there with the caller's own Drive
 // token, separates it and writes the stems next to it; the app then downloads them into the library.
 import { unzipSync } from 'fflate';
-import { authorize, deniedStatus, elevenAccess, NO_ELEVEN_KEY, text } from './_lib/auth';
+import { deniedStatus, elevenAccess, identify, NO_ELEVEN_KEY, NOT_ALLOWED, text, type Caller } from './_lib/auth';
 import { driveDownload, driveUpload } from './_lib/drive';
 import { fetchOutput, outputFiles, ReplicateError, runPrediction, uploadFile } from './_lib/replicate';
 
 const ELEVEN = 'https://api.elevenlabs.io/v1';
 
-/** Demucs on Replicate: model ("owner/name" or with ":version") and its input; REPLICATE_DEMUCS_INPUT (JSON) adds or replaces fields. */
-const DEMUCS_MODEL = () => process.env.REPLICATE_DEMUCS_MODEL || 'ryan5453/demucs';
+/**
+ * Demucs on Replicate, pinned to one version so an upstream change cannot alter inputs, outputs or cost unreviewed (and no extra
+ * request for the latest version is made): ryan5453/demucs, a version whose model choice includes htdemucs_6s.
+ * REPLICATE_DEMUCS_MODEL ("owner/name:version") replaces it; REPLICATE_DEMUCS_INPUT (JSON) adds or replaces input fields.
+ */
+export const DEMUCS_DEFAULT = 'ryan5453/demucs:b26a4313b4d75983d60657f80dfa93b9beb354f6e4fa29ecd27ffe14d60117f6';
+const DEMUCS_MODEL = () => process.env.REPLICATE_DEMUCS_MODEL || DEMUCS_DEFAULT;
 function demucsInput(audio: string): Record<string, unknown> {
   let extra: Record<string, unknown> = {};
   try {
@@ -24,11 +29,32 @@ function demucsInput(audio: string): Record<string, unknown> {
 /** Time left for Demucs inside the function's 300 s (Drive download and uploads need the rest). */
 const DEMUCS_DEADLINE_MS = 240_000;
 
-/** Which engine separates: the app words its confirm by it (Demucs costs no ElevenLabs credits). */
-export const stemEngine = (): 'demucs' | 'elevenlabs' => (process.env.REPLICATE_API_TOKEN ? 'demucs' : 'elevenlabs');
+type Engine = 'demucs' | 'elevenlabs';
 
-export function GET(): Response {
-  return Response.json({ engine: stemEngine() }, { headers: { 'Cache-Control': 'no-store' } });
+/** Which engine separates: the app words its confirm by it (Demucs costs no ElevenLabs credits). */
+export const stemEngine = (): Engine => (process.env.REPLICATE_API_TOKEN ? 'demucs' : 'elevenlabs');
+
+/**
+ * The engine for this caller. Demucs runs on the server's Replicate account, so only ALLOWED_EMAILS users get it; a signed-in user
+ * who is not on the list but brings an own ElevenLabs key separates with ElevenLabs on that key (as before Replicate was added).
+ * `denied` holds the German reason when the caller may not separate.
+ */
+function engineFor(who: Caller, own: boolean): { engine: Engine } | { denied: string } {
+  if ('error' in who) return { denied: who.error };
+  if (process.env.REPLICATE_API_TOKEN && who.allowed) return { engine: 'demucs' };
+  if (own) return { engine: 'elevenlabs' };
+  if (who.allowed) return { engine: 'elevenlabs' };
+  return { denied: who.reason ?? NOT_ALLOWED };
+}
+
+/** The engine: per caller when the request is signed in (an own key may mean ElevenLabs), else the server's. */
+export async function GET(req?: Request): Promise<Response> {
+  let engine = stemEngine();
+  if (req?.headers.get('authorization') && engine === 'demucs') {
+    const pick = engineFor(await identify(req), elevenAccess(req).own);
+    if ('engine' in pick) engine = pick.engine;
+  }
+  return Response.json({ engine }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 /** The German label of a stem file (ElevenLabs' ZIP entries, Demucs' outputs) ("vocals.mp3" -> "Vocal"); the six-stem model has no separate FX stem. */
@@ -56,9 +82,10 @@ export async function POST(req: Request): Promise<Response> {
   const replicate = process.env.REPLICATE_API_TOKEN;
   const { apiKey, own } = elevenAccess(req);
   if (!replicate && !apiKey) return text(400, NO_ELEVEN_KEY);
-  // Demucs runs on the server's Replicate account: only the allowed users (an own ElevenLabs key does not count there)
-  const denied = await authorize(req, { anyUser: !replicate && own });
-  if (denied) return text(deniedStatus(denied), denied);
+  const pick = engineFor(await identify(req), own);
+  if ('denied' in pick) return text(deniedStatus(pick.denied), pick.denied);
+  const engine = pick.engine;
+  if (engine === 'elevenlabs' && !apiKey) return text(400, NO_ELEVEN_KEY);
   let body: Body;
   try {
     body = (await req.json()) as Body;
@@ -77,7 +104,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   let files: [string, Uint8Array][];
-  if (replicate) {
+  if (engine === 'demucs' && replicate) {
     try {
       const audio = await uploadFile(replicate, tune.data, 'tune', tune.type || 'audio/mpeg');
       const outs = outputFiles(await runPrediction(replicate, DEMUCS_MODEL(), demucsInput(audio), DEMUCS_DEADLINE_MS));
@@ -92,7 +119,7 @@ export async function POST(req: Request): Promise<Response> {
     files = got;
   }
   if (!files.length) return text(502, 'Stem-Trennung lieferte keine Dateien');
-  return saveStems(accessToken, folderId, name, files);
+  return saveStems(accessToken, folderId, name, files, engine);
 }
 
 /** ElevenLabs' six-stem separation: the files of its ZIP, or the error answer. */
@@ -111,7 +138,7 @@ async function elevenStems(apiKey: string, tune: { data: Uint8Array; type: strin
 }
 
 /** Writes each stem as "<tune> - <Stem>.<ext>" into the tune's Drive folder. */
-async function saveStems(accessToken: string, folderId: string, name: string, files: [string, Uint8Array][]): Promise<Response> {
+async function saveStems(accessToken: string, folderId: string, name: string, files: [string, Uint8Array][], engine: Engine): Promise<Response> {
   try {
     const stems = await Promise.all(
       files.map(async ([file, data]) => {
@@ -121,7 +148,7 @@ async function saveStems(accessToken: string, folderId: string, name: string, fi
         return { id: up.id, name: up.name, stem: label, size: data.length };
       }),
     );
-    return Response.json({ stems, engine: stemEngine() }, { headers: { 'Cache-Control': 'no-store' } });
+    return Response.json({ stems, engine }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return text(502, `Stems konnten nicht in Google Drive gespeichert werden: ${(e as Error).message}`);
   }

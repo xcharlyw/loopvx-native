@@ -87,6 +87,12 @@ describe('social helpers', () => {
     expect(socialErrorMessage('not_friends')).toContain('gegenseitig folgen');
     expect(socialErrorMessage('duplicate key value violates unique constraint "profiles_handle_key"')).toContain('vergeben');
     expect(socialErrorMessage('Could not find the function public.open_dm in the schema cache')).toContain('schema.sql');
+    // Issue #93: share errors from Postgres / Storage come out in German.
+    expect(socialErrorMessage('new row violates row-level security policy for table "community_samples"')).toContain('keine Berechtigung');
+    expect(socialErrorMessage('mime type audio/x-m4a is not supported')).toContain('Dateiformat');
+    expect(socialErrorMessage('The object exceeded the maximum allowed size')).toContain('25 MB');
+    expect(socialErrorMessage('Payload too large')).toContain('25 MB');
+    expect(socialErrorMessage('new row for relation "community_samples" violates check constraint "community_samples_bpm_check"')).toContain('Tempo');
     expect(socialErrorMessage('boom')).toBe('boom');
     // A 503 with a JSON body but no "message" (gateway / outage) must not crash the error path.
     expect(socialErrorMessage(undefined)).toContain('nicht erreichbar');

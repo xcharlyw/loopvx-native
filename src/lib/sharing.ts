@@ -142,5 +142,12 @@ export function socialErrorMessage(message: string | null | undefined): string {
   if (/(function|relation|table) .*(does not exist|not found)|schema cache/i.test(raw)) {
     return 'Social-Funktionen nicht eingerichtet: supabase/schema.sql in Supabase ausführen';
   }
+  // Postgres / Storage answer in English; these reach the user as a toast (issue #93: sharing failed with the raw RLS text).
+  if (/row-level security/i.test(raw)) {
+    return 'Die Datenbank hat das abgelehnt (keine Berechtigung). Bitte ab- und wieder anmelden; hilft das nicht, supabase/community.sql in Supabase neu ausführen';
+  }
+  if (/mime type .*not supported/i.test(raw)) return 'Dieses Dateiformat kann nicht geteilt werden (WAV, MP3, AIFF, FLAC, OGG)';
+  if (/exceeded the maximum allowed size|payload too large/i.test(raw)) return 'Datei ist größer als 25 MB';
+  if (/violates check constraint/i.test(raw)) return 'Die Angaben des Samples passen nicht (z. B. Tempo außerhalb 40–250 BPM)';
   return raw;
 }

@@ -1202,7 +1202,8 @@ between ☰ and Export, so a wide iPhone keeps one row; also ☰ → Ansicht →
 - **Profiles** (`profiles`: unique `@handle` a-z0-9_ 3-20, display name; e-mail never shown) are created on the first visit.
   **Follows** are one-way; a mutual follow makes **friends** (`friendIds`, `relationTo` in pure `lib/sharing.ts`, tested).
 - **Shared samples** (`community_samples`, private bucket `community`, files under `<user id>/`): visibility `friends`, `public` or
-  `private` (only the rooms it was sent to). `lib/community.ts` uploads `readSampleData` bytes and imports with `storeSampleAudio`
+  `private` (only the rooms it was sent to; issue #93: until #98 every share failed with "new row violates row-level security policy" because
+  insert … returning could not see its own row; `socialErrorMessage` now words such Postgres/Storage errors in German). `lib/community.ts` uploads `readSampleData` bytes and imports with `storeSampleAudio`
   as `community:<id>` in folder "Geteilt/<author>" (then Drive sync carries it like any sample). Such samples are not shared on (`isShareable`).
 - **Rooms** (`rooms`, `room_members`, `messages`): one DM per pair of friends (`open_dm`), collab rooms with max 6 members
   (`create_collab`, any member adds own friends with `add_collab_member`, `leave_collab` deletes an empty room), unread via

@@ -121,6 +121,13 @@ lane: Einfügen, Marker, Spuren einfügen), `menuPosition` keeps it on screen. T
 selected MIDI track, else a new MIDI track, at the drop bar on a lane; audio files join the library (`importDroppedFiles`, folder "Uploads", tempo detection) and `placeSample` puts them on the track under the drop
 (`data-ctx` marks of the context menu) or the track they belong on. The library's "Vom Gerät hochladen" says so when a .mid is picked there. Checked in Chromium with synthetic `DragEvent`s (a real OS drag not tried).
 
+## Hidden features (issues #139 / #140, "hide only")
+
+`src/lib/features.ts` `FEATURES` switches features off without deleting code or data. `session: false` (#140, Karl: "I don't use the session view"):
+no Session button in the BottomBar, no Session tab in the phone pill or the iPhone system tab bar (`TABS` in nativeTabs.ts, the route stays as a
+hidden trigger), the `view` command (Tab) is disabled and out of the menus / shortcut list (so the Deskimon remote note does nothing). `SessionView`,
+the engine's session mode and `Track` slots stay; projects keep their slots. Set the flag to true to bring it back.
+
 ## Plugin skin (mixer and device cards)
 
 `src/ui/skin.tsx`: `PluginFrame` (vertical gradient panel with a lit top edge, `SKIN` colours), `Lcd` (green-on-black read-out), `LedMeter` (segmented ladder -48..+3 dB, yellow

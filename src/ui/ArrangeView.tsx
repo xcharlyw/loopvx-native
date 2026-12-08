@@ -1,6 +1,8 @@
 import { Fragment, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
+import { FEATURES } from '../lib/features';
+import { withInstrumentKind } from '../audio/presets';
 import { C, RULER_H, font, layout, mono } from '../constants/theme';
 import { engine } from '../audio/engine';
 import { clipFades, cursorGrid, dbToGain, projectEndBars, snapBars } from '../audio/timing';
@@ -546,7 +548,7 @@ export function ArrangeView() {
               <Pressable
                 style={s.addTrack}
                 accessibilityLabel="MIDI-Spur hinzufügen"
-                onPress={() => addTrackAndSelect((p) => createMidiTrack(p.sceneCount))}
+                onPress={() => addTrackAndSelect((p) => (FEATURES.synths ? createMidiTrack(p.sceneCount) : withInstrumentKind(createMidiTrack(p.sceneCount), 'sample')))}
               >
                 <Plus size={12} color={C.accent} />
                 <Txt style={[s.addTrackText, { color: C.accent }]}>MIDI</Txt>

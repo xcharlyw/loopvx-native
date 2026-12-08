@@ -11,6 +11,7 @@ import { C, font } from '../constants/theme';
 import { createMidiClipOnTrack, deleteSelectedTrack, duplicateSelectedTrack, freezeSelectedTrack, importMidiToTrack, unfreezeSelectedTrack } from '../lib/actions';
 import { MAX_TRACK_NAME, TRACK_COLORS, groupMembers, groupOf, groupTracks, mapTrack, moveTrack, renameTrack, setTrackGroup, setTrackKind, trackKind, trackSynth, ungroup } from '../lib/project';
 import { getState, setState, toast, updateProject, useStore } from '../lib/store';
+import { hasVocalChain, withVocalChain } from '../lib/vocalFx';
 import type { Track, TrackFx } from '../types';
 import { confirmDestructive } from './confirm';
 import { Trash } from './icons';
@@ -148,6 +149,7 @@ export function TrackPanel() {
       {kind === 'midi' && <MidiOutSection track={track} />}
 
       <Section title="Effekte">
+        {kind === 'audio' && <VocalFxChip track={track} />}
         <Param
           label="Filter"
           value={fx.filter}
@@ -426,3 +428,19 @@ const s = StyleSheet.create({
   sampleRowOn: { backgroundColor: 'rgba(198,255,61,0.08)' },
   sampleName: { fontSize: 13 },
 });
+
+/** One tap puts the techno vocal chain (EQ, compressor, warmth, echo, plate) in front of the track's devices; a second tap removes it. */
+export function VocalFxChip({ track, compact }: { track: Track; compact?: boolean }) {
+  const on = hasVocalChain(track);
+  const toggle = () => {
+    updateProject((p) => mapTrack(p, track.id, (t) => withVocalChain(t, !on)), { reschedule: false });
+    toast(on ? 'Techno-Vocal-FX entfernt.' : `Techno-Vocal-FX auf „${track.name}“: EQ, Kompressor, Wärme, Echo 1/8 punktiert, Plate (in den Geräten einstellbar).`);
+  };
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: compact ? 0 : 8, alignItems: 'center' }}>
+      <Chip variant={on ? 'on' : 'ghost'} accessibilityLabel={on ? 'Techno-Vocal-FX entfernen' : 'Techno-Vocal-FX einschalten'} onPress={toggle} textStyle={compact ? { fontSize: 12 } : undefined}>
+        {on ? '✓ Vocal-FX' : '✦ Techno-Vocal-FX'}
+      </Chip>
+    </View>
+  );
+}

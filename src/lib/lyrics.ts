@@ -54,3 +54,34 @@ export async function requestLyrics(req: LyricRequest): Promise<LyricIdea[]> {
 
 /** The text field gets the lines, one per row. */
 export const ideaText = (idea: LyricIdea): string => idea.lines.join('\n');
+
+/** One improved version of the user's own text (issue #122): blank lines are "", `note` says in German what changed. */
+export interface TextVersion {
+  lines: string[];
+  note: string;
+  rhyme?: string;
+}
+
+export interface ImproveRequest {
+  language?: 'de' | 'es' | 'en' | 'pt';
+  style?: 'rap' | 'spoken' | 'sing';
+  genre?: Genre | null;
+  inspiration?: string[];
+}
+
+/** Asks Gemini (api/lyrics, improve mode) for up to 3 better rhymed, tighter versions of a song text; same meaning, language and shape. */
+export async function improveLyrics(text: string, req: ImproveRequest = {}): Promise<TextVersion[]> {
+  if (!text.trim()) throw new Error('Schreib zuerst einen Text.');
+  const session = await getSession();
+  if (!session) throw new Error('Bitte zuerst anmelden (Projekte → Mit Google anmelden).');
+  const learned = await activeProfile().then((p) => (p ? vocalStyleText(p) : '')).catch(() => '');
+  const body = { ...req, ...(req.genre ? {} : { genre: undefined }), improve: text, ...(learned ? { learned } : {}) };
+  const res = await fetch(LYRICS_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(serverErrorText(res.status, await res.text().catch(() => ''), 'Verbessern fehlgeschlagen'));
+  const { versions } = (await res.json()) as { versions?: TextVersion[] };
+  if (!versions?.length) throw new Error('Keine Verbesserung erhalten, bitte nochmal versuchen.');
+  return versions;
+}
+
+/** A version as text for the field: one line per row, "" = a blank line. */
+export const versionText = (v: TextVersion): string => v.lines.join('\n');

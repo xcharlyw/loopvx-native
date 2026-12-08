@@ -6,7 +6,7 @@ import { uid } from '../lib/project';
 import { NATIVE_TABS } from '../lib/nativeTabs';
 import { errorText, setState, toast, useStore } from '../lib/store';
 import { db } from '../storage/db';
-import { GENRES, type Genre } from '../lib/lyrics';
+import { GENRES, improveLyrics, versionText, type Genre } from '../lib/lyrics';
 import { getSession } from '../lib/supabase';
 import { MAX_CALM } from '../lib/vocalCalm';
 import { MAX_SPEAK_CHARS, generateVocal } from '../lib/vocals';
@@ -48,6 +48,9 @@ export function PromptBar() {
   const [section, setSection] = useState<Section | null>(null);
   const [prompt, setPrompt] = useState('');
   const [lyrics, setLyrics] = useState('');
+  // "Text verbessern" (issue #122): Gemini's best version goes into the field, the text before it can come back
+  const [improveBusy, setImproveBusy] = useState(false);
+  const [beforeImprove, setBeforeImprove] = useState<string | null>(null);
   const [bars, setBars] = useState(8);
   const [vocalsOnly, setVocalsOnly] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -140,6 +143,20 @@ export function PromptBar() {
     setState({ vocalDraft: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft]);
+  const improveText = async () => {
+    if (improveBusy || !lyrics.trim()) return;
+    setImproveBusy(true);
+    try {
+      const [best] = await improveLyrics(lyrics, { ...(language ? { language } : {}), ...(style ? { style } : {}), genre });
+      setBeforeImprove((b) => b ?? lyrics);
+      setLyrics(versionText(best));
+      toast(best.note ? `Verbessert: ${best.note}` : 'Text verbessert.');
+    } catch (e) {
+      toast(errorText(e), 'error');
+    } finally {
+      setImproveBusy(false);
+    }
+  };
   const openSongtext = () => setState({ panel: 'songtext', ...(small ? { vocalsOpen: false } : {}) });
 
   if (!open) {
@@ -297,6 +314,21 @@ export function PromptBar() {
             onChangeText={setLyrics}
           />
           <View style={[s.row, { marginTop: 6 }]}>
+            {lyrics.trim() !== '' && (
+              <Chip variant="solid" accessibilityLabel="Text verbessern" onPress={() => void improveText()}>
+                {improveBusy ? 'verbessert …' : '✦ Text verbessern'}
+              </Chip>
+            )}
+            {beforeImprove !== null && (
+              <Chip
+                onPress={() => {
+                  setLyrics(beforeImprove);
+                  setBeforeImprove(null);
+                }}
+              >
+                Original
+              </Chip>
+            )}
             <Chip variant="ghost" onPress={openSongtext}>
               ✎ AI Songtext: Ideen, Text aus Vocals, Lyrics laden
             </Chip>

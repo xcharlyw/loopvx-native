@@ -26,6 +26,8 @@ interface Body {
   avoid?: string[];
   /** The vocal style the app learned from the user's favourite tunes (described, never words to copy). */
   learned?: string;
+  /** A song text to improve (issue #122): the answer is then `{ versions }` instead of `{ ideas }`. */
+  improve?: string;
 }
 
 export interface LyricIdea {
@@ -126,6 +128,67 @@ export function bestRhymed(ideas: LyricIdea[], count: number): LyricIdea[] {
     .map((x) => x.idea);
 }
 
+/** Improve mode (issue #122): the user's own text, better rhymed and tighter, same meaning, language and shape. */
+export const IMPROVE = `You are a lyric editor for techno / rave vocals (hard techno, peak-time, schranz, neo rave). The user gives you their own song text. Improve it, do not replace it.
+Answer ONLY with one JSON object, no prose, of this shape:
+{ "versions": [ { "lines": string[], "note": string } ] }
+Rules for every version:
+- Keep the meaning, the images that work, the language of the text and its shape: the same number of lines and the same blank-line parts (an empty string "" in "lines" marks a blank line).
+- End rhymes first: every line ends on a real rhyme in blocks of 4 (AABB, AAAA or AAAB with a deliberate 4th-line break), a rhyme on the last stressed vowel and everything after it, not only the same vowel. Keep line ends that already rhyme well.
+- Even rhythm: the lines of one block have a similar number of syllables, so they sit on the beat; cut filler words, prefer short punchy words that can be shouted or spoken over a kick.
+- Stronger, concrete images instead of clichés; keep the attitude (dark, sensual, euphoric ...) of the original.
+- Never copy lines of known songs. Keep it tasteful for a club: nothing hateful or explicit.
+- The versions differ: 1 = close to the original (only fix rhymes and rhythm), 2 = tighter and punchier, 3 = bolder images.
+Rules for "note": ONE short German sentence that says what was changed (e.g. "Zeile 3 und 4 reimen jetzt auf -ehen, Zeile 2 ist kürzer").`;
+
+export interface TextVersion {
+  lines: string[];
+  note: string;
+  /** The rhyme scheme of the first block, read by the server. */
+  rhyme?: string;
+}
+
+/** The user message of the improve mode: the text plus language, genre, delivery and the training texts. */
+export function buildImproveText(b: Body): string {
+  const original = (b.improve ?? '').replace(/[\u0000-\u0008]/g, '').replace(/\r\n?/g, '\n').trim().slice(0, 3000);
+  const parts = ['Improve this song text. Give 3 versions.'];
+  if (b.language && LANGUAGE[b.language]) parts.push(`The text is in ${LANGUAGE[b.language]}; keep that language.`);
+  else parts.push('Keep the language the text is written in.');
+  if (b.genre && GENRE[b.genre]) parts.push(`Genre: ${GENRE[b.genre]}.`);
+  if (b.style) parts.push(`Delivery: ${b.style === 'rap' ? 'rhythmic rap' : b.style === 'spoken' ? 'spoken word' : 'melodic singing'}.`);
+  const refs = (b.inspiration ?? []).filter((t) => typeof t === 'string' && t.trim()).slice(0, MAX_INSPIRATION).map((t) => t.replace(/[\u0000-\u0008]/g, '').slice(0, 1200));
+  if (refs.length) {
+    parts.push("The user's training examples (lyrics they love): match their kind of end rhymes, line length and vocabulary, never copy lines from them:");
+    refs.forEach((r, i) => parts.push(`--- example ${i + 1} ---\n${r}`));
+  }
+  if (typeof b.learned === 'string' && b.learned.trim()) parts.push(b.learned.replace(/[\u0000-\u0008]/g, '').slice(0, 1200));
+  parts.push(`--- the text (${original.split('\n').length} lines) ---\n${original}`);
+  return parts.join('\n');
+}
+
+/** Well-formed versions only (at least 2 text lines), blank lines kept as "", best rhyming first; a version equal to the original is dropped. */
+export function parseVersions(answer: unknown, original = ''): TextVersion[] {
+  const list = (answer as { versions?: unknown })?.versions;
+  if (!Array.isArray(list)) return [];
+  const norm = (t: string) => t.replace(/\s+/g, ' ').trim().toLowerCase();
+  const out: { v: TextVersion; i: number; score: number }[] = [];
+  list.forEach((raw, i) => {
+    const r = raw as Partial<TextVersion>;
+    if (!Array.isArray(r.lines)) return;
+    const lines = r.lines.filter((x): x is string => typeof x === 'string').map((x) => x.trim().slice(0, 160)).slice(0, 64);
+    while (lines.length && !lines[0]) lines.shift();
+    while (lines.length && !lines[lines.length - 1]) lines.pop();
+    const textLines = lines.filter(Boolean);
+    if (textLines.length < 2) return;
+    if (original && norm(lines.join(' ')) === norm(original)) return;
+    out.push({ v: { lines, note: typeof r.note === 'string' ? r.note.trim().slice(0, 240) : '', rhyme: rhymeScheme(textLines.slice(0, 4)) }, i, score: rhymeScore(textLines) });
+  });
+  return out
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .slice(0, 3)
+    .map((x) => x.v);
+}
+
 export async function POST(req: Request): Promise<Response> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return text(500, 'GEMINI_API_KEY fehlt auf dem Server (Vercel → Settings → Environment Variables)');
@@ -139,15 +202,25 @@ export async function POST(req: Request): Promise<Response> {
     return text(400, 'Ungültige Anfrage');
   }
 
+  const improving = typeof body.improve === 'string';
+  if (improving && !body.improve!.trim()) return text(400, 'Kein Text zum Verbessern');
   const wanted = clamp(body.count, 1, 8, 4);
   const main = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   const light = process.env.GEMINI_FALLBACK_MODEL || FALLBACK_MODEL;
   const attempts = [main, light, main, light].map((model, i) => ({ model, wait: i * retryMs() }));
-  const payload = JSON.stringify({
-    systemInstruction: { parts: [{ text: systemFor(!!body.vocalsOnly) }] },
-    contents: [{ role: 'user', parts: [{ text: buildUserText({ ...body, count: Math.min(8, wanted + Math.ceil(wanted / 2)) }) }] }],
-    generationConfig: { responseMimeType: 'application/json', temperature: 1.1 },
-  });
+  const payload = JSON.stringify(
+    improving
+      ? {
+          systemInstruction: { parts: [{ text: IMPROVE }] },
+          contents: [{ role: 'user', parts: [{ text: buildImproveText(body) }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.8 },
+        }
+      : {
+          systemInstruction: { parts: [{ text: systemFor(!!body.vocalsOnly) }] },
+          contents: [{ role: 'user', parts: [{ text: buildUserText({ ...body, count: Math.min(8, wanted + Math.ceil(wanted / 2)) }) }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 1.1 },
+        },
+  );
   let res: Response | undefined;
   let model = main;
   for (const attempt of attempts) {
@@ -165,6 +238,11 @@ export async function POST(req: Request): Promise<Response> {
   }
   const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
   const answer = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
+  if (improving) {
+    const versions = parseVersions(extractJson(answer), body.improve);
+    if (!versions.length) return text(502, 'Gemini hat keine brauchbare Verbesserung geliefert, bitte nochmal versuchen');
+    return new Response(JSON.stringify({ versions, model }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
   const ideas = bestRhymed(parseIdeas(extractJson(answer), clamp(body.lines, 2, 16, 4)), wanted);
   if (!ideas.length) return text(502, 'Gemini hat keine brauchbaren Ideen geliefert, bitte nochmal versuchen');
   return new Response(JSON.stringify({ ideas, model }), { status: 200, headers: { 'Content-Type': 'application/json' } });

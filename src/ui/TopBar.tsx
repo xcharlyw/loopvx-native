@@ -11,6 +11,7 @@ import { setMetronome, setState, updateProject, useStore } from '../lib/store';
 import { toggleBrowser } from './commands';
 import { useEngine, usePlayhead, useSmall } from './hooks';
 import { NATIVE_TABS } from '../lib/nativeTabs';
+import { useSession } from '../lib/supabase';
 import { totalUnread, useSocial } from '../lib/social';
 import { Export, LibraryIcon, LoopIcon, Metronome, More, Play, Rewind, SelectArrow, Stop, Users } from './icons';
 import { Badge, IconBtn, Mono, Pill, PillGroup, Spacer, Txt, iconColor } from './kit';
@@ -189,13 +190,39 @@ export function TopBar() {
             <Txt>Community</Txt>
             {unread > 0 && <Badge n={unread} />}
           </Pill>
+          <AccountButton />
         </>
       )}
     </View>
   );
 }
 
+/** Issue #142: a round button with the account's initial at the right end opens Einstellungen (account, Drive sync). */
+function AccountButton() {
+  const session = useSession();
+  const email = session?.user.email ?? '';
+  const initial = email ? email[0].toUpperCase() : '';
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={email ? `Einstellungen (${email})` : 'Einstellungen'}
+      onPress={() => setState({ panel: 'settings' })}
+      style={({ pressed }) => [s.account, pressed && { opacity: 0.7 }]}>
+      {initial ? <Txt style={s.accountText}>{initial}</Txt> : <Users size={16} />}
+    </Pressable>
+  );
+}
+
 const s = StyleSheet.create({
+  account: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: C.accent,
+  },
+  accountText: { color: C.accentInk, ...font(700), fontSize: 15 },
   bar: {
     flexDirection: 'row',
     flexWrap: 'wrap',

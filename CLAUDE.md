@@ -127,6 +127,12 @@ selected MIDI track, else a new MIDI track, at the drop bar on a lane; audio fil
 no Session button in the BottomBar, no Session tab in the phone pill or the iPhone system tab bar (`TABS` in nativeTabs.ts, the route stays as a
 hidden trigger), the `view` command (Tab) is disabled and out of the menus / shortcut list (so the Deskimon remote note does nothing). `SessionView`,
 the engine's session mode and `Track` slots stay; projects keep their slots. Set the flag to true to bring it back.
+## Settings panel (Einstellungen, issue #142)
+
+Karl: "the account can be better visible, maybe a settings tab". Panel `settings` (`SettingsPanel.tsx`): **Konto & Google Drive** first (signed-in e-mail big, Abmelden, `DriveSync`: status,
+"Jetzt synchronisieren"; signed out: "Mit Google anmelden"), then Anzeige (the `UI_SCALES` chips) and links to the ElevenLabs, MIDI, Aufnahme and Ableton-Plugins panels. Opened by the round
+account button with the e-mail's initial at the right end of the desktop TopBar (`AccountButton`), Optionen → "Einstellungen …" (also in the phone ☰ menu) and the Projekte panel's
+"Konto & Google-Drive-Sync" row (the account section used to live there). No shortcut: Chrome keeps Cmd+, for itself.
 
 ## Plugin skin (mixer and device cards)
 

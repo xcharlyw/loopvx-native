@@ -11,6 +11,7 @@ import { getSession } from '../lib/supabase';
 import { MAX_CALM } from '../lib/vocalCalm';
 import { MAX_SPEAK_CHARS, generateVocal } from '../lib/vocals';
 import { newVocalName, vocalTarget } from '../lib/vocalTarget';
+import { VocalFxChip } from './TrackPanel';
 import { SamplePicker } from './SamplePicker';
 import { FACTORY_PRESETS, presetVoice, removePreset, upsertPreset, type VocalPreset } from '../lib/vocalPresets';
 import { stockChoices } from '../lib/stockVoices';
@@ -282,6 +283,7 @@ export function PromptBar() {
             {`Spur: ${targetName}`}
           </Chip>
           <Chip textStyle={[mono(), { fontSize: 12 }]}>{`ab ${formatBarPosition(Math.floor(cursor))}`}</Chip>
+          {target && <VocalFxChip track={target} compact />}
           <View style={s.badge}>
             <Txt style={s.badgeText}>BETA</Txt>
           </View>

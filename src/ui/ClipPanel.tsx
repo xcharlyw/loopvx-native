@@ -6,8 +6,9 @@ import { BEATS_PER_BAR } from '../config';
 import { C, font, mono } from '../constants/theme';
 import { audioClipToMidi, openSlicePanel, toggleMuteSelectedClips, consolidateSelectedClip, copySelectedClips, loopSelection, pasteClipsAtCursor, detectSampleTempo, exportMidiClip, scaleSelectedClip, setSampleBpm, setSampleWarp, stretchClipToBars } from '../lib/actions';
 import { pitchText } from '../lib/keyFit';
-import { findClip, updateClip } from '../lib/project';
-import { errorText, setState, toast, updateProject, useStore } from '../lib/store';
+import { findClip, mapTrack, updateClip } from '../lib/project';
+import { CHOP_BARS, chopClip } from '../lib/vocalChops';
+import { errorText, setClipSelection, setState, toast, updateProject, useStore } from '../lib/store';
 import type { Clip } from '../types';
 import { Fader } from './Fader';
 import { Btn, Chip, Section, Txt } from './kit';
@@ -19,6 +20,34 @@ const FADES = [0, 0.25, 0.5, 1, 2, 4];
 const fmtBars = (bars: number) => (bars === 0.25 ? '¼' : bars === 0.5 ? '½' : String(bars));
 
 const fmt = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
+
+/** Vocal chops: the clip becomes short repeats of its first part over its own span (issue #137). */
+function ChopSection({ clip, trackId }: { clip: Clip; trackId: string }) {
+  const chop = (bars: number) => {
+    const chops = chopClip(clip, bars);
+    if (chops.length < 2) {
+      toast('Der Clip ist zu kurz für Chops dieser Länge.');
+      return;
+    }
+    updateProject((p) => mapTrack(p, trackId, (t) => ({ ...t, clips: [...t.clips.filter((c) => c.id !== clip.id), ...chops] })));
+    setClipSelection(chops[0].id, chops.slice(1).map((c) => c.id));
+    toast(`${chops.length} Chops gesetzt (rückgängig mit Zurück).`);
+  };
+  return (
+    <Section title="Vocal-Chops">
+      <View style={s.chips}>
+        {CHOP_BARS.map((bars) => (
+          <Chip key={bars} accessibilityLabel={`Vocal-Chops ${fmtBars(bars)} Takt`} onPress={() => chop(bars)}>
+            {bars === 2 ? '2 Takte' : `${fmtBars(bars)} Takt`}
+          </Chip>
+        ))}
+      </View>
+      <Txt style={s.note}>
+        Der Anfang des Clips wiederholt sich als Hook: ein Chop, dann gleich lang Pause, bis zum Clip-Ende. ½ Takt = Stotter-Chop, 2 Takte = Hook alle 4 Takte.
+      </Txt>
+    </Section>
+  );
+}
 
 /** Length and tempo of the selected clip: Ableton's clip view, reduced to what a phone needs. */
 export function ClipPanel() {
@@ -88,6 +117,8 @@ export function ClipPanel() {
       <LengthSection clip={found.clip} />
 
       <LevelSection clip={found.clip} />
+
+      <ChopSection clip={found.clip} trackId={found.track.id} />
 
       <Section title="Tempo (Warp)">
         <View style={s.row}>

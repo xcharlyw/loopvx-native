@@ -127,6 +127,7 @@ selected MIDI track, else a new MIDI track, at the drop bar on a lane; audio fil
 no Session button in the BottomBar, no Session tab in the phone pill or the iPhone system tab bar (`TABS` in nativeTabs.ts, the route stays as a
 hidden trigger), the `view` command (Tab) is disabled and out of the menus / shortcut list (so the Deskimon remote note does nothing). `SessionView`,
 the engine's session mode and `Track` slots stay; projects keep their slots. Set the flag to true to bring it back.
+
 ## Settings panel (Einstellungen, issue #142)
 
 Karl: "the account can be better visible, maybe a settings tab". Panel `settings` (`SettingsPanel.tsx`): **Konto & Google Drive** first (signed-in e-mail big, Abmelden, `DriveSync`: status,

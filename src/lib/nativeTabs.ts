@@ -1,11 +1,12 @@
 import { Platform } from 'react-native';
+import { FEATURES } from './features';
 import type { AppState } from './store';
 
 /** iPhones use the system tab bar (UITabBarController, liquid glass); web, Android and iPad keep the in-app layout. */
 export const NATIVE_TABS = Platform.OS === 'ios' && !(Platform as { isPad?: boolean }).isPad;
 
 export type Tab = 'arrange' | 'session' | 'mixer' | 'library' | 'community';
-export const TABS: Tab[] = ['arrange', 'session', 'mixer', 'library', 'community'];
+export const TABS: Tab[] = (['arrange', 'session', 'mixer', 'library', 'community'] as Tab[]).filter((t) => t !== 'session' || FEATURES.session);
 
 /** The route of a tab (arrange is the index route). */
 export const tabPath = (tab: Tab): string => (tab === 'arrange' ? '/' : `/${tab}`);

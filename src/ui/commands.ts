@@ -37,6 +37,7 @@ import { MAX_ZOOM, MIN_ZOOM } from './ArrangeView';
 import { confirmDestructive } from './confirm';
 import { focusBrowserSearch } from './LibraryPanel';
 import type { BrowserCat } from '../lib/browser';
+import { FEATURES } from '../lib/features';
 
 // Every action of the app in one place, Ableton Live 12 style: the menu bar, the shortcut handler and the shortcut list all
 // read this table, so a shortcut shown in a menu is the one that works. Shortcuts are Live's own; where a browser keeps a key
@@ -186,7 +187,7 @@ export const COMMANDS: Command[] = [
   { id: 'vocals', label: 'AI Vocals …', group: 'Erstellen', run: () => setState({ vocalsOpen: true }) },
 
   // Ansicht
-  { id: 'view', label: 'Session / Arrangement umschalten', group: 'Ansicht', keys: [{ keys: ['Tab'], shift: false }], run: () => { engine.stop(); setState((st) => ({ view: st.view === 'arrange' ? 'session' : 'arrange', armedSampleId: null })); } },
+  { id: 'view', label: 'Session / Arrangement umschalten', group: FEATURES.session ? 'Ansicht' : null, keys: FEATURES.session ? [{ keys: ['Tab'], shift: false }] : [], enabled: () => FEATURES.session, run: () => { engine.stop(); setState((st) => ({ view: st.view === 'arrange' ? 'session' : 'arrange', armedSampleId: null })); } },
   { id: 'community', label: 'Community: Freunde & Chats', group: 'Ansicht', keys: [], run: () => setState({ panel: 'community' }) },
   { id: 'browser', label: 'Browser (Library)', group: 'Ansicht', separator: true, keys: [{ letter: 'b', mod: true, alt: true }], run: toggleBrowser },
   { id: 'browserSearch', label: 'Im Browser suchen', group: 'Ansicht', keys: [{ letter: 'f', mod: true }], run: searchBrowser },

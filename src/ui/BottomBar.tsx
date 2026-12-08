@@ -14,6 +14,7 @@ import { MAX_ZOOM, MIN_ZOOM } from './ArrangeView';
 import { commandById, isMac } from './commands';
 import { confirmDestructive } from './confirm';
 import { AutoIcon, Check, DrawIcon, LibraryIcon, LoopIcon, Metronome, MuteIcon, Copy, GridIcon, Mixer, More, Pencil, Redo, Scissors, Sparkle, TimelineIcon, Trash, Undo, Users, ZoomIn, ZoomOut } from './icons';
+import { FEATURES } from '../lib/features';
 import { NATIVE_TABS, TAB_BAR_EXTRA, tabOfState, type Tab } from '../lib/nativeTabs';
 import { applyTab } from '../lib/tabActions';
 import { totalUnread, useSocial } from '../lib/social';
@@ -252,7 +253,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   };
   const navItems = [
     { label: 'Arrangement', caption: 'Arrange', on: activeTab === 'arrange', badge: 0, icon: (c: string, z: number) => <TimelineIcon size={z} color={c} />, press: () => choose('arrange') },
-    { label: 'Session-Grid', caption: 'Session', on: activeTab === 'session', badge: 0, icon: (c: string, z: number) => <GridIcon size={z} color={c} />, press: () => choose('session') },
+    ...(FEATURES.session ? [{ label: 'Session-Grid', caption: 'Session', on: activeTab === 'session', badge: 0, icon: (c: string, z: number) => <GridIcon size={z} color={c} />, press: () => choose('session') }] : []),
     { label: 'Mixer', caption: 'Mixer', on: activeTab === 'mixer', badge: 0, icon: (c: string, z: number) => <Mixer size={z} color={c} />, press: () => choose('mixer') },
     { label: 'Sample-Library', caption: 'Library', on: activeTab === 'library', badge: 0, icon: (c: string, z: number) => <LibraryIcon size={z} color={c} />, press: () => choose('library') },
     { label: 'Community', caption: 'Chat', on: activeTab === 'community', badge: unread, icon: (c: string, z: number) => <Users size={z} color={c} />, press: () => choose('community') },
@@ -264,7 +265,10 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const dragRef = useRef<number | null>(null);
   const itemsRef = useRef(navItems);
   itemsRef.current = navItems;
-  const indexAt = (x: number) => Math.max(0, Math.min(4, Math.floor(((x - pillBox.current.left) / pillBox.current.width) * 5)));
+  const indexAt = (x: number) => {
+    const n = itemsRef.current.length;
+    return Math.max(0, Math.min(n - 1, Math.floor(((x - pillBox.current.left) / pillBox.current.width) * n)));
+  };
   const swipe = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy),
@@ -330,7 +334,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
         <Seg>{mixer}</Seg>
         <Seg>
           {arrBtn}
-          {sesBtn}
+          {FEATURES.session && sesBtn}
         </Seg>
         <Seg>
           {undoBtn}

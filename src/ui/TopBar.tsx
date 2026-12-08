@@ -91,6 +91,7 @@ function RecBtn() {
 export function TopBar() {
   const project = useStore((s) => s.project);
   const metronome = useStore((s) => s.metronome);
+  const browserOpen = useStore((s) => s.browserOpen);
   const playing = useEngine(() => engine.playing);
   const small = useSmall();
   const unread = useSocial((st) => totalUnread(st));
@@ -110,6 +111,13 @@ export function TopBar() {
         {brand}
         <Txt style={[s.logo, { color: C.accent, paddingHorizontal: 0 }]}>{accent}</Txt>
       </Txt>
+      {/* Issue #141: the Library button sits on the left, above the browser column it opens. */}
+      {!small && (
+        <Pill accessibilityLabel="Sample-Library" onPress={toggleBrowser}>
+          <LibraryIcon size={16} color={iconColor(browserOpen)} />
+          <Txt style={browserOpen ? { color: C.accent } : undefined}>Library</Txt>
+        </Pill>
+      )}
       <Pill style={small && sm.pill} accessibilityLabel="Projekte" onPress={() => setState({ panel: 'projects' })}>
         <Txt numberOfLines={1} style={{ maxWidth: small ? 96 : 160 }}>
           {project.name}
@@ -181,10 +189,6 @@ export function TopBar() {
             <Users size={16} />
             <Txt>Community</Txt>
             {unread > 0 && <Badge n={unread} />}
-          </Pill>
-          <Pill accessibilityLabel="Sample-Library" onPress={toggleBrowser}>
-            <LibraryIcon size={16} />
-            <Txt>Library</Txt>
           </Pill>
           <AccountButton />
         </>

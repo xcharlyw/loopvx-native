@@ -166,7 +166,7 @@ The panels are no longer in a `Modal` but in an overlay inside `Shell` (`App.tsx
 "Fenster verkleinern" / "Fenster vergrößern"; in bar mode the title reopens it and the body is `display: none` (stays mounted, so an open Drive folder or a plan survives). Sizes in
 pure `sheetLayout.ts` (tested): half = 42 % of the screen height (240..440 px), width 560 max, on the right on wide screens. The Android back button closes the panel (`BackHandler`).
 **Flexible height**: the arrows step full → 67 % → half → title bar (`stepSheet`), and a docked sheet has a **grip** on its top edge (`Shell`, `useDrag`) to drag it to any height: `state.sheetScale` (1 = full size; below 1 a full-size panel docks at that fraction of its full height, `fullHeight`: the window, or the detail view's share on a wide screen; `clampScale` snaps > 0.96 to 1, min 0.25). Checked in Chromium (phone viewport): 67 % step, drag down shrinks it. **Live layout on wide screens** (web, above the 720 px breakpoint, `menuBar` in `Shell`): the Library is not a panel but Live's **browser column** on the left (`state.browserOpen`,
-`browserWidth` (drag its right edge, `state.browserW`, kv `browserW`), toggled by `toggleBrowser` = ⌥⌘B / the TopBar "Library" pill; a `panel: 'library'` from anywhere is redirected to it). It renders `LibraryPanel` inside
+`browserWidth` (drag its right edge, `state.browserW`, kv `browserW`), toggled by `toggleBrowser` = ⌥⌘B / the TopBar "Library" pill (issue #141: at the left, right after the logo, above the column it opens; lit while open); a `panel: 'library'` from anywhere is redirected to it). It renders `LibraryPanel` inside
 `SheetPlace` (`Sheet.tsx` context: no size arrows, its ✕ closes the column). The **detail panels** (`DETAIL_PANELS`: clip, piano, devices, instrument, automation, mixer) dock at
 the bottom across the width right of the browser (`placementFor`: full = 46 %, half = 32 % of the height, bar), so the arrangement stays above them; the other panels
 (mixer, export, projects, track …) keep the right side sheet. Phones are unchanged.
@@ -1209,7 +1209,8 @@ between ☰ and Export, so a wide iPhone keeps one row; also ☰ → Ansicht →
 - **Profiles** (`profiles`: unique `@handle` a-z0-9_ 3-20, display name; e-mail never shown) are created on the first visit.
   **Follows** are one-way; a mutual follow makes **friends** (`friendIds`, `relationTo` in pure `lib/sharing.ts`, tested).
 - **Shared samples** (`community_samples`, private bucket `community`, files under `<user id>/`): visibility `friends`, `public` or
-  `private` (only the rooms it was sent to). `lib/community.ts` uploads `readSampleData` bytes and imports with `storeSampleAudio`
+  `private` (only the rooms it was sent to; issue #93: until #98 every share failed with "new row violates row-level security policy" because
+  insert … returning could not see its own row; `socialErrorMessage` now words such Postgres/Storage errors in German). `lib/community.ts` uploads `readSampleData` bytes and imports with `storeSampleAudio`
   as `community:<id>` in folder "Geteilt/<author>" (then Drive sync carries it like any sample). Such samples are not shared on (`isShareable`).
 - **Rooms** (`rooms`, `room_members`, `messages`): one DM per pair of friends (`open_dm`), collab rooms with max 6 members
   (`create_collab`, any member adds own friends with `add_collab_member`, `leave_collab` deletes an empty room), unread via

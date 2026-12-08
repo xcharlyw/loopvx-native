@@ -4,7 +4,7 @@ import { C, font } from '../constants/theme';
 import { uid } from '../lib/project';
 import { errorText, setState, toast, useStore } from '../lib/store';
 import { db } from '../storage/db';
-import { GENRES, requestLyrics, type Genre, type LyricIdea } from '../lib/lyrics';
+import { GENRES, improveLyrics, requestLyrics, versionText, type Genre, type LyricIdea, type TextVersion } from '../lib/lyrics';
 import { MAX_TRAINING, inspirationOf, lyricsFromFile, removeSongText, titleFromText, upsertSongText, type SongText } from '../lib/songTexts';
 import { appendText, ideaPart, ideasPerRound, lineCount, type Lang } from '../lib/songtext';
 import { pickFile } from '../lib/samples';
@@ -40,6 +40,9 @@ const memo = {
   vocalsOnly: true,
   lines: 4 as 4 | 8 | 16,
   ideas: [] as LyricIdea[],
+  versions: [] as TextVersion[],
+  /** The working text before the first "Übernehmen" of a version ("Original" brings it back). */
+  original: null as string | null,
 };
 
 function useMemo<K extends keyof typeof memo>(key: K): [(typeof memo)[K], (v: (typeof memo)[K]) => void] {
@@ -73,6 +76,9 @@ export function SongtextPanel() {
   const [lines, setLines] = useMemo('lines');
   const [ideas, setIdeas] = useMemo('ideas');
   const [ideasBusy, setIdeasBusy] = useState(false);
+  const [versions, setVersions] = useMemo('versions');
+  const [original, setOriginal] = useMemo('original');
+  const [improveBusy, setImproveBusy] = useState(false);
   const [songTexts, setSongTexts] = useState<SongText[]>([]);
   const [inspo, setInspo] = useState<string[]>([]);
   const [source, setSource] = useState<Source>(null);
@@ -105,6 +111,9 @@ export function SongtextPanel() {
   const toggleInspo = (id: string) => storeTexts(songTexts, inspo.includes(id) ? inspo.filter((x) => x !== id) : [...inspo, id]);
   const setWork = (t: string, ttl?: string) => {
     setText(t);
+    // a new text: the versions and the "Original" of the old one no longer belong to it
+    setVersions([]);
+    setOriginal(null);
     if (ttl !== undefined) setTitle(ttl);
   };
 
@@ -136,6 +145,24 @@ export function SongtextPanel() {
     } finally {
       setIdeasBusy(false);
     }
+  };
+  // issue #122: three better rhymed, tighter versions of the working text (same meaning, language and parts)
+  const improve = async () => {
+    if (improveBusy || !text.trim()) return;
+    setImproveBusy(true);
+    try {
+      const list = await improveLyrics(text, { language, ...(style ? { style } : {}), genre, ...(inspo.length ? { inspiration: inspirationOf(songTexts, inspo) } : {}) });
+      setVersions(list);
+    } catch (e) {
+      toast(errorText(e), 'error');
+    } finally {
+      setImproveBusy(false);
+    }
+  };
+  const takeVersion = (v: TextVersion) => {
+    if (original === null) setOriginal(text);
+    setText(versionText(v));
+    setVersions(versions.filter((x) => x !== v));
   };
   const lastPrompt = () => ideas.find((i) => text.includes(i.lines[0] ?? '\u0000'))?.stylePrompt;
 
@@ -272,6 +299,38 @@ export function SongtextPanel() {
           <Chip onPress={() => void saveToDrive()}>{driveBusy ? 'speichert …' : 'In Google Drive speichern'}</Chip>
           {text !== '' && <Chip onPress={() => setWork('', '')}>Leeren</Chip>}
         </View>
+        <View style={s.row}>
+          <Btn accessibilityLabel="Text verbessern" onPress={() => void improve()} disabled={!text.trim() || improveBusy}>
+            {improveBusy ? 'verbessert …' : '✦ Text verbessern'}
+          </Btn>
+          {original !== null && (
+            <Chip
+              onPress={() => {
+                setText(original);
+                setOriginal(null);
+              }}
+            >
+              Original
+            </Chip>
+          )}
+          <Txt style={[s.small, { flex: 1, minWidth: 160 }]}>Gemini reimt sauberer und strafft den Rhythmus, Inhalt und Sprache bleiben.</Txt>
+        </View>
+        {versions.map((v, i) => (
+          <View key={i} style={s.card}>
+            <Txt style={s.cardTitle}>
+              Version {i + 1}
+              {v.rhyme ? ` · Reim ${v.rhyme}` : ''}
+            </Txt>
+            <Txt style={s.cardLines}>{versionText(v)}</Txt>
+            {v.note !== '' && <Txt style={s.small}>{v.note}</Txt>}
+            <View style={s.row}>
+              <Chip variant="solid" onPress={() => takeVersion(v)}>
+                Übernehmen
+              </Chip>
+              <Chip onPress={() => setVersions(versions.filter((x) => x !== v))}>Weg</Chip>
+            </View>
+          </View>
+        ))}
       </Section>
 
       <Section title="Text-Ideen (Gemini)">

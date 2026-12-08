@@ -64,6 +64,7 @@ import { IncomingCall } from './IncomingCall';
 import { CommunityPanel } from './CommunityPanel';
 import { SongtextPanel } from './SongtextPanel';
 import { NotesPanel } from './NotesPanel';
+import { SettingsPanel } from './SettingsPanel';
 import { MelodyTrainPanel } from './MelodyTrainPanel';
 
 const getStateBrowserW = () => getState().browserW;
@@ -93,6 +94,7 @@ function panelBody(panel: Panel) {
       {panel === 'songtext' && <SongtextPanel />}
       {panel === 'notes' && <NotesPanel />}
       {panel === 'melodytrain' && <MelodyTrainPanel />}
+      {panel === 'settings' && <SettingsPanel />}
       {panel === 'markers' && <MarkersPanel />}
       {panel === 'shortcuts' && <ShortcutsPanel />}
       {panel === 'menu' && <MenuPanel />}

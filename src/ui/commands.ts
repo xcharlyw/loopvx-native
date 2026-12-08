@@ -202,6 +202,7 @@ export const COMMANDS: Command[] = [
   { id: 'trackDown', label: 'Nächste Spur', group: null, keys: [{ keys: ['ArrowDown'], shift: false }], run: () => selectTrack(1) },
 
   // Optionen (Live keeps transport options here)
+  { id: 'settings', label: 'Einstellungen …', group: 'Optionen', keys: [], run: () => setState({ panel: 'settings' }) },
   { id: 'record', label: 'Aufnehmen auf Spur', group: 'Optionen', keys: [{ letter: 'r', alt: true }], run: () => void toggleTrackRecording(), enabled: arrange },
   { id: 'midiSettings', label: 'MIDI: Controller & externe Geräte …', group: 'Optionen', keys: [], run: () => setState({ panel: 'midi' }) },
   { id: 'elevenAccount', label: 'ElevenLabs-Account …', group: 'Optionen', keys: [], run: () => setState({ panel: 'eleven' }) },

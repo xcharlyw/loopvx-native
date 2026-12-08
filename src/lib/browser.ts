@@ -1,3 +1,4 @@
+import { FEATURES } from './features';
 import { TYPE_LABEL } from '../audio/category';
 import { sampleFormOf, sampleTypeOf } from './sampleType';
 import { DEVICE_DEFS, GROUP_LABELS, GROUP_ORDER } from '../audio/devices';
@@ -22,7 +23,7 @@ export interface CatDef {
   icon: string;
 }
 
-export const BROWSER_CATS: CatDef[] = [
+const ALL_CATS: CatDef[] = [
   { id: 'samples', label: 'Samples', group: 'Kategorien', icon: '♪' },
   { id: 'sounds', label: 'Sounds', group: 'Kategorien', icon: '◆' },
   { id: 'drums', label: 'Drums', group: 'Kategorien', icon: '▦' },
@@ -33,6 +34,12 @@ export const BROWSER_CATS: CatDef[] = [
   { id: 'record', label: 'Aufnahmen', group: 'Orte', icon: '●' },
   { id: 'stems', label: 'Stems', group: 'Orte', icon: '⫼' },
 ];
+
+/** The categories shown: "Sounds" (the synth presets) is hidden while the synths are (issue #139). */
+export const BROWSER_CATS: CatDef[] = ALL_CATS.filter((c) => c.id !== 'sounds' || FEATURES.synths);
+
+/** A category that is hidden falls back to the samples. */
+export const shownCat = (cat: BrowserCat): BrowserCat => (BROWSER_CATS.some((c) => c.id === cat) ? cat : 'samples');
 
 /** The categories whose lists the search field filters (the places have their own search or none). */
 export const SEARCHABLE: ReadonlySet<BrowserCat> = new Set(['samples', 'sounds', 'drums', 'fx', 'midifx', 'record', 'stems']);

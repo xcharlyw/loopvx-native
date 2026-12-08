@@ -336,6 +336,11 @@ speech give "no tempo". Used by the "Tempo erkennen" button (ClipPanel) and `aut
 
 ## Synth, presets and melodies
 
+**Hidden for now** (issue #139, Karl: "focus on samples and audio", "hide only"): `FEATURES.synths = false` (`src/lib/features.ts`) hides the browser's
+"Sounds" category (`BROWSER_CATS`, a stored `browserCat: 'sounds'` shows the samples via `shownCat`), the "Synth" instrument chip in the track sheet (still shown on a track
+that already has a synth), the "Synth" melody chip of Track bauen, and "+ MIDI" makes an empty Sampler track instead of a synth. All synth code, presets and existing synth tracks
+stay and play; Track bauen still falls back to the browser synth when neither a loop nor a one-shot exists.
+
 An oscillator instrument (`track.synth`, wave sawtooth/square/sine/triangle) is planned by the pure
 `planVoice` (unison copies of oscillator A and B, sub, noise, filter with envelope, tempo-synced LFO) and
 built by `startOscVoice` in the engine as one `SynthVoice` that stops all its nodes together. All new

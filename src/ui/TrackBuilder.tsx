@@ -11,6 +11,7 @@ import { trackKind } from '../lib/project';
 import { fetchMissingFx, type FxSources } from '../lib/fxDrive';
 import { errorText, getState, toast, useStore } from '../lib/store';
 import { BUILD_GENRES, DEFAULT_GENRE, GENRES, TEMPO, buildTempo, type BuildGenre } from '../lib/genre';
+import { FEATURES } from '../lib/features';
 import { DEFAULT_RECIPE, LOUDNESS_LUFS, SLOT_LABEL, barsForMinutes, durationText, type BuildRecipe, type Slot } from '../lib/trackBuild';
 import { addAiVocal, buildTune, mixAndMaster, type BuildOutcome, type MixReport } from '../lib/trackBuildRun';
 import { readReference, type RefAnalysis } from '../lib/refRun';
@@ -29,7 +30,7 @@ import { SamplePicker } from './SamplePicker';
 
 type Picks = Pick<BuildRecipe, 'minutes' | 'low' | 'synth' | 'vocal' | 'loudness'> & { genre: BuildGenre; bpm: number };
 // Kept while the app runs, like the sound sources. No tempo chosen yet = the project's tempo brought into 150..160.
-let chosen: Omit<Picks, 'bpm'> & { bpm?: number } = { minutes: DEFAULT_RECIPE.minutes, low: DEFAULT_RECIPE.low, synth: DEFAULT_RECIPE.synth, vocal: DEFAULT_RECIPE.vocal, loudness: DEFAULT_RECIPE.loudness, genre: DEFAULT_GENRE };
+let chosen: Omit<Picks, 'bpm'> & { bpm?: number } = { minutes: DEFAULT_RECIPE.minutes, low: DEFAULT_RECIPE.low, synth: FEATURES.synths ? DEFAULT_RECIPE.synth : DEFAULT_RECIPE.synth === 'synth' ? 'loop' : DEFAULT_RECIPE.synth, vocal: DEFAULT_RECIPE.vocal, loudness: DEFAULT_RECIPE.loudness, genre: DEFAULT_GENRE };
 // The reference tunes and which one is followed exactly (null = Gemini blends them); kept while the app runs.
 let chosenRefs: RefAnalysis[] = [];
 let chosenFollow: number | null = null;
@@ -306,7 +307,7 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport }: { pro
       {picking && <SamplePicker samples={samples} value={null} onChange={(id) => void addRef(id)} />}
       <View style={s.row}>
         <Txt style={s.label}>Melodie</Txt>
-        {chip('synth', 'synth', 'Synth')}
+        {FEATURES.synths && chip('synth', 'synth', 'Synth')}
         {chip('synth', 'loop', 'Sample-Loop')}
         {chip('synth', 'sampler', 'Sampler')}
       </View>

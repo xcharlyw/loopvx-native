@@ -6,6 +6,7 @@ import { sidechainSources } from '../lib/sidechain';
 import { clampChannel } from '../audio/midiOutMath';
 import { enableMidi, setTrackMidiOut, testMidiOutput } from '../lib/midiControl';
 import { djFilter, fxIsDefault, trackFx } from '../audio/fx';
+import { FEATURES } from '../lib/features';
 import { INSTRUMENT_KINDS, instrumentKind, presetById, withInstrumentKind } from '../audio/presets';
 import { C, font } from '../constants/theme';
 import { createMidiClipOnTrack, deleteSelectedTrack, duplicateSelectedTrack, freezeSelectedTrack, importMidiToTrack, unfreezeSelectedTrack } from '../lib/actions';
@@ -126,7 +127,7 @@ export function TrackPanel() {
       {kind === 'midi' && (
         <Section title="Instrument">
           <View style={s.buttons}>
-            {INSTRUMENT_KINDS.map((k) => (
+            {INSTRUMENT_KINDS.filter((k) => k.kind !== 'synth' || FEATURES.synths || instrumentKind(synth.wave) === 'synth').map((k) => (
               <Chip
                 key={k.kind}
                 variant={instrumentKind(synth.wave) === k.kind ? 'on' : 'ghost'}

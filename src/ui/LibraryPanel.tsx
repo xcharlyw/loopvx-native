@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 import { C, font } from '../constants/theme';
 import { engine } from '../audio/engine';
 import { auditionSample, placeSample, type AuditionInfo } from '../lib/actions';
-import { BROWSER_CATS, SEARCHABLE, searchWords, stepSelection, type BrowserCat } from '../lib/browser';
+import { BROWSER_CATS, SEARCHABLE, shownCat, searchWords, stepSelection, type BrowserCat } from '../lib/browser';
 import { allFolders, childFolders, countIn, nameOf } from '../lib/folders';
 import { listMidiFiles, loadDriveMidi, uploadFromDevice } from '../lib/deviceUpload';
 import type { DriveFile } from '../lib/drive';
@@ -47,7 +47,7 @@ const OWN_FOLDERS = ['Aufnahmen', 'Uploads'];
 export const focusBrowserSearch = () => focusSearch?.();
 
 export function LibraryPanel() {
-  const cat = useStore((st) => st.browserCat);
+  const cat = shownCat(useStore((st) => st.browserCat));
   const view = useStore((st) => st.view);
   const jump = useStore((st) => st.libraryJump);
   const place = useContext(SheetPlace);

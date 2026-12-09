@@ -10,6 +10,7 @@ import {
   communityToSample,
   fileExtension,
   rowToCommunitySample,
+  shareRow,
   socialErrorMessage,
   type CommunityRow,
 } from './sharing';
@@ -44,23 +45,16 @@ export async function getSharedSamples(ids: string[]): Promise<CommunitySample[]
 export async function shareSample(sample: Sample, visibility: SampleVisibility): Promise<CommunitySample> {
   const session = await getSession();
   if (!session) throw new Error('Bitte zuerst anmelden');
-  const data = await sampleData(sample);
+  // Since Drive is the master copy the audio may not be on this device: sampleData fetches it first.
+  const data = await sampleData(sample).catch(() => new ArrayBuffer(0));
+  if (!data.byteLength) throw new Error(`Audio von „${sample.name}“ ist weder auf diesem Gerät noch in Google Drive zu finden`);
   if (data.byteLength > MAX_SHARE_BYTES) throw new Error('Datei ist größer als 25 MB');
   const path = communityStoragePath(session.user.id, uid(), sample.name);
   const up = await supabase().storage.from(BUCKET).upload(path, data, { upsert: false, contentType: audioMimeType(sample.name) });
   if (up.error) fail(up.error);
   const { data: row, error } = await supabase()
     .from('community_samples')
-    .insert({
-      user_id: session.user.id,
-      name: sample.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 120) || 'Sample',
-      category: sample.category,
-      bpm: sample.bpm ?? null,
-      key: sample.key ?? null,
-      size: data.byteLength,
-      storage_path: path,
-      visibility,
-    })
+    .insert(shareRow(sample, session.user.id, path, data.byteLength, visibility))
     .select(COLUMNS)
     .single();
   if (error) {

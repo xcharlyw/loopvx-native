@@ -17,7 +17,7 @@ import { packProject, unpackProject, usedSampleIds, type PackedSample } from './
 import { detectTempo, snapTempo, toMono, type TempoGuess } from '../audio/tempo';
 import { withSamplerSample } from '../audio/presets';
 import { readMidiFile, writeMidiFile } from './midi';
-import { clipNotes, exportableTracks, hasEffects, liveColor, midiTrackNotes, projectInfoText, readmeText, samplerAudioForLive, samplerFileName, samplerSample, trackFileName, wavInfo, wetProject, type ExportedDevices } from './abletonExport';
+import { clipNotes, exportableTracks, hasEffects, liveColor, midiTrackNotes, projectInfoText, readmeText, samplerAudioForLive, samplerFileName, samplerSample, trackFileName, uniqueSamplerName, wavInfo, wetProject, type ExportedDevices } from './abletonExport';
 import { saveExportToDrive, type ExportFile } from './abletonDrive';
 import { ZipParts, joinParts } from './zipParts';
 import { startProgress } from './exportProgressRun';
@@ -697,13 +697,13 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
                   for (let c = 0; c < buffer.numberOfChannels; c++) channels.push(new Float32Array(buffer.getChannelData(c)));
                   return { sampleRate: buffer.sampleRate, channels };
                 });
-                const name = samplerFileName(sample, audio.converted);
+                const name = uniqueSamplerName(samplerFileName(sample, audio.converted), samplerNames.values());
                 const relPath = `Samples/Sampler/${name}`;
                 sink.add(`${folder}/${relPath}`, audio.bytes);
                 samplerNames.set(sample.id, name);
                 samplerFiles.set(sample.id, { relPath, name, bytes: audio.bytes.byteLength, modDate: now, frames: audio.frames, sampleRate: audio.sampleRate });
               } catch (e) {
-                const name = samplerFileName(sample);
+                const name = uniqueSamplerName(samplerFileName(sample), samplerNames.values());
                 const relPath = `Samples/Sampler/${name}`;
                 sink.add(`${folder}/${relPath}`, data);
                 samplerNames.set(sample.id, name);

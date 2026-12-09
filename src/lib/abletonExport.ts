@@ -156,6 +156,23 @@ export function samplerFileName(sample: Pick<Sample, 'name'>, asWav = false): st
   return `${fileSafe(sample.name.replace(/\.[a-z0-9]{2,5}$/i, ''), 'Sample')}.${ext}`;
 }
 
+/**
+ * A sampler file name that is not already used in this export. "Kick.wav" taken becomes "Kick (2).wav", then "Kick (3).wav".
+ * Compared without case, because the ZIP is unpacked on a case-insensitive disk. A decoded mp3 and a wav of the same name
+ * would otherwise both land on Samples/Sampler/Kick.wav and one Simpler would play the wrong file.
+ */
+export function uniqueSamplerName(name: string, used: Iterable<string>): string {
+  const taken = new Set([...used].map((n) => n.toLowerCase()));
+  if (!taken.has(name.toLowerCase())) return name;
+  const dot = name.lastIndexOf('.');
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  let n = 2;
+  let next = `${base} (${n})${ext}`;
+  while (taken.has(next.toLowerCase())) next = `${base} (${++n})${ext}`;
+  return next;
+}
+
 /** The sample a MIDI track's sampler plays, or undefined (other instruments, or the sample is gone). */
 export const samplerSample = <T extends Pick<Sample, 'id'>>(track: Track, samples: T[]): T | undefined => (track.synth?.wave === 'sample' ? samples.find((x) => x.id === track.synth?.sampleId) : undefined);
 

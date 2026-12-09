@@ -1,6 +1,6 @@
 import { DEFAULT_SEQ } from '../audio/notefx';
 import type { Clip, Project, SynthSettings, Track } from '../types';
-import { hasEffects, wetProject, noteName, samplerAudioForLive, samplerFileName, samplerSample, clipNotes, exportableTracks, instrumentText, liveColor, midiTrackNotes, projectInfoText, readmeText, trackEffectHints, trackFileName, wavInfo, audioFileInfo } from './abletonExport';
+import { hasEffects, wetProject, noteName, samplerAudioForLive, samplerFileName, samplerSample, clipNotes, exportableTracks, instrumentText, liveColor, midiTrackNotes, projectInfoText, readmeText, trackEffectHints, trackFileName, uniqueSamplerName, wavInfo, audioFileInfo } from './abletonExport';
 import { liveChain, simplerXml } from './als/devices';
 import { encodeWav } from '../audio/wav';
 import { defaultNotes, setTask } from './sessionNotes';
@@ -153,6 +153,24 @@ describe('ableton export', () => {
     const info = projectInfoText(project([sampler]), [{ id: 's9', name: 'Vocal Chop #3.mp3' }], [{ track: sampler, file: '01 Vocal.mid' }], [], new Set(['t']), { samplerNames: new Map([['s9', 'Vocal Chop 3.wav']]) });
     expect(info).toContain('Datei: Samples/Sampler/Vocal Chop 3.wav');
     expect(info).not.toContain('Samples/Sampler/Vocal Chop 3.mp3');
+  });
+
+  it('gives Kick.mp3 and Kick.wav different files so each Simpler points at its own', () => {
+    const used: string[] = [];
+    const wavName = uniqueSamplerName(samplerFileName({ name: 'Kick.wav' }), used);
+    used.push(wavName);
+    const mp3Name = uniqueSamplerName(samplerFileName({ name: 'Kick.mp3' }, true), used);
+    expect(wavName).toBe('Kick.wav');
+    expect(mp3Name).toBe('Kick (2).wav');
+    expect(wavName.toLowerCase()).not.toBe(mp3Name.toLowerCase());
+    const synth = { wave: 'sample', sampleId: 's', cutoff: 16000, resonance: 0.7, attack: 0.001, decay: 0.2, sustain: 1, release: 0.05, oneShot: true, sampleRoot: 60 } as SynthSettings;
+    const xml = (file: string) => simplerXml({ relPath: `Samples/Sampler/${file}`, name: file, bytes: 8, frames: 10, sampleRate: 44100, modDate: 0 }, synth, 0);
+    const wavXml = xml(wavName);
+    const mp3Xml = xml(mp3Name);
+    expect(wavXml).toContain('<RelativePath Value="Samples/Sampler/Kick.wav" />');
+    expect(mp3Xml).toContain('<RelativePath Value="Samples/Sampler/Kick (2).wav" />');
+    expect(wavXml).not.toContain('Kick (2)');
+    expect(mp3Xml).not.toContain('Samples/Sampler/Kick.wav"');
   });
 
   it('takes the length from the audio when the sample has no saved duration', async () => {

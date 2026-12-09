@@ -154,11 +154,84 @@ export function sortRooms(rooms: Room[]): Room[] {
   return [...rooms].sort((a, b) => (b.lastMessageAt ?? b.createdAt) - (a.lastMessageAt ?? a.createdAt));
 }
 
-/** Turn database error text into a message for the user. */
-export function socialErrorMessage(message: string | null | undefined): string {
+/** Rows per community request. PostgREST stops at its max-rows, so lists are read page by page until a short page. */
+export const COMMUNITY_PAGE = 200;
+/** Ids per `.in()` filter: a few hundred uuids already overflow a GET URL. */
+export const COMMUNITY_ID_CHUNK = 40;
+
+/** Split a list so each request stays small. */
+export function chunkIds<T>(ids: readonly T[], size = COMMUNITY_ID_CHUNK): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
+  return out;
+}
+
+function errorMessage(error: unknown): string {
+  if (typeof error === 'string') return error;
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === 'object' && 'message' in error && typeof (error as { message: unknown }).message === 'string') {
+    return (error as { message: string }).message;
+  }
+  return '';
+}
+
+/** HTTP status from a Drive or Storage error, when the caller kept it. */
+export function errorStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const raw = 'status' in error ? (error as { status?: unknown }).status : undefined;
+  const code = raw ?? ('statusCode' in error ? (error as { statusCode?: unknown }).statusCode : undefined);
+  const n = typeof code === 'number' ? code : typeof code === 'string' && /^\d+$/.test(code) ? Number(code) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/**
+ * The audio is confirmed absent: HTTP 404/410, an empty file (the caller checks the byte length), or the local
+ * "nicht gefunden". Offline, 5xx and an expired Drive sign-in are not this.
+ */
+export function isConfirmedMissing(error: unknown): boolean {
+  const status = errorStatus(error);
+  if (status === 404 || status === 410) return true;
+  const msg = errorMessage(error);
+  if (/google drive (404|410)\b/i.test(msg)) return true;
+  if (/nicht gefunden/i.test(msg)) return true;
+  if (/object not found|file not found|the resource was not found/i.test(msg)) return true;
+  return false;
+}
+
+function isDriveSignInError(error: unknown): boolean {
+  if (error instanceof Error && error.name === 'DriveAuthError') return true;
+  return /drive-zugriff abgelaufen|drive ist nicht verbunden|neu mit google anmelden|invalid_grant/i.test(errorMessage(error));
+}
+
+function isNetworkError(error: unknown): boolean {
+  return /failed to fetch|network request failed|networkerror|load failed|offline|internet connection appears to be offline|econnreset|enotfound|timeout|timed out/i.test(errorMessage(error));
+}
+
+/** Shown when a share cannot find the audio on this device or in Drive. */
+export function missingAudioMessage(name: string): string {
+  return `Audio von „${name}“ ist weder auf diesem Gerät noch in Google Drive zu finden`;
+}
+
+/** German message for a failed audio read while sharing. Only a confirmed miss uses the "not in Drive" wording. */
+export function shareAudioError(name: string, error: unknown): string {
+  if (isConfirmedMissing(error)) return missingAudioMessage(name);
+  if (isDriveSignInError(error)) return 'Google-Drive-Anmeldung abgelaufen. Bitte neu anmelden und es nochmal versuchen.';
+  if (isNetworkError(error)) return 'Keine Verbindung. Bitte später erneut versuchen.';
+  return `„${name}“ konnte gerade nicht gelesen werden. Bitte später erneut versuchen.`;
+}
+
+/** Turn database / storage error text into a message for the user. `status` is the HTTP status when the caller has it. */
+export function socialErrorMessage(message: string | null | undefined, status?: number): string {
   // A gateway error (Supabase down, a proxy page) can come back without a message.
   const raw = typeof message === 'string' ? message : '';
-  if (!raw.trim()) return 'Community gerade nicht erreichbar, bitte später nochmal versuchen';
+  const probe = { message: raw, status };
+  if (isDriveSignInError(probe)) return 'Google-Drive-Anmeldung abgelaufen. Bitte neu anmelden und es nochmal versuchen.';
+  if (isNetworkError(probe)) return 'Keine Verbindung. Bitte später erneut versuchen.';
+  if (!raw.trim()) {
+    if (status === 404 || status === 410) return 'Existiert nicht mehr';
+    if (status === 401) return 'Bitte zuerst anmelden';
+    return 'Community gerade nicht erreichbar, bitte später nochmal versuchen';
+  }
   if (raw.includes('not_friends')) return 'Ihr müsst euch gegenseitig folgen, um das zu tun';
   if (raw.includes('room_full')) return `Ein Collab-Raum hat maximal ${MAX_ROOM_MEMBERS} Leute`;
   if (raw.includes('not_authenticated')) return 'Bitte zuerst anmelden';
@@ -174,6 +247,11 @@ export function socialErrorMessage(message: string | null | undefined): string {
   if (/mime type .*not supported/i.test(raw)) return 'Dieses Dateiformat kann nicht geteilt werden (WAV, MP3, AIFF, FLAC, OGG)';
   if (/exceeded the maximum allowed size|payload too large/i.test(raw)) return 'Datei ist größer als 25 MB';
   if (/violates check constraint/i.test(raw)) return 'Die Angaben des Samples passen nicht (z. B. Tempo außerhalb 40–250 BPM)';
+  if (status === 404 || status === 410 || /object not found|file not found|the resource was not found/i.test(raw)) return 'Existiert nicht mehr';
+  if (status === 401) return 'Bitte zuerst anmelden';
+  if ((status !== undefined && status >= 500) || status === 429 || /\b(502|503|504|429)\b|too many requests|gateway timeout/i.test(raw)) {
+    return 'Gerade nicht erreichbar, bitte später erneut versuchen';
+  }
   return raw;
 }
 

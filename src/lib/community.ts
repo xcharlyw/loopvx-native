@@ -6,14 +6,18 @@ import { engine } from '../audio/engine';
 import { previewSource, storeSampleAudio } from './samples';
 import { sampleData } from './sync';
 import {
+  COMMUNITY_PAGE,
   MAX_SHARE_BYTES,
   audioMimeType,
+  chunkIds,
   cleanComment,
   communitySampleId,
   communityStoragePath,
   communityToSample,
   fileExtension,
+  missingAudioMessage,
   rowToCommunitySample,
+  shareAudioError,
   shareRow,
   socialErrorMessage,
   type CommunityRow,
@@ -28,24 +32,46 @@ import { getSession, supabase } from './supabase';
 const BUCKET = 'community';
 const COLUMNS = 'id, user_id, name, category, bpm, key, size, storage_path, visibility, created_at';
 
-function fail(error: { message: string }): never {
-  throw new Error(socialErrorMessage(error?.message));
+function fail(error: { message?: string; status?: number; statusCode?: number | string } | null | undefined): never {
+  const raw = Number(error?.status ?? error?.statusCode);
+  throw new Error(socialErrorMessage(error?.message, Number.isFinite(raw) && raw > 0 ? raw : undefined));
+}
+
+/** Read every page. A single `.limit()` would drop the rest with no error (PostgREST's max-rows does the same). */
+async function eachPage<T>(
+  query: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message?: string; status?: number; statusCode?: number | string } | null }>,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += COMMUNITY_PAGE) {
+    const { data, error } = await query(from, from + COMMUNITY_PAGE - 1);
+    if (error) fail(error);
+    const rows = data ?? [];
+    out.push(...rows);
+    if (rows.length < COMMUNITY_PAGE) return out;
+  }
 }
 
 /** Everything the database lets you see (own, friends', public, and samples sent in your chats). */
 export async function listSharedSamples(): Promise<CommunitySample[]> {
-  const { data, error } = await supabase().from('community_samples').select(COLUMNS).order('created_at', { ascending: false }).limit(300);
-  if (error) fail(error);
-  const list = ((data ?? []) as CommunityRow[]).map(rowToCommunitySample);
+  const data = await eachPage<CommunityRow>((from, to) =>
+    supabase().from('community_samples').select(COLUMNS).order('created_at', { ascending: false }).range(from, to),
+  );
+  const list = data.map(rowToCommunitySample);
   await loadProfiles(list.map((s) => s.userId));
   return list;
 }
 
 export async function getSharedSamples(ids: string[]): Promise<CommunitySample[]> {
   if (!ids.length) return [];
-  const { data, error } = await supabase().from('community_samples').select(COLUMNS).in('id', ids);
-  if (error) fail(error);
-  return ((data ?? []) as CommunityRow[]).map(rowToCommunitySample);
+  const rows: CommunityRow[] = [];
+  for (const chunk of chunkIds(ids)) {
+    rows.push(
+      ...(await eachPage<CommunityRow>((from, to) =>
+        supabase().from('community_samples').select(COLUMNS).in('id', chunk).order('created_at', { ascending: false }).range(from, to),
+      )),
+    );
+  }
+  return rows.map(rowToCommunitySample);
 }
 
 /** Upload a library sample and register it. `private` samples are only visible in the chats they are sent to. */
@@ -53,8 +79,14 @@ export async function shareSample(sample: Sample, visibility: SampleVisibility):
   const session = await getSession();
   if (!session) throw new Error('Bitte zuerst anmelden');
   // Since Drive is the master copy the audio may not be on this device: sampleData fetches it first.
-  const data = await sampleData(sample).catch(() => new ArrayBuffer(0));
-  if (!data.byteLength) throw new Error(`Audio von „${sample.name}“ ist weder auf diesem Gerät noch in Google Drive zu finden`);
+  // Only a confirmed miss (404/410 or an empty file) says the audio is nowhere. Offline, an expired sign-in and other errors stay retryable.
+  let data: ArrayBuffer;
+  try {
+    data = await sampleData(sample);
+  } catch (e) {
+    throw new Error(shareAudioError(sample.name, e));
+  }
+  if (!data.byteLength) throw new Error(missingAudioMessage(sample.name));
   if (data.byteLength > MAX_SHARE_BYTES) throw new Error('Datei ist größer als 25 MB');
   const path = communityStoragePath(session.user.id, uid(), sample.name);
   const up = await supabase().storage.from(BUCKET).upload(path, data, { upsert: false, contentType: audioMimeType(sample.name) });
@@ -96,6 +128,19 @@ export async function deleteSharedSample(c: CommunitySample): Promise<void> {
 
 const previews = new Map<string, AudioBuffer>();
 let previewingId: string | null = null;
+/** Bumped on every tap. A download that finishes for an older tap must not start playback. */
+let previewToken = 0;
+/** Playback is one at a time, so a late `startPreview` cannot overwrite the sample the latest tap chose. */
+let previewTail: Promise<void> = Promise.resolve();
+
+function enqueuePreview(task: () => Promise<void>): Promise<void> {
+  const run = previewTail.then(task, task);
+  previewTail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
 
 /** The shared sample being auditioned (null when nothing or something else plays). */
 export function previewingShared(): string | null {
@@ -105,24 +150,46 @@ export function previewingShared(): string | null {
 /** Play a shared sample at the project tempo without importing it; a second tap on the same one stops it. */
 export async function togglePreviewShared(c: CommunitySample): Promise<void> {
   if (previewingShared() === c.id) {
+    previewToken += 1;
     engine.stopPreview();
     previewingId = null;
     return;
   }
+  const token = ++previewToken;
   const bpm = getState().project.bpm;
   const own = getState().samples.find((s) => s.id === communitySampleId(c.id));
-  previewingId = c.id;
-  if (own) return engine.preview(own, bpm);
+  if (own) {
+    return enqueuePreview(async () => {
+      if (token !== previewToken) return;
+      previewingId = c.id;
+      await engine.preview(own, bpm);
+      if (token !== previewToken) {
+        engine.stopPreview();
+        if (previewingId === c.id) previewingId = null;
+      }
+    });
+  }
   let buffer = previews.get(c.id);
   if (!buffer) {
     const { data, error } = await supabase().storage.from(BUCKET).download(c.storagePath);
+    if (token !== previewToken) return;
     if (error || !data) fail(error ?? { message: 'Download fehlgeschlagen' });
     const ext = fileExtension(c.storagePath) || 'wav';
     buffer = await engine.decodePreview(await previewSource(`community-${c.id}`, await data.arrayBuffer(), ext));
+    if (token !== previewToken) return;
     if (previews.size >= 12) previews.delete(previews.keys().next().value as string);
     previews.set(c.id, buffer);
   }
-  await engine.startPreview(buffer, c.bpm, bpm);
+  const ready = buffer;
+  return enqueuePreview(async () => {
+    if (token !== previewToken) return;
+    previewingId = c.id;
+    await engine.startPreview(ready, c.bpm, bpm);
+    if (token !== previewToken) {
+      engine.stopPreview();
+      if (previewingId === c.id) previewingId = null;
+    }
+  });
 }
 
 export interface SampleFeedback {
@@ -130,16 +197,33 @@ export interface SampleFeedback {
   comments: SampleComment[];
 }
 
+type CommentRow = { id: string; sample_id: string; user_id: string; body: string; created_at: string };
+
 /** Reactions and comments of the listed samples (the database only returns those of samples you may see). */
 export async function loadFeedback(ids: string[]): Promise<SampleFeedback> {
   if (!ids.length) return { reactions: [], comments: [] };
-  const [r, c] = await Promise.all([
-    supabase().from('sample_reactions').select('sample_id, user_id, emoji').in('sample_id', ids),
-    supabase().from('sample_comments').select('id, sample_id, user_id, body, created_at').in('sample_id', ids).order('created_at').limit(500),
-  ]);
-  if (r.error) fail(r.error);
-  if (c.error) fail(c.error);
-  const comments = ((c.data ?? []) as { id: string; sample_id: string; user_id: string; body: string; created_at: string }[]).map((x) => ({
+  const reactions: ReactionRow[] = [];
+  const rawComments: CommentRow[] = [];
+  // One sample at a time would be chatty; chunks keep the GET URL short and each chunk is paged so nothing is cut off.
+  for (const chunk of chunkIds(ids)) {
+    const [r, c] = await Promise.all([
+      eachPage<ReactionRow>((from, to) =>
+        supabase().from('sample_reactions').select('sample_id, user_id, emoji').in('sample_id', chunk).order('sample_id').order('user_id').order('emoji').range(from, to),
+      ),
+      eachPage<CommentRow>((from, to) =>
+        supabase()
+          .from('sample_comments')
+          .select('id, sample_id, user_id, body, created_at')
+          .in('sample_id', chunk)
+          .order('created_at', { ascending: true })
+          .order('id')
+          .range(from, to),
+      ),
+    ]);
+    reactions.push(...r);
+    rawComments.push(...c);
+  }
+  const comments = rawComments.map((x) => ({
     id: x.id,
     sampleId: x.sample_id,
     userId: x.user_id,
@@ -147,7 +231,7 @@ export async function loadFeedback(ids: string[]): Promise<SampleFeedback> {
     createdAt: Date.parse(x.created_at),
   }));
   await loadProfiles(comments.map((x) => x.userId));
-  return { reactions: (r.data ?? []) as ReactionRow[], comments };
+  return { reactions, comments };
 }
 
 export async function setReaction(sampleId: string, emoji: Reaction, on: boolean): Promise<void> {

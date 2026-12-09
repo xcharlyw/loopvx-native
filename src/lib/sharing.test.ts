@@ -1,12 +1,17 @@
 import type { CommunitySample, Profile, Room, Sample } from '../types';
 import {
+  COMMUNITY_ID_CHUNK,
   audioMimeType,
   MAX_COMMENT,
   REACTIONS,
+  chunkIds,
   cleanComment,
   inSamplesTab,
+  isConfirmedMissing,
+  missingAudioMessage,
   reactionSummary,
   emptySharedText,
+  shareAudioError,
   shareDoneText,
   shareRow,
   communityStoragePath,
@@ -105,6 +110,56 @@ describe('social helpers', () => {
     // A 503 with a JSON body but no "message" (gateway / outage) must not crash the error path.
     expect(socialErrorMessage(undefined)).toContain('nicht erreichbar');
     expect(socialErrorMessage('')).toContain('nicht erreichbar');
+    // Storage and the network: a real miss, a dropped connection and a sign-in problem are different messages.
+    expect(socialErrorMessage('Object not found', 404)).toContain('Existiert nicht mehr');
+    expect(socialErrorMessage('The resource was not found')).toContain('Existiert nicht mehr');
+    expect(socialErrorMessage(undefined, 404)).toContain('Existiert nicht mehr');
+    expect(socialErrorMessage('Failed to fetch')).toContain('Keine Verbindung');
+    expect(socialErrorMessage('Network request failed')).toContain('später erneut versuchen');
+    expect(socialErrorMessage('Load failed')).toContain('Keine Verbindung');
+    expect(socialErrorMessage('upstream', 503)).toContain('später erneut versuchen');
+    expect(socialErrorMessage('Google Drive 429: Too many requests')).toContain('später erneut versuchen');
+    expect(socialErrorMessage('Google-Drive-Zugriff abgelaufen, bitte neu mit Google anmelden')).toContain('neu anmelden');
+    expect(socialErrorMessage('Google Drive ist nicht verbunden')).toContain('neu anmelden');
+    expect(socialErrorMessage(undefined, 401)).toContain('anmelden');
+  });
+});
+
+describe('audio read errors (share and sync)', () => {
+  it('treats 404, 410 and the local miss as confirmed missing, and nothing else', () => {
+    expect(isConfirmedMissing(new Error('Audio für "Kick.wav" nicht gefunden'))).toBe(true);
+    expect(isConfirmedMissing(new Error('Google Drive 404: File not found'))).toBe(true);
+    expect(isConfirmedMissing(new Error('Google Drive 410: Gone'))).toBe(true);
+    expect(isConfirmedMissing({ message: 'Object not found', statusCode: '404' })).toBe(true);
+    expect(isConfirmedMissing({ message: 'nope', status: 410 })).toBe(true);
+    expect(isConfirmedMissing(new TypeError('Failed to fetch'))).toBe(false);
+    expect(isConfirmedMissing(new Error('Google Drive 503: Backend Error'))).toBe(false);
+    expect(isConfirmedMissing(new Error('Google Drive 429: rate limit'))).toBe(false);
+    const auth = new Error('Google-Drive-Zugriff abgelaufen, bitte neu mit Google anmelden');
+    auth.name = 'DriveAuthError';
+    expect(isConfirmedMissing(auth)).toBe(false);
+  });
+
+  it('words a share failure as missing only for a confirmed miss', () => {
+    expect(shareAudioError('Kick', new Error('Audio für "Kick" nicht gefunden'))).toBe(missingAudioMessage('Kick'));
+    expect(missingAudioMessage('Kick')).toContain('weder auf diesem Gerät noch in Google Drive');
+    expect(shareAudioError('Kick', new TypeError('Failed to fetch'))).toContain('Keine Verbindung');
+    expect(shareAudioError('Kick', new TypeError('Failed to fetch'))).not.toContain('weder auf diesem Gerät');
+    const auth = new Error('Google Drive ist nicht verbunden');
+    auth.name = 'DriveAuthError';
+    expect(shareAudioError('Kick', auth)).toContain('neu anmelden');
+    expect(shareAudioError('Kick', new Error('Google Drive 503: Backend Error'))).toContain('später erneut versuchen');
+    expect(shareAudioError('Kick', new Error('Google Drive 500: boom'))).not.toContain('weder auf diesem Gerät');
+  });
+
+  it('chunks id lists so a filter URL stays short', () => {
+    expect(chunkIds([])).toEqual([]);
+    expect(chunkIds(['a', 'b'], 2)).toEqual([['a', 'b']]);
+    const ids = Array.from({ length: COMMUNITY_ID_CHUNK + 1 }, (_, i) => `id-${i}`);
+    const chunks = chunkIds(ids);
+    expect(chunks).toHaveLength(2);
+    expect(chunks[0]).toHaveLength(COMMUNITY_ID_CHUNK);
+    expect(chunks[1]).toEqual([ids[ids.length - 1]]);
   });
 });
 

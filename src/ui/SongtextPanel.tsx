@@ -4,7 +4,7 @@ import { C, font } from '../constants/theme';
 import { uid } from '../lib/project';
 import { errorText, setState, toast, useStore } from '../lib/store';
 import { db } from '../storage/db';
-import { GENRES, improveLyrics, requestLyrics, versionText, type Genre, type LyricIdea, type TextVersion } from '../lib/lyrics';
+import { GENRES, improveLengthWarning, improveLyrics, prepareTake, requestLyrics, shorterVersionWarning, undoAfterEdit, undoAfterImprove, undoRestore, versionText, type Genre, type LyricIdea, type TextVersion } from '../lib/lyrics';
 import { MAX_TRAINING, inspirationOf, lyricsFromFile, removeSongText, titleFromText, upsertSongText, type SongText } from '../lib/songTexts';
 import { appendText, ideaPart, ideasPerRound, lineCount, type Lang } from '../lib/songtext';
 import { pickFile } from '../lib/samples';
@@ -79,6 +79,8 @@ export function SongtextPanel() {
   const [versions, setVersions] = useMemo('versions');
   const [original, setOriginal] = useMemo('original');
   const [improveBusy, setImproveBusy] = useState(false);
+  // Index of the shorter version whose "Übernehmen" is armed ("Trotzdem übernehmen").
+  const [arm, setArm] = useState<number | null>(null);
   const [songTexts, setSongTexts] = useState<SongText[]>([]);
   const [inspo, setInspo] = useState<string[]>([]);
   const [source, setSource] = useState<Source>(null);
@@ -114,6 +116,7 @@ export function SongtextPanel() {
     // a new text: the versions and the "Original" of the old one no longer belong to it
     setVersions([]);
     setOriginal(null);
+    setArm(null);
     if (ttl !== undefined) setTitle(ttl);
   };
 
@@ -152,6 +155,7 @@ export function SongtextPanel() {
     setImproveBusy(true);
     try {
       const list = await improveLyrics(text, { language, ...(style ? { style } : {}), genre, ...(inspo.length ? { inspiration: inspirationOf(songTexts, inspo) } : {}) });
+      setArm(null);
       setVersions(list);
     } catch (e) {
       toast(errorText(e), 'error');
@@ -159,9 +163,16 @@ export function SongtextPanel() {
       setImproveBusy(false);
     }
   };
-  const takeVersion = (v: TextVersion) => {
-    if (original === null) setOriginal(text);
-    setText(versionText(v));
+  const takeVersion = (v: TextVersion, confirmed: boolean) => {
+    const take = prepareTake(text, v.lines, confirmed);
+    if (!take.ok) {
+      toast(take.warning, 'error');
+      return;
+    }
+    const state = undoAfterImprove({ lyrics: text, snapshot: original }, take.text);
+    setText(state.lyrics);
+    setOriginal(state.snapshot);
+    setArm(null);
     setVersions(versions.filter((x) => x !== v));
   };
   const lastPrompt = () => ideas.find((i) => text.includes(i.lines[0] ?? '\u0000'))?.stylePrompt;
@@ -286,9 +297,14 @@ export function SongtextPanel() {
           placeholder={'Schreib hier deinen Text, oder hol dir unten Ideen, Text aus Vocals oder eine Datei.\nLeerzeile = neuer Teil (Hook, Strophe …).'}
           placeholderTextColor={C.dim}
           value={text}
-          onChangeText={setText}
+          onChangeText={(next) => {
+            const state = undoAfterEdit({ lyrics: text, snapshot: original }, next);
+            setText(state.lyrics);
+            setOriginal(state.snapshot);
+            if (state.lyrics !== text) setArm(null);
+          }}
         />
-        <Txt style={s.small}>{text.trim() ? `${lineCount(text)} Zeilen · ${text.trim().length} Zeichen` : 'noch leer'}</Txt>
+        <Txt style={[s.small, improveLengthWarning(text) ? { color: C.danger } : null]}>{improveLengthWarning(text) ?? (text.trim() ? `${lineCount(text)} Zeilen · ${text.trim().length} Zeichen` : 'noch leer')}</Txt>
         <View style={s.row}>
           <Btn kind="primary" onPress={toVocals} disabled={!text.trim()}>
             In AI Vocals
@@ -305,9 +321,11 @@ export function SongtextPanel() {
           </Btn>
           {original !== null && (
             <Chip
+              accessibilityLabel="Original"
               onPress={() => {
-                setText(original);
-                setOriginal(null);
+                const state = undoRestore({ lyrics: text, snapshot: original });
+                setText(state.lyrics);
+                setOriginal(state.snapshot);
               }}
             >
               Original
@@ -323,11 +341,23 @@ export function SongtextPanel() {
             </Txt>
             <Txt style={s.cardLines}>{versionText(v)}</Txt>
             {v.note !== '' && <Txt style={s.small}>{v.note}</Txt>}
+            {shorterVersionWarning(text, v.lines) && <Txt style={[s.small, { color: C.danger }]}>{shorterVersionWarning(text, v.lines)}</Txt>}
             <View style={s.row}>
-              <Chip variant="solid" onPress={() => takeVersion(v)}>
-                Übernehmen
+              <Chip
+                variant="solid"
+                accessibilityLabel={shorterVersionWarning(text, v.lines) && arm === i ? 'Trotzdem übernehmen' : 'Übernehmen'}
+                onPress={() => {
+                  const short = shorterVersionWarning(text, v.lines);
+                  if (short && arm !== i) {
+                    setArm(i);
+                    return;
+                  }
+                  takeVersion(v, !short || arm === i);
+                }}
+              >
+                {shorterVersionWarning(text, v.lines) && arm === i ? 'Trotzdem übernehmen' : 'Übernehmen'}
               </Chip>
-              <Chip onPress={() => setVersions(versions.filter((x) => x !== v))}>Weg</Chip>
+              <Chip onPress={() => { setArm(null); setVersions(versions.filter((x) => x !== v)); }}>Weg</Chip>
             </View>
           </View>
         ))}

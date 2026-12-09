@@ -1,8 +1,12 @@
 import { LYRICS_ENDPOINT } from '../config';
 import { getSession } from './supabase';
 import { serverErrorText } from './driveError';
+import { improveLengthWarning } from './improveText';
 import { vocalStyleText } from './styleProfile';
 import { activeProfile } from './styleRun';
+
+export { commitImproved, improveLengthWarning, prepareTake, shorterVersionWarning, undoAfterEdit, undoAfterImprove, undoDrop, undoRestore } from './improveText';
+export type { CommitResult, LyricUndo, TakeResult } from './improveText';
 
 export type Genre = 'techno' | 'hard-techno' | 'schranz' | 'melodic-techno' | 'tech-house' | 'house' | 'trance';
 export const GENRES: { id: Genre; label: string }[] = [
@@ -72,6 +76,9 @@ export interface ImproveRequest {
 /** Asks Gemini (api/lyrics, improve mode) for up to 3 better rhymed, tighter versions of a song text; same meaning, language and shape. */
 export async function improveLyrics(text: string, req: ImproveRequest = {}): Promise<TextVersion[]> {
   if (!text.trim()) throw new Error('Schreib zuerst einen Text.');
+  // A longer song would be cut on the server and "Übernehmen" would drop the end. Say so before any request.
+  const tooLong = improveLengthWarning(text);
+  if (tooLong) throw new Error(tooLong);
   const session = await getSession();
   if (!session) throw new Error('Bitte zuerst anmelden (Projekte → Mit Google anmelden).');
   const learned = await activeProfile().then((p) => (p ? vocalStyleText(p) : '')).catch(() => '');

@@ -3,6 +3,7 @@
 import { DEFAULT_MODEL, FALLBACK_MODEL, extractJson, googleMessage } from './arrange';
 import { authorize, deniedStatus, text } from './_lib/auth';
 import { rhymeScheme, rhymeScore } from './_lib/rhyme';
+import { ABUSE_IMPROVE_LINE, ABUSE_IMPROVE_LINES, improveLengthWarning, normalizeLyrics } from '../src/lib/improveText';
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models';
 const retryMs = () => Number(process.env.GEMINI_RETRY_MS ?? 1200);
@@ -148,9 +149,9 @@ export interface TextVersion {
   rhyme?: string;
 }
 
-/** The user message of the improve mode: the text plus language, genre, delivery and the training texts. */
+/** The user message of the improve mode: the text plus language, genre, delivery and the training texts. The text is not cut: a song over the limit is refused before this runs. */
 export function buildImproveText(b: Body): string {
-  const original = (b.improve ?? '').replace(/[\u0000-\u0008]/g, '').replace(/\r\n?/g, '\n').trim().slice(0, 3000);
+  const original = normalizeLyrics(b.improve ?? '');
   const parts = ['Improve this song text. Give 3 versions.'];
   if (b.language && LANGUAGE[b.language]) parts.push(`The text is in ${LANGUAGE[b.language]}; keep that language.`);
   else parts.push('Keep the language the text is written in.');
@@ -175,9 +176,12 @@ export function parseVersions(answer: unknown, original = ''): TextVersion[] {
   list.forEach((raw, i) => {
     const r = raw as Partial<TextVersion>;
     if (!Array.isArray(r.lines)) return;
-    const lines = r.lines.filter((x): x is string => typeof x === 'string').map((x) => x.trim().slice(0, 160)).slice(0, 64);
+    const lines = r.lines.filter((x): x is string => typeof x === 'string').map((x) => x.trim());
     while (lines.length && !lines[0]) lines.shift();
     while (lines.length && !lines[lines.length - 1]) lines.pop();
+    // Used to keep only the first 64 lines and 160 characters of each. That head then replaced
+    // the whole song. An abusive answer is dropped whole; a normal one is kept in full.
+    if (lines.length > ABUSE_IMPROVE_LINES || lines.some((l) => l.length > ABUSE_IMPROVE_LINE)) return;
     const textLines = lines.filter(Boolean);
     if (textLines.length < 2) return;
     if (original && norm(lines.join(' ')) === norm(original)) return;
@@ -204,6 +208,11 @@ export async function POST(req: Request): Promise<Response> {
 
   const improving = typeof body.improve === 'string';
   if (improving && !body.improve!.trim()) return text(400, 'Kein Text zum Verbessern');
+  // After the session check: a long song is refused whole. It is not sliced, and the Gemini key stays on the server.
+  if (improving) {
+    const warn = improveLengthWarning(body.improve!);
+    if (warn) return text(400, warn);
+  }
   const wanted = clamp(body.count, 1, 8, 4);
   const main = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   const light = process.env.GEMINI_FALLBACK_MODEL || FALLBACK_MODEL;

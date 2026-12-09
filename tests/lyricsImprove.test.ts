@@ -1,3 +1,4 @@
+import { ABUSE_IMPROVE_LINE, ABUSE_IMPROVE_LINES } from '../src/lib/improveText';
 import { IMPROVE, POST, buildImproveText, parseVersions } from '../api/lyrics';
 
 const KARL = 'Wenn wir Nachts durch die Straße ziehen,\nWir tanzen tief im Bauch von Wien,\nWir wollen keine Sonne sehen,\nUnd niemals mehr nach Hause gehen.';
@@ -19,6 +20,13 @@ describe('improve prompt (issue #122)', () => {
     const t = buildImproveText({ improve: 'a\nb', inspiration: ['Feuer in der Nacht\nKick der kracht'] });
     expect(t).toContain('example 1');
     expect(t).toContain('never copy');
+  });
+  it('does not cut a long song down to 3000 characters', () => {
+    const song = `${'a'.repeat(2990)}\nENDE DES LIEDES`;
+    expect(song.length).toBeGreaterThan(3000);
+    const t = buildImproveText({ improve: song });
+    expect(t).toContain('ENDE DES LIEDES');
+    expect(t).toContain(`(${song.split('\n').length} lines)`);
   });
   it('the system prompt keeps meaning and shape and puts end rhymes first', () => {
     expect(IMPROVE).toContain('Keep the meaning');
@@ -65,6 +73,16 @@ describe('parseVersions', () => {
     expect(parseVersions({ ideas: [] })).toEqual([]);
     expect(parseVersions(null)).toEqual([]);
   });
+  it('keeps a long version whole instead of cutting it to 64 lines or 160 characters', () => {
+    const lines = Array.from({ length: 70 }, (_, i) => (i === 69 ? 'ENDE' : `z${i} ${'w'.repeat(180)}`));
+    const kept = parseVersions({ versions: [{ lines, note: 'lang' }] });
+    expect(kept).toHaveLength(1);
+    expect(kept[0].lines).toHaveLength(70);
+    expect(kept[0].lines[0].length).toBeGreaterThan(160);
+    expect(kept[0].lines[69]).toBe('ENDE');
+    expect(parseVersions({ versions: [{ lines: Array.from({ length: ABUSE_IMPROVE_LINES + 1 }, (_, i) => `z${i}`), note: 'x' }] })).toEqual([]);
+    expect(parseVersions({ versions: [{ lines: ['eine', 'b'.repeat(ABUSE_IMPROVE_LINE + 1)], note: 'x' }] })).toEqual([]);
+  });
 });
 
 describe('POST /api/lyrics improve mode', () => {
@@ -105,5 +123,34 @@ describe('POST /api/lyrics improve mode', () => {
     expect((await POST(request({ improve: '   ' }))).status).toBe(400);
     setup('not json');
     expect((await POST(request({ improve: KARL }))).status).toBe(502);
+  });
+  it('asks who is signed in before it refuses a long text', async () => {
+    process.env.GEMINI_API_KEY = 'g-key';
+    process.env.SUPABASE_URL = 'https://sb.example';
+    process.env.SUPABASE_ANON_KEY = 'anon';
+    process.env.ALLOWED_EMAILS = 'karl@example.com';
+    const fetchMock = jest.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const res = await POST(new Request('http://x/api/lyrics', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ improve: 'x'.repeat(4000) }) }));
+    expect(res.status).toBe(401);
+    expect(await res.text()).toBe('Bitte zuerst anmelden');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('refuses a too-long text in German and does not call Gemini or return the key', async () => {
+    const calls = setup('{}');
+    const res = await POST(request({ improve: `${'a'.repeat(2990)}\nENDE DES LIEDES` }));
+    expect(res.status).toBe(400);
+    const msg = await res.text();
+    expect(msg).toMatch(/Text zu lang/);
+    expect(msg).toMatch(/Ende würde beim Verbessern verloren gehen/);
+    expect(msg).not.toContain('g-key');
+    expect(msg).not.toContain('ENDE DES LIEDES');
+    expect(calls.some((c) => String(c.url).includes('generateContent'))).toBe(false);
+    expect(calls.some((c) => String(c.url).endsWith('/auth/v1/user'))).toBe(true);
+    const lines = Array.from({ length: 65 }, (_, i) => `Zeile ${i + 1}`).join('\n');
+    const resLines = await POST(request({ improve: lines }));
+    expect(resLines.status).toBe(400);
+    expect(await resLines.text()).toMatch(/65 Zeilen \(höchstens 64\)/);
+    expect(calls.some((c) => String(c.url).includes('generateContent'))).toBe(false);
   });
 });

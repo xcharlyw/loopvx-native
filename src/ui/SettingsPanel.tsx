@@ -6,7 +6,7 @@ import { errorText, getState, removeSamples, setState, setUiScale, toast, useSto
 import { db } from '../storage/db';
 import { usedSampleIds } from '../lib/duplicates';
 import { deleteSample } from '../lib/samples';
-import type { SyncProblem } from '../lib/syncNotice';
+import { canRemoveProblem, problemKindText, withoutProblems, type SyncProblem } from '../lib/syncNotice';
 import { confirmDestructive } from './confirm';
 import { resetSync, syncNow } from '../lib/sync';
 import { signIn, signOut, useSession } from '../lib/supabase';
@@ -141,6 +141,7 @@ const SHOWN = 8;
 function SyncProblems({ problems }: { problems: SyncProblem[] }) {
   const [busy, setBusy] = useState(false);
   const missing = problems.filter((p) => p.kind === 'missing');
+  const unchecked = problems.filter((p) => p.kind === 'unchecked');
   const failed = problems.filter((p) => p.kind === 'failed');
 
   const remove = async (ids: string[]) => {
@@ -159,8 +160,8 @@ function SyncProblems({ problems }: { problems: SyncProblem[] }) {
       await removeSamples(doomed, deleteSample);
       const gone = new Set(doomed.map((x) => x.id));
       setState((st) => {
-        const left = (st.sync.problems ?? []).filter((p) => !gone.has(p.id));
-        return { sync: { ...st.sync, problems: left, warning: left.length ? st.sync.warning : undefined } };
+        const next = withoutProblems(st.sync.problems, gone);
+        return { sync: { ...st.sync, problems: next.problems, warning: next.warning } };
       });
       toast(`${doomed.length} Sample(s) entfernt`);
     } catch (e) {
@@ -170,7 +171,7 @@ function SyncProblems({ problems }: { problems: SyncProblem[] }) {
     }
   };
 
-  const rows = [...missing, ...failed];
+  const rows = [...missing, ...unchecked, ...failed];
   return (
     <View style={{ gap: 2 }}>
       {rows.slice(0, SHOWN).map((p) => (
@@ -178,8 +179,8 @@ function SyncProblems({ problems }: { problems: SyncProblem[] }) {
           <Txt numberOfLines={1} style={[s.note, { flex: 1 }]}>
             {p.name}
           </Txt>
-          <Txt style={[s.note, { fontSize: 11 }]}>{p.kind === 'missing' ? 'ohne Audio' : 'nicht hochgeladen'}</Txt>
-          {p.kind === 'missing' ? (
+          <Txt style={[s.note, { fontSize: 11, flexShrink: 1 }]}>{problemKindText(p.kind)}</Txt>
+          {canRemoveProblem(p.kind) ? (
             <Btn small disabled={busy} onPress={() => void remove([p.id])}>
               Entfernen
             </Btn>
@@ -193,7 +194,7 @@ function SyncProblems({ problems }: { problems: SyncProblem[] }) {
             {`Alle ${missing.length} ohne Audio entfernen`}
           </Btn>
         ) : null}
-        {failed.length ? (
+        {failed.length || unchecked.length ? (
           <Btn small disabled={busy} onPress={() => void syncNow({ manual: true })}>
             Erneut versuchen
           </Btn>

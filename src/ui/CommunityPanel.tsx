@@ -19,10 +19,14 @@ import {
 } from '../lib/community';
 import { CATEGORY_COLORS, CATEGORY_LABELS } from '../lib/project';
 import {
+  COMMUNITY_PAGE,
+  COMMUNITY_POLL_PAGES,
   VISIBILITY_LABELS,
   communitySampleId,
   emptySharedText,
   inSamplesTab,
+  mergeRefreshed,
+  mergeSharedList,
   reactionSummary,
   MAX_COMMENT,
   shareDoneText,
@@ -290,18 +294,33 @@ function SamplesTab({ me }: { me: string }) {
   const [feedback, setFeedback] = useState<SampleFeedback>({ reactions: [], comments: [] });
   const playingId = useEngine(() => previewingShared());
 
-  const reloadFeedback = (list: CommunitySample[]) =>
-    loadFeedback(list.filter(inSamplesTab).map((x) => x.id))
-      .then(setFeedback)
+  const reloadFeedback = (list: CommunitySample[], merge = false) => {
+    const ids = list.filter(inSamplesTab).map((x) => x.id);
+    return loadFeedback(ids)
+      .then((next) => {
+        if (!merge) {
+          setFeedback(next);
+          return;
+        }
+        const refreshed = new Set(ids);
+        setFeedback((cur) => ({
+          reactions: mergeRefreshed(cur.reactions, next.reactions, (r) => r.sample_id, refreshed),
+          comments: mergeRefreshed(cur.comments, next.comments, (c) => c.sampleId, refreshed),
+        }));
+      })
       .catch((e) => console.warn('could not load reactions/comments', e));
+  };
   // Only the latest call publishes or clears the spinner: a 30 s poll must not end a manual refresh early, and a slow answer must not overwrite a newer list.
+  // The poll refetches the first page and merges it; a manual refresh still reads every page.
   const reload = (quiet = false) =>
     reloads.run(
       quiet,
-      () => listSharedSamples(),
+      () => listSharedSamples(quiet ? { maxPages: COMMUNITY_POLL_PAGES } : {}),
       (list) => {
-        setItems(list);
-        void reloadFeedback(list);
+        const pages = COMMUNITY_PAGE * COMMUNITY_POLL_PAGES;
+        const replace = !quiet || list.length < pages;
+        setItems((cur) => (replace ? list : mergeSharedList(cur, list, pages)));
+        void reloadFeedback(list, !replace);
       },
       (e) => {
         setItems((cur) => cur ?? []);

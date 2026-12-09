@@ -1,11 +1,15 @@
 import type { CommunitySample, Profile, Room, Sample } from '../types';
 import {
   COMMUNITY_ID_CHUNK,
+  COMMUNITY_PAGE,
   audioMimeType,
   MAX_COMMENT,
   REACTIONS,
   chunkIds,
   cleanComment,
+  dedupeById,
+  mergeRefreshed,
+  mergeSharedList,
   inSamplesTab,
   isConfirmedMissing,
   missingAudioMessage,
@@ -148,6 +152,12 @@ describe('audio read errors (share and sync)', () => {
     const auth = new Error('Google Drive ist nicht verbunden');
     auth.name = 'DriveAuthError';
     expect(shareAudioError('Kick', auth)).toContain('neu anmelden');
+    // A custom 401 body does not match the message regex; the class name still has to.
+    const custom = new Error('token exchange failed');
+    custom.name = 'DriveAuthError';
+    expect(isConfirmedMissing(custom)).toBe(false);
+    expect(shareAudioError('Kick', custom)).toContain('neu anmelden');
+    expect(shareAudioError('Kick', custom)).not.toContain('weder auf diesem Gerät');
     expect(shareAudioError('Kick', new Error('Google Drive 503: Backend Error'))).toContain('später erneut versuchen');
     expect(shareAudioError('Kick', new Error('Google Drive 500: boom'))).not.toContain('weder auf diesem Gerät');
   });
@@ -160,6 +170,34 @@ describe('audio read errors (share and sync)', () => {
     expect(chunks).toHaveLength(2);
     expect(chunks[0]).toHaveLength(COMMUNITY_ID_CHUNK);
     expect(chunks[1]).toEqual([ids[ids.length - 1]]);
+  });
+
+  it('dedupes a page boundary and merges a poll into the rows already shown', () => {
+    const sample = (id: string) => ({ id, name: id });
+    expect(dedupeById([sample('a'), sample('b'), sample('a')]).map((s) => s.id)).toEqual(['a', 'b']);
+
+    const previous = [sample('new-old'), ...Array.from({ length: COMMUNITY_PAGE }, (_, i) => sample(`p${i}`))];
+    const fresh = [sample('brand-new'), ...previous.slice(0, COMMUNITY_PAGE - 1)];
+    const merged = mergeSharedList(previous, fresh, COMMUNITY_PAGE);
+    expect(merged[0].id).toBe('brand-new');
+    expect(merged.filter((s) => s.id === 'p0')).toHaveLength(1);
+    expect(merged.map((s) => s.id)).toContain(`p${COMMUNITY_PAGE - 1}`);
+    expect(new Set(merged.map((s) => s.id)).size).toBe(merged.length);
+
+    const gone = mergeSharedList([sample('keep'), sample('drop')], [sample('keep')], COMMUNITY_PAGE);
+    expect(gone.map((s) => s.id)).toEqual(['keep']);
+  });
+
+  it('replaces feedback for the samples a poll just refetched', () => {
+    const previous = [
+      { id: 'c1', sampleId: 'a' },
+      { id: 'c2', sampleId: 'b' },
+    ];
+    const fresh = [{ id: 'c3', sampleId: 'a' }];
+    expect(mergeRefreshed(previous, fresh, (c) => c.sampleId, new Set(['a']))).toEqual([
+      { id: 'c2', sampleId: 'b' },
+      { id: 'c3', sampleId: 'a' },
+    ]);
   });
 });
 

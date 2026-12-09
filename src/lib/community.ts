@@ -11,6 +11,7 @@ import {
   audioMimeType,
   chunkIds,
   cleanComment,
+  dedupeById,
   communitySampleId,
   communityStoragePath,
   communityToSample,
@@ -37,26 +38,31 @@ function fail(error: { message?: string; status?: number; statusCode?: number | 
   throw new Error(socialErrorMessage(error?.message, Number.isFinite(raw) && raw > 0 ? raw : undefined));
 }
 
-/** Read every page. A single `.limit()` would drop the rest with no error (PostgREST's max-rows does the same). */
+/** Read pages until a short one, or until `maxPages` (the 30 s poll asks for one). A `.limit()` would drop the rest with no error. */
 async function eachPage<T>(
   query: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message?: string; status?: number; statusCode?: number | string } | null }>,
+  maxPages = Number.POSITIVE_INFINITY,
 ): Promise<T[]> {
   const out: T[] = [];
-  for (let from = 0; ; from += COMMUNITY_PAGE) {
+  for (let page = 0; page < maxPages; page++) {
+    const from = page * COMMUNITY_PAGE;
     const { data, error } = await query(from, from + COMMUNITY_PAGE - 1);
     if (error) fail(error);
     const rows = data ?? [];
     out.push(...rows);
-    if (rows.length < COMMUNITY_PAGE) return out;
+    if (rows.length < COMMUNITY_PAGE) break;
   }
+  return out;
 }
 
-/** Everything the database lets you see (own, friends', public, and samples sent in your chats). */
-export async function listSharedSamples(): Promise<CommunitySample[]> {
-  const data = await eachPage<CommunityRow>((from, to) =>
-    supabase().from('community_samples').select(COLUMNS).order('created_at', { ascending: false }).range(from, to),
+/** Everything the database lets you see (own, friends', public, and samples sent in your chats). `maxPages` stops early (the poll). */
+export async function listSharedSamples(opts: { maxPages?: number } = {}): Promise<CommunitySample[]> {
+  const data = await eachPage<CommunityRow>(
+    (from, to) => supabase().from('community_samples').select(COLUMNS).order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to),
+    opts.maxPages,
   );
-  const list = data.map(rowToCommunitySample);
+  // `id` is the tie-break so two shares in the same millisecond cannot swap between pages; dedupe drops one that still overlaps.
+  const list = dedupeById(data.map(rowToCommunitySample));
   await loadProfiles(list.map((s) => s.userId));
   return list;
 }
@@ -67,11 +73,11 @@ export async function getSharedSamples(ids: string[]): Promise<CommunitySample[]
   for (const chunk of chunkIds(ids)) {
     rows.push(
       ...(await eachPage<CommunityRow>((from, to) =>
-        supabase().from('community_samples').select(COLUMNS).in('id', chunk).order('created_at', { ascending: false }).range(from, to),
+        supabase().from('community_samples').select(COLUMNS).in('id', chunk).order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to),
       )),
     );
   }
-  return rows.map(rowToCommunitySample);
+  return dedupeById(rows.map(rowToCommunitySample));
 }
 
 /** Upload a library sample and register it. `private` samples are only visible in the chats they are sent to. */

@@ -156,6 +156,8 @@ export function sortRooms(rooms: Room[]): Room[] {
 
 /** Rows per community request. PostgREST stops at its max-rows, so lists are read page by page until a short page. */
 export const COMMUNITY_PAGE = 200;
+/** Pages the 30 s poll refetches. A manual refresh still reads every page. */
+export const COMMUNITY_POLL_PAGES = 1;
 /** Ids per `.in()` filter: a few hundred uuids already overflow a GET URL. */
 export const COMMUNITY_ID_CHUNK = 40;
 
@@ -164,6 +166,33 @@ export function chunkIds<T>(ids: readonly T[], size = COMMUNITY_ID_CHUNK): T[][]
   const out: T[][] = [];
   for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
   return out;
+}
+
+/** First occurrence wins. Offset pages can repeat a row when the sort is not unique. */
+export function dedupeById<T extends { id: string }>(rows: readonly T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const row of rows) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    out.push(row);
+  }
+  return out;
+}
+
+/**
+ * Fold a poll (the newest page, or a few) into the list already on screen.
+ * A short page is the whole result, so older rows are not kept. A full page keeps them, without duplicating an id.
+ */
+export function mergeSharedList<T extends { id: string }>(previous: readonly T[] | null | undefined, fresh: readonly T[], pageSize: number): T[] {
+  const page = dedupeById(fresh);
+  if (page.length < pageSize) return page;
+  return dedupeById([...page, ...(previous ?? [])]);
+}
+
+/** Replace rows whose key was just refetched; leave the rest. Fresh rows come after the ones that were kept. */
+export function mergeRefreshed<T>(previous: readonly T[], fresh: readonly T[], keyOf: (row: T) => string, refreshed: ReadonlySet<string>): T[] {
+  return [...previous.filter((row) => !refreshed.has(keyOf(row))), ...fresh];
 }
 
 function errorMessage(error: unknown): string {

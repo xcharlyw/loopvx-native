@@ -31,7 +31,13 @@ export interface DriveMeta {
 }
 
 /** Drive access is missing or was revoked: the fix is signing in with Google again. */
-export class DriveAuthError extends Error {}
+export class DriveAuthError extends Error {
+  constructor(message = '') {
+    super(message);
+    // `Error` does not set `name` from the subclass, so `error.name === 'DriveAuthError'` would otherwise stay `'Error'`.
+    this.name = 'DriveAuthError';
+  }
+}
 
 let cached: { token: string; expires: number; scope: string } | null = null;
 

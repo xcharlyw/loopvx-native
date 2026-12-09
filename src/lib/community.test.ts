@@ -2,7 +2,7 @@ import type { CommunitySample, Sample } from '../types';
 
 const POSTGREST_MAX = 1000;
 
-type QueryCall = { table: string; range?: [number, number]; limit?: number; ids?: string[] };
+type QueryCall = { table: string; range?: [number, number]; limit?: number; ids?: string[]; orders: string[] };
 
 const mock = {
   session: { user: { id: 'me' } } as { user: { id: string } } | null,
@@ -20,11 +20,14 @@ const mock = {
 };
 
 function mockQuery(table: string) {
-  const call: QueryCall = { table };
+  const call: QueryCall = { table, orders: [] };
   const api: Record<string, unknown> = {};
   const chain = () => api;
   api.select = chain;
-  api.order = chain;
+  api.order = (col: string) => {
+    call.orders.push(col);
+    return api;
+  };
   api.insert = chain;
   api.update = chain;
   api.delete = chain;
@@ -43,7 +46,7 @@ function mockQuery(table: string) {
   };
   api.single = () => Promise.resolve({ data: null, error: { message: 'unused' } });
   api.then = (onOk?: (v: unknown) => unknown, onErr?: (e: unknown) => unknown) => {
-    mock.calls.push({ ...call, ids: call.ids?.slice() });
+    mock.calls.push({ ...call, ids: call.ids?.slice(), orders: [...call.orders] });
     const key = table === 'community_samples' ? 'id' : 'sample_id';
     let rows = (mock.tables[table] ?? []).slice();
     if (call.ids) {
@@ -87,6 +90,7 @@ jest.mock('../audio/engine', () => ({
   },
 }));
 
+import { COMMUNITY_PAGE } from './sharing';
 import { listSharedSamples, loadFeedback, previewingShared, shareSample, togglePreviewShared } from './community';
 
 beforeEach(() => {
@@ -177,6 +181,26 @@ describe('community lists are not silently capped', () => {
     const calls = mock.calls.filter((c) => c.table === 'community_samples');
     expect(calls.length).toBeGreaterThan(1);
     expect(calls.every((c) => c.limit == null && c.range)).toBe(true);
+    expect(calls.every((c) => c.orders[0] === 'created_at' && c.orders[1] === 'id')).toBe(true);
+  });
+
+  it('orders by id so tied timestamps cannot skip a row, and drops an id that still appears twice', async () => {
+    const tied = new Date(1_700_000_000_000).toISOString();
+    mock.tables.community_samples = [
+      { ...row(1), id: 'b', created_at: tied },
+      { ...row(2), id: 'a', created_at: tied },
+      { ...row(1), id: 'b', created_at: tied },
+    ];
+    const list = await listSharedSamples();
+    expect(list.map((s) => s.id)).toEqual(['b', 'a']);
+    expect(mock.calls.filter((c) => c.table === 'community_samples').every((c) => c.orders.includes('id'))).toBe(true);
+  });
+
+  it('a one-page read does not continue into the rest of the table', async () => {
+    mock.tables.community_samples = Array.from({ length: 450 }, (_, i) => row(i));
+    const page = await listSharedSamples({ maxPages: 1 });
+    expect(page).toHaveLength(COMMUNITY_PAGE);
+    expect(mock.calls.filter((c) => c.table === 'community_samples')).toHaveLength(1);
   });
 
   it('pages comments and reactions, and chunks the id filter', async () => {

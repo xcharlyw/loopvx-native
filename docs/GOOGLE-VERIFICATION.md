@@ -25,7 +25,7 @@ The app does not change the Cloud project. The owner does this once:
 - Supabase → Authentication → Providers → Google: if the provider's "Scopes" field still lists `drive.readonly` or `drive`, remove it there too. The app no longer sends it, but a scope configured on the provider is added to the request. Do not change the client id or secret.
 - User type: External. Publish to **In production**. In "Testing" the limit is 100 test users and refresh tokens die after 7 days.
 - OAuth client: the same Web client Supabase uses (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` on Vercel). Authorized redirect URIs stay the ones Supabase already has (`https://imjsaqqbfpyegkkqcgzf.supabase.co/auth/v1/callback`). Do not create a second client for this.
-- Optional, for the in-Drive picker on the web: enable the **Google Picker API** and create a browser API key restricted by HTTP referrer to the app's origin. Set it as `EXPO_PUBLIC_GOOGLE_PICKER_KEY` (public, not a secret). Without it, the web import uses the file picker. The iPhone import uses the Files app either way.
+- Optional, for the in-Drive picker on the web: enable the **Google Picker API** and create a browser API key restricted by HTTP referrer to the app's origin. Set it as `EXPO_PUBLIC_GOOGLE_PICKER_KEY` (public, not a secret). The Picker also needs the Cloud project number (`setAppId`). The app derives that from the numeric prefix of `GOOGLE_CLIENT_ID` (the digits before the first `-`). Set `EXPO_PUBLIC_GOOGLE_APP_ID` only to override it. Both values are public. Without the picker key, the web import uses the file picker. The iPhone import uses the Files app either way.
 
 ## Scope justification (paste into the form, if it still asks)
 
@@ -71,7 +71,7 @@ If Google still has `drive.readonly` on the consent screen, the video will show 
 - Consent screen: `drive.readonly` removed, status **In production**, privacy policy URL and authorized domain set.
 - Supabase Google provider scopes do not add `drive.readonly` back.
 - Search Console: the app's domain verified.
-- Each existing account that connected with the old scope should tap „Google Drive neu verbinden“ once (the app shows the hint). If the consent screen still lists the old permission, the user removes LOOPVX's access at https://myaccount.google.com/permissions and connects again.
+- Each existing account that connected with the old scope should tap „Google Drive neu verbinden“ once (the app shows the hint). That revokes the old refresh token before the new consent, because revoking any token for this client revokes the whole grant. If the old permission is still listed afterwards, the user removes LOOPVX at https://myaccount.google.com/permissions and connects again.
 - `EXPO_PUBLIC_GOOGLE_PICKER_KEY` is optional and not required for verification.
 
 ## After submitting

@@ -4,9 +4,10 @@ import { DRIVE_FILE_SCOPE } from '../config';
 export const LOGIN_SCOPES = 'openid email profile';
 
 /**
- * Scopes an earlier version asked for. A refresh token keeps them until the user reconnects,
- * and Google does not drop them when the app stops requesting them (`include_granted_scopes` is not sent,
- * so the new consent is only the scopes in `driveConnectScopes`).
+ * Scopes an earlier version asked for. A new consent without `include_granted_scopes` issues a token
+ * that lists only the new scopes, but the old grant stays on the Google account until it is revoked.
+ * `connectDrive` revokes the stored refresh token first (revoking any token for this client revokes the
+ * whole grant), then asks again.
  */
 export const OLD_SCOPES = ['https://www.googleapis.com/auth/drive.readonly', 'https://www.googleapis.com/auth/drive'];
 
@@ -29,4 +30,4 @@ export function googleHasOldScopes(scopes: string | undefined): boolean {
 
 /** Shown in Einstellungen (and once as a toast) while the stored token still has an old scope. */
 export const DRIVE_RECONNECT_HINT =
-  'Dein Google-Konto ist noch mit dem alten Lesezugriff auf das ganze Drive verbunden. Tippe auf „Google Drive neu verbinden“, damit nur noch der Ordner LOOPVX freigegeben ist.';
+  'Dein Google-Konto ist noch mit dem alten Lesezugriff auf das ganze Drive verbunden. „Google Drive neu verbinden“ hebt diesen Zugriff auf und fragt danach nur noch den Ordner LOOPVX ab. Bleibt der alte Eintrag in den Google-Einstellungen stehen, entferne LOOPVX unter https://myaccount.google.com/permissions und verbinde danach noch einmal.';

@@ -20,5 +20,6 @@ describe('google scopes', () => {
     expect(googleHasOldScopes(undefined)).toBe(false);
     expect(googleHasOldScopes('')).toBe(false);
     expect(DRIVE_RECONNECT_HINT).toMatch(/Google Drive neu verbinden/);
+    expect(DRIVE_RECONNECT_HINT).toMatch(/myaccount\.google\.com\/permissions/);
   });
 });

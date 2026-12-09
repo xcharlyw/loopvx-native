@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import { GOOGLE_PICKER_KEY } from '../config';
 import { autoDetectTempos, dropMidiData } from './actions';
 import { uploadFromDevice } from './deviceUpload';
-import { download, driveAccessToken, driveLinked } from './drive';
+import { download, driveAccessToken, driveLinked, drivePickerAppId } from './drive';
 import { isAudio, isMidiFile, type DriveEntry } from './driveImport';
 import { importDriveItems } from './driveImportRun';
 import { pickWithGooglePicker, type PickedDriveFile } from './googlePicker';
@@ -60,7 +60,14 @@ export async function importOpenedDriveFiles(files: PickedDriveFile[]): Promise<
 export async function importFromDriveOrDevice(): Promise<void> {
   if (googlePickerConfigured() && (await driveLinked().catch(() => false))) {
     try {
-      const picked = await pickWithGooglePicker(await driveAccessToken());
+      const token = await driveAccessToken();
+      const appId = await drivePickerAppId();
+      // No project number: the Picker would return ids this app cannot download under drive.file.
+      if (!appId) {
+        await uploadFromDevice();
+        return;
+      }
+      const picked = await pickWithGooglePicker(token, appId);
       if (picked === null) {
         await uploadFromDevice();
         return;

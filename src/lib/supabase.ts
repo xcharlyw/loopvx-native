@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../config';
 import { DRIVE_CONNECT_PARAMS, LOGIN_SCOPES, driveConnectScopes } from './googleScopes';
+import { revokeGoogleToken } from './googleRevoke';
 
 const isWeb = Platform.OS === 'web';
 
@@ -76,9 +77,23 @@ export function signIn(): Promise<void> {
   return googleOAuth(LOGIN_SCOPES, false);
 }
 
-/** Drive for an already signed-in user: `drive.file` plus offline access. Same Google account as the login. */
-export function connectDrive(): Promise<void> {
-  return googleOAuth(driveConnectScopes(), true);
+/**
+ * Drive for an already signed-in user: `drive.file` plus offline access. Same Google account as the login.
+ * The previous refresh token is revoked first. Revoking any token for this client drops the whole grant,
+ * including a token from a later consent, so the new consent has to come after the revoke.
+ */
+export async function connectDrive(): Promise<void> {
+  const previous = await getGoogleRefreshToken();
+  if (previous && (await revokeGoogleToken(previous))) await AsyncStorage.removeItem(GOOGLE_REFRESH_KEY);
+  const { forgetDriveToken, driveAccessToken } = await import('./drive');
+  forgetDriveToken();
+  await googleOAuth(driveConnectScopes(), true);
+  // Web leaves the page for Google, so the new token is fetched after the reload. On the phone the
+  // cached access token would otherwise keep the old drive.readonly scope for up to an hour.
+  if (!isWeb) {
+    forgetDriveToken();
+    await driveAccessToken().catch(() => undefined);
+  }
 }
 
 export async function signOut(): Promise<void> {

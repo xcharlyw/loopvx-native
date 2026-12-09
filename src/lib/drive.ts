@@ -1,6 +1,7 @@
 import { driveErrorText, driveFileMissing, serverErrorText } from './driveError';
 import { DOWNLOAD_CHUNK, RELAY_SINGLE_LIMIT, UPLOAD_CHUNK, downloadRange, looksBlocked, nextOffset, totalOf } from './driveRelay';
-import { DRIVE_PROXY_ENDPOINT, DRIVE_TOKEN_ENDPOINT } from '../config';
+import { DRIVE_PROXY_ENDPOINT, DRIVE_TOKEN_ENDPOINT, GOOGLE_APP_ID } from '../config';
+import { pickerAppId } from './googleAppId';
 import { getGoogleRefreshToken, getSession } from './supabase';
 
 // Google Drive REST v3, limited to files this app created (drive.file scope).
@@ -44,7 +45,7 @@ export class DriveRequestError extends Error {
   }
 }
 
-let cached: { token: string; expires: number; scope: string } | null = null;
+let cached: { token: string; expires: number; scope: string; appId: string | null } | null = null;
 
 export async function driveLinked(): Promise<boolean> {
   return Boolean((await getGoogleRefreshToken()) && (await getSession()));
@@ -68,9 +69,24 @@ async function accessToken(): Promise<string> {
   });
   if (res.status === 401) throw new DriveAuthError(serverErrorText(401, await res.text(), 'Bitte Google Drive neu verbinden'));
   if (!res.ok) throw new Error(serverErrorText(res.status, await res.text(), 'Drive-Anmeldung fehlgeschlagen'));
-  const json = (await res.json()) as { accessToken: string; expiresIn: number; scope?: string };
-  cached = { token: json.accessToken, expires: Date.now() + json.expiresIn * 1000, scope: json.scope ?? '' };
+  const json = (await res.json()) as { accessToken: string; expiresIn: number; scope?: string; appId?: string };
+  cached = { token: json.accessToken, expires: Date.now() + json.expiresIn * 1000, scope: json.scope ?? '', appId: json.appId ?? null };
   return cached.token;
+}
+
+/**
+ * The Cloud project number for the Google Picker. `EXPO_PUBLIC_GOOGLE_APP_ID` wins; otherwise the number
+ * `api/drive-token` derived from the OAuth client id.
+ */
+export async function drivePickerAppId(): Promise<string | null> {
+  const override = pickerAppId(GOOGLE_APP_ID, null);
+  if (override) return override;
+  try {
+    await accessToken();
+    return pickerAppId(null, cached?.appId);
+  } catch {
+    return null;
+  }
 }
 
 /** The scope string `api/drive-token` returned for the stored refresh token, or null when Drive is not connected. */

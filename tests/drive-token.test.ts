@@ -15,8 +15,8 @@ describe('POST /api/drive-token', () => {
       body: JSON.stringify(body),
     });
 
-  function setup(google: { status?: number; body: unknown }, allowed = 'karl@example.com') {
-    process.env.GOOGLE_CLIENT_ID = 'cid';
+  function setup(google: { status?: number; body: unknown }, allowed = 'karl@example.com', clientId = 'cid') {
+    process.env.GOOGLE_CLIENT_ID = clientId;
     process.env.GOOGLE_CLIENT_SECRET = 'secret';
     process.env.SUPABASE_URL = 'https://sb.example';
     process.env.SUPABASE_ANON_KEY = 'anon';
@@ -40,6 +40,12 @@ describe('POST /api/drive-token', () => {
     expect(form.get('client_secret')).toBe('secret');
     expect(form.get('refresh_token')).toBe('1//r');
     expect(form.get('grant_type')).toBe('refresh_token');
+  });
+
+  it('derives the Picker app id from the numeric prefix of the OAuth client id', async () => {
+    setup({ body: { access_token: 'ya29.x', expires_in: 3599 } }, 'karl@example.com', '123456789012-abc.apps.googleusercontent.com');
+    const json = (await (await POST(request({ refreshToken: '1//r' }))).json()) as { appId?: string };
+    expect(json.appId).toBe('123456789012');
   });
 
   it('passes on the scopes the user granted', async () => {

@@ -28,6 +28,7 @@ interface DocsView {
 interface PickerBuilder {
   setOAuthToken(token: string): PickerBuilder;
   setDeveloperKey(key: string): PickerBuilder;
+  setAppId(appId: string): PickerBuilder;
   addView(view: DocsView): PickerBuilder;
   enableFeature(feature: string): PickerBuilder;
   setCallback(cb: (data: PickerData) => void): PickerBuilder;
@@ -79,12 +80,13 @@ function loadPickerApi(): Promise<void> {
 }
 
 /**
- * Opens the Google Picker with the user's Drive token. Picked files become readable under `drive.file`.
+ * Opens the Google Picker with the user's Drive token. `appId` is the Cloud project number: without
+ * `setAppId`, `drive.file` does not grant the app the files the user picks.
  * Returns null when the picker is not configured or did not load (the caller uses the file picker),
  * and an empty list when the user cancels.
  */
-export async function pickWithGooglePicker(accessToken: string): Promise<PickedDriveFile[] | null> {
-  if (!GOOGLE_PICKER_KEY || typeof document === 'undefined') return null;
+export async function pickWithGooglePicker(accessToken: string, appId: string): Promise<PickedDriveFile[] | null> {
+  if (!GOOGLE_PICKER_KEY || !appId || typeof document === 'undefined') return null;
   await loadScript();
   await loadPickerApi();
   const picker = pickerNamespace();
@@ -100,6 +102,7 @@ export async function pickWithGooglePicker(accessToken: string): Promise<PickedD
     const built = new picker.PickerBuilder()
       .setOAuthToken(accessToken)
       .setDeveloperKey(GOOGLE_PICKER_KEY)
+      .setAppId(appId)
       .enableFeature(picker.Feature.MULTISELECT_ENABLED)
       .addView(view)
       .setTitle('LOOPVX')

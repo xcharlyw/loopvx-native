@@ -7,6 +7,6 @@ export interface PickedDriveFile {
 }
 
 /** Native stub: the web build is the only one that can open the Google Picker. */
-export async function pickWithGooglePicker(_accessToken: string): Promise<PickedDriveFile[] | null> {
+export async function pickWithGooglePicker(_accessToken: string, _appId: string): Promise<PickedDriveFile[] | null> {
   return null;
 }

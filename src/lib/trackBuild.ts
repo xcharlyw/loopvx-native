@@ -406,7 +406,7 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
   layer('perc', 'perc');
   layer('ride', 'ride');
 
-  // Synth: the user's lead, else a rave synth preset or a sampler with a library one-shot.
+  // Synth: the user's lead, else a library loop or a sampler one-shot. An oscillator preset is only the stand-in while synths are shown.
   const ownLead = find((t) => roleOf(t) === 'lead' && trackKind(t) === 'midi');
   const ownLoop = recipe.synth === 'loop' ? find((t) => roleOf(t) === 'synthLoop' && !!ownMaterial(t)) : undefined;
   const loopFound = recipe.synth === 'loop' && (!!ownLoop || kitCandidates(samples, 'synth', project.bpm).length > 0);
@@ -418,12 +418,18 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
     if (spare) keep('synth', spare);
     else place('synth', createTrack('synth', sc, 'Synth Loop', 'audio'), () => false);
   } else {
-    if (recipe.synth === 'loop') notes.push('Kein Synth-Loop in der Library: die Melodie spielt ein Synth.');
     const shot = recipe.synth === 'sampler' ? pickSynthShot(samples, project.bpm, rand) : undefined;
-    if (recipe.synth === 'sampler' && !shot) notes.push('Kein Synth-One-Shot (Stab, Chord, Lead …) in der Library: die Melodie spielt ein Synth.');
-    const sound = recipe.sound ?? genreOf(recipe.genre).sound;
-    const made = shot ? shotInstrument(createTrack('synth', sc, 'Synth Sampler', 'midi'), shot) : applyPreset(createTrack('synth', sc, 'Rave Synth', 'midi'), presetById(sound) ?? presetById(DEFAULT_SOUND)!);
-    place('synth', made, (t) => roleOf(t) === 'synthLoop' && trackKind(t) === 'audio');
+    if (shot) {
+      place('synth', shotInstrument(createTrack('synth', sc, 'Synth Sampler', 'midi'), shot), (t) => roleOf(t) === 'synthLoop' && trackKind(t) === 'audio');
+    } else if (FEATURES.synths) {
+      if (recipe.synth === 'loop') notes.push('Kein Synth-Loop in der Library: die Melodie spielt ein Synth.');
+      if (recipe.synth === 'sampler') notes.push('Kein Synth-One-Shot (Stab, Chord, Lead …) in der Library: die Melodie spielt ein Synth.');
+      const sound = recipe.sound ?? genreOf(recipe.genre).sound;
+      place('synth', applyPreset(createTrack('synth', sc, 'Rave Synth', 'midi'), presetById(sound) ?? presetById(DEFAULT_SOUND)!), (t) => roleOf(t) === 'synthLoop' && trackKind(t) === 'audio');
+    } else {
+      // Hidden synths: no oscillator stand-in when the library has neither a loop nor a one-shot.
+      notes.push(recipe.synth === 'sampler' ? 'Kein Synth-One-Shot (Stab, Chord, Lead …) in der Library: die Melodie bleibt leer.' : 'Kein Synth-Loop in der Library: die Melodie bleibt leer.');
+    }
   }
 
   // Vocals: an audio track; the library fills it through the arranger, an AI vocal is made afterwards.

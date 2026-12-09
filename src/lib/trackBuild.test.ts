@@ -55,6 +55,16 @@ const LIB: Sample[] = [
 ];
 const recipe = (r: Partial<BuildRecipe> = {}): BuildRecipe => ({ ...DEFAULT_RECIPE, ...r });
 const byName = (p: Project, name: string) => p.tracks.find((t) => t.name === name);
+/** Runs `fn` with the synth feature flag set, then puts the flag back. */
+const withSynths = <T>(on: boolean, fn: () => T): T => {
+  const before = FEATURES.synths;
+  FEATURES.synths = on;
+  try {
+    return fn();
+  } finally {
+    FEATURES.synths = before;
+  }
+};
 
 describe('recipe', () => {
   it('parseBuild keeps known values, clamps the length and falls back to the defaults', () => {
@@ -156,7 +166,7 @@ describe('sample picks', () => {
 
 describe('buildSkeleton', () => {
   it('replaces the default project’s empty tracks in place and adds what is missing', () => {
-    const { project, slots, added } = buildSkeleton(base(), LIB, recipe(), { seed: 1 });
+    const { project, slots, added } = withSynths(true, () => buildSkeleton(base(), LIB, recipe(), { seed: 1 }));
     expect(project.tracks.map((t) => t.name)).toEqual(['Kick', 'Offbeat Hat', 'Hihat 16tel', 'Top Loop', 'Rave Synth', 'Vocals']);
     expect(added).toEqual(['Kick', 'Offbeat Hat', 'Hihat 16tel', 'Rave Synth']);
     // The kick is an empty audio track the arranger fills with a finished kick sample; there is no rumble or bass track.
@@ -187,6 +197,17 @@ describe('buildSkeleton', () => {
     expect(slots.vocal).toBeUndefined(); // "no vocal": no vocal slot (the default project's empty vocal track just stays)
   });
 
+  it('with synths hidden and an empty library, the melody stays empty instead of a Rave Synth', () => {
+    const { project, slots, notes } = withSynths(false, () => buildSkeleton(base(), [], recipe({ vocal: 'none' }), { seed: 2 }));
+    expect(slots.synth).toBeUndefined();
+    expect(project.tracks.some((t) => t.name === 'Rave Synth')).toBe(false);
+    expect(project.tracks.some((t) => trackKind(t) === 'midi' && roleOf(t) === 'lead')).toBe(false);
+    expect(notes.some((n) => /Melodie bleibt leer/.test(n))).toBe(true);
+    // the drums still build without an oscillator stand-in
+    expect(trackSynth(project.tracks.find((t) => t.id === slots.hat)!).wave).toBe('noise');
+    expect(trackSynth(project.tracks.find((t) => t.id === slots.top)!).wave).toBe('kit909');
+  });
+
   it('keeps tracks the user filled himself', () => {
     const p = base();
     p.tracks[0] = { ...p.tracks[0], name: 'My Kick', clips: [{ id: 'c', sampleId: 'kl', start: 0, length: 4, offset: 0 }] };
@@ -197,11 +218,11 @@ describe('buildSkeleton', () => {
   });
 
   it('building again rebuilds its own tracks in place and keeps the user’s', () => {
-    const first = buildSkeleton(base(), LIB, recipe(), { seed: 7 });
+    const first = withSynths(true, () => buildSkeleton(base(), LIB, recipe(), { seed: 7 }));
     const sections = planSections({ sections: DEFAULT_BUILD_SECTIONS });
     const arranged = arrange(first.project, LIB, { seed: 7, addMissingTracks: false, sections, styles: { bass: 'rumble' } }).project;
     expect(arranged.tracks.find((t) => t.id === first.slots.synth)!.built).toBe('synth');
-    const again = buildSkeleton(arranged, LIB, recipe({ low: 'bass' }), { seed: 8, bass: 'reese' });
+    const again = withSynths(true, () => buildSkeleton(arranged, LIB, recipe({ low: 'bass' }), { seed: 8, bass: 'reese' }));
     expect(again.project.tracks.map((t) => t.name)).toEqual(['Kick', 'Offbeat Hat', 'Hihat 16tel', 'Top Loop', 'Rave Synth', 'Vocals']);
     const synth = again.project.tracks.find((t) => t.id === again.slots.synth)!;
     expect(synth.id).not.toBe(first.slots.synth);
@@ -251,7 +272,7 @@ describe('a synth loop as the melody', () => {
   });
 
   it('plays a synth instead and says so when the library has no synth loop', () => {
-    const { project, slots, notes } = buildSkeleton(base(), LIB, recipe({ synth: 'loop' }), { seed: 1 });
+    const { project, slots, notes } = withSynths(true, () => buildSkeleton(base(), LIB, recipe({ synth: 'loop' }), { seed: 1 }));
     expect(trackKind(project.tracks.find((t) => t.id === slots.synth)!)).toBe('midi');
     expect(notes.some((n) => /Kein Synth-Loop/.test(n))).toBe(true);
   });
@@ -276,9 +297,9 @@ describe('a synth loop as the melody', () => {
   });
 
   it('the genre picks the synth sound when the plan names none', () => {
-    const { project, slots } = buildSkeleton(base(), LIB, recipe({ genre: 'trance' }), { seed: 1 });
+    const { project, slots } = withSynths(true, () => buildSkeleton(base(), LIB, recipe({ genre: 'trance' }), { seed: 1 }));
     expect(trackSynth(project.tracks.find((t) => t.id === slots.synth)!).preset).toBe('tl-hard');
-    const named = buildSkeleton(base(), LIB, recipe({ genre: 'trance', sound: 'ht-hoover' }), { seed: 1 });
+    const named = withSynths(true, () => buildSkeleton(base(), LIB, recipe({ genre: 'trance', sound: 'ht-hoover' }), { seed: 1 }));
     expect(trackSynth(named.project.tracks.find((t) => t.id === named.slots.synth)!).preset).toBe('ht-hoover');
   });
 });
@@ -344,12 +365,12 @@ describe('snare shot for the snare build', () => {
 });
 
 describe('a built tune', () => {
-  const build = (r = recipe()) => {
+  const build = (r = recipe()) => withSynths(true, () => {
     const sk = buildSkeleton(base(), LIB, r, { seed: 5 });
     const sections = planSections({ sections: fitSections(DEFAULT_BUILD_SECTIONS, barsForMinutes(r.minutes, 150)) });
     const res = arrange(sk.project, LIB, { seed: 5, addMissingTracks: false, sections, styles: { bass: 'rumble', lead: 'rave' } });
     return { ...res, slots: sk.slots, sections };
-  };
+  });
 
   it('fills the length, a finished kick loop (no bass track), no kick in the break, a melody in the drops', () => {
     const { project, slots, sections } = build();

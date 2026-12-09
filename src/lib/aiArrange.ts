@@ -5,6 +5,8 @@ import { keepNamedSamples, keyFromPrompt, parsePlan, withPromptKey, withUserWord
 import { buildTempo } from './genre';
 import { getSession } from './supabase';
 import { barsForMinutes, type BuildRecipe } from './trackBuild';
+import { loadVocalSource } from './trackBuildRun';
+import { lyricParts, lyricPlan, type VocalSource } from './vocalArrange';
 import type { RefAnalysis } from './refRun';
 import { refStructureText } from './refTunes';
 import { serverErrorText } from './driveError';
@@ -15,7 +17,7 @@ import { activeProfile } from './styleRun';
  * Asks Gemini (through api/arrange) for a plan that fits the text; the answer is checked by `parsePlan`. With `build` ("Track bauen")
  * the model plans a new tune around the user's choices, which also win over whatever the model answers.
  */
-export async function requestPlan(prompt: string, project: Project, samples: Sample[], build?: Omit<BuildRecipe, 'sound' | 'vocalPrompt' | 'lyrics'>, references: RefAnalysis[] = []): Promise<ArrangePlan> {
+export async function requestPlan(prompt: string, project: Project, samples: Sample[], build?: Omit<BuildRecipe, 'sound' | 'vocalPrompt' | 'lyrics'>, references: RefAnalysis[] = [], signal?: AbortSignal): Promise<ArrangePlan> {
   const session = await getSession();
   if (!session) throw new Error('Bitte zuerst anmelden (Projekte → Mit Google anmelden).');
   // The model picks effect sounds by name, so it sees the sample names (effect-like ones first, at most 120).
@@ -30,10 +32,14 @@ export async function requestPlan(prompt: string, project: Project, samples: Sam
   const tempo = build ? buildTempo(build.bpm, project.bpm) : undefined;
   // The learned style of the user's favourite tunes ("Stil lernen"), when he lets the AI use it.
   const learned = await activeProfile().then((p) => (p ? profileText(p) : '')).catch(() => '');
+  // The user's song text (current lyrics, else the newest saved one): the planner hears how many parts it has to make room for.
+  const sung = await loadVocalSource().catch(() => ({}) as VocalSource);
+  const lyrics = lyricPlan(lyricParts(sung.text ?? ''));
   const res = await fetch(ARRANGE_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-    body: JSON.stringify({ prompt, bpm: tempo ?? project.bpm, key: project.key, tracks: project.tracks.map((t) => {
+    signal,
+    body: JSON.stringify({ prompt, bpm: tempo ?? project.bpm, key: project.key, ...(lyrics ? { lyrics } : {}), tracks: project.tracks.map((t) => {
       // What is on the track: the arranger repeats the user's own loop / notes, so the model plans around them.
       const own = ownMaterial(t);
       const material = !own ? 'empty' : own.notes ? 'own MIDI pattern' : `own loop "${samples.find((x) => x.id === own.sampleId)?.name.replace(/\.[a-z0-9]{2,5}$/i, '') ?? 'sample'}"`;
@@ -49,7 +55,7 @@ export async function requestPlan(prompt: string, project: Project, samples: Sam
   // Tempo and key change only when the text asks for them: a model likes to "suggest" a key, and that put the generated parts out of the
   // key of the user's own loops (they decide the key, `prepareArrange`).
   const asked = { key: !!keyFromPrompt(prompt) || /\b(tonart|key)\b/i.test(prompt), bpm: /\b(bpm|tempo)\b|\d\s*bpm\b/i.test(prompt) };
-  // The tempo the user chose in "Track bauen" (135..160) wins over everything else.
+  // The tempo the user chose in "Track bauen" (150..160) wins over everything else.
   const kept = { ...parsed, key: asked.key ? parsed.key : undefined, bpm: tempo ?? (asked.bpm ? parsed.bpm : undefined) };
   const plan = build && kept.build ? { ...kept, build: { ...kept.build, ...build } } : kept;
   return { ...plan, fx: withPromptKey(withUserWords(keepNamedSamples(plan.fx, prompt), prompt, samples), prompt), ...(typeof answer.model === 'string' ? { model: answer.model } : {}) };

@@ -15,6 +15,7 @@ import { elevenHeaders } from './elevenKey';
 import { VOCAL } from './vocalCopy';
 import { VOCAL_CHAIN_FULL, hasVocalChain, vocalChainFits, withVocalChain } from './vocalFx';
 import { AI_VOCALS_FOLDER, planVocalTake, sampleIdsInOtherProjects } from './vocalTake';
+import { stripPartMarkers } from './songParts';
 
 export interface VocalRequest {
   prompt: string;
@@ -100,7 +101,9 @@ export async function generateVocal(req: VocalRequest, opts: { signal?: AbortSig
   const { project, cursor } = getState();
   const session = await getSession();
   if (!session) throw new Error('Bitte zuerst anmelden (Projekte → Mit Google anmelden).');
-  const spokenText = (req.lyrics.trim() || req.prompt.trim()).length;
+  // [Strophe] / [Hook] / [Break] stay in the editor. The voice gets the lyric lines only.
+  const lyrics = stripPartMarkers(req.lyrics);
+  const spokenText = (lyrics.trim() || req.prompt.trim()).length;
   if (req.voiceId && spokenText > MAX_SPEAK_CHARS) throw new Error(`Der Text ist zu lang: ${spokenText} von höchstens ${MAX_SPEAK_CHARS} Zeichen. Teile ihn in zwei Teile.`);
   stopIfAborted(signal);
 
@@ -112,7 +115,7 @@ export async function generateVocal(req: VocalRequest, opts: { signal?: AbortSig
     res = await fetch(VOCALS_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...(await elevenHeaders()) },
-      body: JSON.stringify({ prompt: req.prompt, lyrics: req.lyrics, bars: req.bars, vocalsOnly: req.vocalsOnly, voiceId: req.voiceId, speak: !!req.voiceId, gender: req.gender, style: req.style, language: req.language, genre: req.genre, stability: calm.stability, pause: pauseSeconds(calm.pauseBeats, project.bpm), expression: req.expression, speed: req.speed === undefined ? (calm.slow < 1 ? calm.slow : undefined) : req.speed * calm.slow, similarity: req.similarity, seed: req.seed, bpm: project.bpm, key: project.key }),
+      body: JSON.stringify({ prompt: req.prompt, lyrics, bars: req.bars, vocalsOnly: req.vocalsOnly, voiceId: req.voiceId, speak: !!req.voiceId, gender: req.gender, style: req.style, language: req.language, genre: req.genre, stability: calm.stability, pause: pauseSeconds(calm.pauseBeats, project.bpm), expression: req.expression, speed: req.speed === undefined ? (calm.slow < 1 ? calm.slow : undefined) : req.speed * calm.slow, similarity: req.similarity, seed: req.seed, bpm: project.bpm, key: project.key }),
       signal,
     });
   } catch (e) {

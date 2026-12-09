@@ -2,6 +2,7 @@
 // The API key never reaches the browser. Requests must carry a Supabase session token,
 // optionally restricted to ALLOWED_EMAILS (see _lib/auth.ts), so nobody else can spend your credits.
 import { unzipSync } from 'fflate';
+import { stripPartMarkers, vocalWords } from '../src/lib/songParts';
 import { authorize, deniedStatus, elevenAccess, NO_ELEVEN_KEY, text } from './_lib/auth';
 
 const ELEVEN = 'https://api.elevenlabs.io/v1';
@@ -126,7 +127,8 @@ export function buildPrompt(b: Body): string {
   if (b.bpm) parts.push(`Tempo exactly ${b.bpm} BPM.`);
   if (b.key) parts.push(`Key: ${b.key}.`);
   if (b.vocalsOnly) parts.push('Focus on a clear, upfront lead vocal with minimal backing.');
-  if (b.lyrics?.trim()) parts.push(`Lyrics (sing these words clearly): "${b.lyrics.trim()}"`);
+  const sung = b.lyrics ? stripPartMarkers(b.lyrics) : '';
+  if (sung) parts.push(`Lyrics (sing these words clearly): "${sung}"`);
   return parts.join(' ').slice(0, 4000);
 }
 
@@ -157,7 +159,7 @@ export async function POST(req: Request): Promise<Response> {
 
   if (body.speak) {
     if (!body.voiceId || !/^[\w-]{6,64}$/.test(body.voiceId)) return text(400, 'Ungültige Stimmen-ID');
-    const words = body.lyrics?.trim() || body.prompt?.trim() || '';
+    const words = vocalWords(body.lyrics, body.prompt);
     if (!words) return text(400, 'Bitte gib den Text ein, den deine Stimme sprechen soll');
     if (words.length > MAX_SPEAK_CHARS) return text(400, `Der Text ist zu lang (${words.length} von höchstens ${MAX_SPEAK_CHARS} Zeichen). Teile ihn in zwei Teile.`);
     const seed = speechSeed(body);

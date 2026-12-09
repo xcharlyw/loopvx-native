@@ -8,6 +8,8 @@ import {
   shorterVersionWarning,
   undoAfterEdit,
   undoAfterImprove,
+  shownVersions,
+  undoAfterDraft,
   undoDrop,
   undoRestore,
   type LyricUndo,
@@ -48,6 +50,20 @@ describe('Vocals Original snapshot', () => {
     const drafted = undoDrop(undoAfterImprove(none, 'neu'), 'Entwurf');
     const edited = undoAfterEdit(drafted, 'Entwurf!');
     expect(undoRestore(edited)).toEqual({ lyrics: 'Entwurf!', snapshot: null });
+  });
+
+  it('a song text handed to the prompt bar keeps the lyrics it replaced', () => {
+    const field = undoAfterImprove(none, 'im Feld');
+    const drafted = undoAfterDraft(field, 'aus dem Songtext');
+    expect(drafted).toEqual({ lyrics: 'aus dem Songtext', snapshot: 'im Feld' });
+    expect(undoRestore(drafted)).toEqual({ lyrics: 'im Feld', snapshot: null });
+    // the same letters do not throw the older snapshot away
+    expect(undoAfterDraft(field, 'im Feld')).toBe(field);
+  });
+
+  it('shows at most three improve versions', () => {
+    expect(shownVersions(['a', 'b', 'c', 'd'])).toEqual(['a', 'b', 'c']);
+    expect(shownVersions(['a'])).toEqual(['a']);
   });
 });
 

@@ -12,6 +12,7 @@ import { sampleTypeOf } from './sampleType';
 import { generatePattern, seededRandom, type PatternStyle } from './patterns';
 import { createMidiClip, createTrack, projectHarmony, trackKind, trackSynth, uid } from './project';
 import { SNARE_TRACK, rollClips, type SnareRoll } from './snareRoll';
+import { vocalPlacements } from './vocalArrange';
 
 // The arranger: from the tracks and the library it lays out a whole hard techno track (intro, build, drop, break,
 // second build and drop, outro) with clips, MIDI grooves and automation. Rule based and seeded: the same seed gives
@@ -254,6 +255,8 @@ export interface ArrangeOptions {
   kit?: Kit;
   /** Snare builds into the drops, made from a snare sample (the library had no ready-made snare build): on the "Snare Build" track. */
   rolls?: SnareRoll[];
+  /** Lyric parts (line counts). When set, the vocal plays those parts instead of its fixed spans. */
+  lyricParts?: { lines: number }[];
 }
 
 export interface ArrangeResult {
@@ -324,17 +327,75 @@ export function tile(source: Clip, start: number, length: number): Clip[] {
   return out;
 }
 
+/** The kick and the bass always stop this many bars before a drop. One bar, every time: it does not depend on the seed. */
+export const KICK_GAP = 1;
+
+/** Where a drop of 32 bars or more changes: the second half starts here. */
+export const DROP_TURN = 16;
+
+/** The other drum kit for the second half of a long drop. Fixed pairs, so the same style always flips the same way. */
+export function altDrums(style: ArrangeStyles['drums'] | undefined): NonNullable<ArrangeStyles['drums']> {
+  switch (style) {
+    case 'kit-rolling':
+      return 'kit-techno';
+    case 'kit-schranz':
+      return 'kit-rolling';
+    case 'kit-minimal':
+      return 'kit-techno';
+    case 'kit-baile':
+      return 'kit-techno';
+    default:
+      return 'kit-rolling';
+  }
+}
+
+export interface EnergyPiece {
+  start: number;
+  length: number;
+  /** The second half of a long drop: drums play the other kit. */
+  alt: boolean;
+}
+
+/**
+ * A drop of 32 bars or more changes at bar 16, without automation. The drums switch kit for the second half, and the top
+ * loop drops out there (the kick and the bass stay, so the second half hits harder). Shorter drops play straight through.
+ */
+export function energyPieces(role: Role, sec: Section, ranges: { start: number; length: number }[]): EnergyPiece[] {
+  const turn = (sec.id === 'drop' || sec.id === 'drop2') && sec.bars >= 32 ? sec.start + DROP_TURN : null;
+  if (turn === null) return ranges.map((r) => ({ ...r, alt: false }));
+  const out: EnergyPiece[] = [];
+  for (const r of ranges) {
+    const end = r.start + r.length;
+    if (end <= turn + 1e-9 || r.start >= turn - 1e-9) {
+      out.push({ ...r, alt: r.start >= turn - 1e-9 });
+      continue;
+    }
+    if (role === 'topLoop') {
+      if (turn - r.start >= 1) out.push({ start: r.start, length: turn - r.start, alt: false });
+      continue;
+    }
+    if (role === 'drums') {
+      if (turn - r.start >= 1) out.push({ start: r.start, length: turn - r.start, alt: false });
+      if (end - turn >= 1) out.push({ start: turn, length: end - turn, alt: true });
+      continue;
+    }
+    out.push({ ...r, alt: false });
+  }
+  return out.filter((p) => p.length >= 1);
+}
+
 /**
  * Where a role's span in a section really plays, like in Karl's sets: kick and bass stop one bar before a drop (the classic pre-drop
  * gap, the drop hits harder), and a vocal in a drop comes as 4-bar chops at the start of every 8-bar phrase (call and response) instead
- * of one loop running through. Everything else plays its whole span.
+ * of one loop running through. A vocal placed from lyric parts (`lyric`) keeps its phrase instead of being chopped. Everything else
+ * plays its whole span.
  */
-export function playRanges(role: Role, sections: Section[], index: number, start: number, length: number): { start: number; length: number }[] {
+export function playRanges(role: Role, sections: Section[], index: number, start: number, length: number, lyric = false): { start: number; length: number }[] {
   const sec = sections[index];
   const next = sections[index + 1];
   const intoDrop = !!next && (next.id === 'drop' || next.id === 'drop2') && start + length >= next.start;
-  if ((role === 'kickLoop' || role === 'bass') && intoDrop && length >= 4) return [{ start, length: length - 1 }];
-  if (role === 'vocal' && (sec.id === 'drop' || sec.id === 'drop2') && length > 4) {
+  if ((role === 'kickLoop' || role === 'bass') && intoDrop && length >= 4) return [{ start, length: Math.max(1, length - KICK_GAP) }];
+  if (!lyric && role === 'vocal' && (sec.id === 'drop' || sec.id === 'drop2') && length > 4) {
     const out: { start: number; length: number }[] = [];
     for (let at = 0; at < length; at += 8) out.push({ start: start + at, length: Math.min(4, length - at) });
     return out;
@@ -342,8 +403,14 @@ export function playRanges(role: Role, sections: Section[], index: number, start
   return [{ start, length }];
 }
 
+/** The vocal span from lyric parts, as fractions of the section; null when the vocal keeps its fixed spans. */
+function lyricSpan(role: Role, index: number, map: Map<number, [number, number]> | null): [number, number] | undefined | null {
+  if (role !== 'vocal' || !map) return null;
+  return map.get(index);
+}
+
 /** The clips of one track: a span per section it plays in. */
-function clipsFor(role: Role, track: Track, sections: Section[], project: Project, samples: Sample[], rand: () => number, seed: number, kickLoop: boolean, styles?: ArrangeStyles, kit?: Kit): { clips: Clip[]; missing: boolean } {
+function clipsFor(role: Role, track: Track, sections: Section[], project: Project, samples: Sample[], rand: () => number, seed: number, kickLoop: boolean, styles?: ArrangeStyles, kit?: Kit, lyricMap: Map<number, [number, number]> | null = null): { clips: Clip[]; missing: boolean } {
   const clips: Clip[] = [];
   const { root, scale, progression } = projectHarmony(project);
   // A drum one-shot (a single kick, clap or hat) is played on the beat grid, one clip per hit: looped over a long clip it would repeat
@@ -355,12 +422,14 @@ function clipsFor(role: Role, track: Track, sections: Section[], project: Projec
     const ownSample = own.notes ? undefined : samples.find((s) => s.id === own.sampleId);
     const hit = hitOf(ownSample);
     sections.forEach((sec, i) => {
-      const span = SPANS[role][sec.id];
+      const fromLyrics = lyricSpan(role, i, lyricMap);
+      const span = fromLyrics === null ? SPANS[role][sec.id] : fromLyrics;
       if (!span || sec.mute?.includes(role)) return;
       const from = sec.start + Math.round(span[0] * sec.bars);
       const bars = Math.round((span[1] - span[0]) * sec.bars);
       if (bars < 1) return;
-      for (const { start, length } of playRanges(role, sections, i, from, bars)) clips.push(...(hit && ownSample ? hitClips(own, hit, start, length, sampleBars(ownSample, project.bpm)) : tile(own, start, length)));
+      const ranges = energyPieces(role, sec, playRanges(role, sections, i, from, bars, fromLyrics !== null));
+      for (const { start, length } of ranges) clips.push(...(hit && ownSample ? hitClips(own, hit, start, length, sampleBars(ownSample, project.bpm)) : tile(own, start, length)));
     });
     return { clips, missing: false };
   }
@@ -389,38 +458,42 @@ function clipsFor(role: Role, track: Track, sections: Section[], project: Projec
   }
   const sampleHit = hitOf(sample);
   for (const [i, sec] of sections.entries()) {
-    const span = SPANS[role][sec.id];
+    const fromLyrics = lyricSpan(role, i, lyricMap);
+    const span = fromLyrics === null ? SPANS[role][sec.id] : fromLyrics;
     if (!span || sec.mute?.includes(role)) continue;
     const from = sec.start + Math.round(span[0] * sec.bars);
-    const ranges = playRanges(role, sections, i, from, Math.round((span[1] - span[0]) * sec.bars));
-    const { start, length } = ranges[0];
-    if (length < 1) continue;
+    const pieces = energyPieces(role, sec, playRanges(role, sections, i, from, Math.round((span[1] - span[0]) * sec.bars), fromLyrics !== null));
+    if (!pieces.length) continue;
     if (sample) {
-      for (const r of ranges) {
+      for (const r of pieces) {
         if (sampleHit) clips.push(...hitClips({ sampleId: sample.id }, sampleHit, r.start, r.length, sampleBars(sample, project.bpm)));
         else clips.push({ id: uid(), sampleId: sample.id, start: r.start, length: r.length, offset: 0 }); // the sample loops over the clip's whole length
       }
       continue;
     }
-    const style = styleFor(role, sec.id, track, styles);
-    if (!style) continue;
-    // Before a drop the drums get a snare roll in the last bar; the drop opens with a crash.
-    const rollBar = role === 'drums' && (sec.id === 'build' || sec.id === 'build2') && length >= 2;
-    const mainLength = rollBar ? length - 1 : length;
-    // A melody is the same hook in every section (it is what the tune is remembered by); the other parts vary per section.
-    const hookSeed = role === 'lead' && (style === 'hook' || style === 'rollarp' || style === 'screech' || style === 'schranz' || style === 'rework') ? seed + (style === 'hook' ? 11 : style === 'rollarp' ? 13 : style === 'schranz' ? 19 : style === 'rework' ? 23 : 17) : seed + sec.start * 31 + clips.length;
-    let notes = generatePattern(style, { root, bars: mainLength, seed: hookSeed, scale, progression });
-    // The break plays the hook's breakdown version (half as fast, held notes): the same melody, but the tension drops before the build.
-    if (role === 'lead' && sec.id === 'break' && !['rework', 'pad', 'screech', 'hypnotic'].includes(style)) notes = breakdown(notes, mainLength);
-    // The second drop is bigger: the same hook doubled an octave up (down when it already sits high), so drop 2 is not a copy of drop 1.
-    if (role === 'lead' && sec.id === 'drop2' && notes.length && !['pad', 'screech', 'hypnotic'].includes(style)) {
-      const mid = notes.reduce((a, n) => a + n.pitch, 0) / notes.length;
-      notes = addOctave(notes, mid > 74 ? -12 : 12, mainLength);
+    for (const piece of pieces) {
+      let style = styleFor(role, sec.id, track, styles);
+      if (piece.alt && role === 'drums') style = altDrums(styles?.drums ?? (style as ArrangeStyles['drums']));
+      if (!style) continue;
+      const { start, length } = piece;
+      // Before a drop the drums get a snare roll in the last bar; the drop opens with a crash.
+      const rollBar = role === 'drums' && (sec.id === 'build' || sec.id === 'build2') && length >= 2;
+      const mainLength = rollBar ? length - 1 : length;
+      // A melody is the same hook in every section (it is what the tune is remembered by); the other parts vary per section.
+      const hookSeed = role === 'lead' && (style === 'hook' || style === 'rollarp' || style === 'screech' || style === 'schranz' || style === 'rework') ? seed + (style === 'hook' ? 11 : style === 'rollarp' ? 13 : style === 'schranz' ? 19 : style === 'rework' ? 23 : 17) : seed + sec.start * 31 + clips.length + (piece.alt ? 101 : 0);
+      let notes = generatePattern(style, { root, bars: mainLength, seed: hookSeed, scale, progression });
+      // The break plays the hook's breakdown version (half as fast, held notes): the same melody, but the tension drops before the build.
+      if (role === 'lead' && sec.id === 'break' && !['rework', 'pad', 'screech', 'hypnotic'].includes(style)) notes = breakdown(notes, mainLength);
+      // The second drop is bigger: the same hook doubled an octave up (down when it already sits high), so drop 2 is not a copy of drop 1.
+      if (role === 'lead' && sec.id === 'drop2' && notes.length && !['pad', 'screech', 'hypnotic'].includes(style)) {
+        const mid = notes.reduce((a, n) => a + n.pitch, 0) / notes.length;
+        notes = addOctave(notes, mid > 74 ? -12 : 12, mainLength);
+      }
+      if (role === 'drums' && kickLoop) notes = notes.filter((n) => n.pitch !== 36); // a kick loop already carries the kick
+      if (role === 'drums' && (sec.id === 'drop' || sec.id === 'drop2') && span[0] === 0 && !piece.alt) notes.push({ pitch: 49, start: 0, length: 1 / 16, velocity: 0.85 });
+      clips.push({ ...createMidiClip(start, mainLength), notes });
+      if (rollBar) clips.push({ ...createMidiClip(start + mainLength, 1), notes: snareRoll() });
     }
-    if (role === 'drums' && kickLoop) notes = notes.filter((n) => n.pitch !== 36); // a kick loop already carries the kick
-    if (role === 'drums' && (sec.id === 'drop' || sec.id === 'drop2') && span[0] === 0) notes.push({ pitch: 49, start: 0, length: 1 / 16, velocity: 0.85 });
-    clips.push({ ...createMidiClip(start, mainLength), notes });
-    if (rollBar) clips.push({ ...createMidiClip(start + mainLength, 1), notes: snareRoll() });
   }
   return { clips, missing: false };
 }
@@ -539,6 +612,9 @@ export function arrange(project: Project, samples: Sample[], opts: ArrangeOption
   }
   const sections = opts.sections?.length ? opts.sections : sectionsFor(opts.length ?? 128);
   const end = sections.reduce((e, sec) => Math.max(e, sec.start + sec.bars), 0);
+  // Lyric parts replace the fixed vocal spans: each part plays from the start of its section, and the rest of the vocal stays silent.
+  const vocalPlaces = opts.lyricParts?.length ? vocalPlacements(sections, opts.lyricParts) : [];
+  const lyricMap = vocalPlaces.length ? new Map(vocalPlaces.map((p) => [p.index, [0, p.bars / sections[p.index].bars] as [number, number]])) : null;
   const added: string[] = [];
   const missingSamples: string[] = [];
   let tracks = project.tracks.map((t) => ({ ...t }));
@@ -559,7 +635,7 @@ export function arrange(project: Project, samples: Sample[], opts: ArrangeOption
   tracks = tracks.map((t) => {
     const role = roleOf(t);
     if (!role) return t;
-    const { clips, missing } = clipsFor(role, t, sections, project, samples, rand, opts.seed, kickLoop, opts.styles, opts.kit);
+    const { clips, missing } = clipsFor(role, t, sections, project, samples, rand, opts.seed, kickLoop, opts.styles, opts.kit, lyricMap);
     if (missing) {
       missingSamples.push(t.name);
       return t; // no sample for this track: its clips stay as they were
@@ -588,6 +664,58 @@ export function arrange(project: Project, samples: Sample[], opts: ArrangeOption
   // The sections become markers in the ruler, so the structure stays visible.
   const marked = withMarkers({ ...project, tracks, loop: { enabled: false, start: 0, end } }, sections.map((s) => ({ bar: s.start, name: s.label })));
   return { project: marked, sections, added, missingSamples, fx, fxMissing, offKey: offKeyLoops(marked, samples), pitched: fitted.pitched, rolls: rolled.placed };
+}
+
+/** Everything `arrange` needs to lay the same sounds out again (a section edit), without rolling a new kit or calling the model. */
+export interface ArrangeReplay {
+  source: Project;
+  samples: Sample[];
+  seed: number;
+  styles?: ArrangeStyles;
+  kit?: Kit;
+  fx?: FxHit[];
+  rolls?: SnareRoll[];
+  addMissingTracks: boolean;
+  addRoles?: Role[];
+  lyricParts?: { lines: number }[];
+  /** A built tune keeps the faders and the master the mix already set. */
+  keepMix: boolean;
+  /** Transition sounds (impact, riser, snare build) by their sample length, placed again for the sections of the moment. */
+  transitions?: Partial<Record<'impact' | 'riser' | 'snare', { name: string; bars: number }>>;
+  /** The snare shot a roll was built from, when the library had no ready-made snare build. */
+  snareShot?: { id: string; bars: number };
+  /** Sections the clips in `mixed` were laid out on, so a later edit can move the vocal with them. */
+  laid?: Section[];
+  /** The vocal track of a built tune. Its paid clips are kept across a section edit. */
+  vocalTrackId?: string;
+}
+
+/** Copies the mix (faders, mute, devices, master) onto a freshly laid-out project, and keeps reference tracks the new layout does not rebuild. */
+export function withMix(next: Project, mixed: Project): Project {
+  const byId = new Map(mixed.tracks.map((t) => [t.id, t]));
+  const tracks = next.tracks.map((t) => {
+    const old = byId.get(t.id);
+    if (!old) return t;
+    return { ...t, volume: old.volume, muted: old.muted, solo: old.solo, devices: old.devices, fx: old.fx, groupId: old.groupId };
+  });
+  const extra = mixed.tracks.filter((t) => t.reference && !tracks.some((x) => x.id === t.id));
+  return { ...next, master: mixed.master, tracks: [...tracks, ...extra] };
+}
+
+/** Lays the same sounds out on new sections. One call, so the editor's apply is one undo step. */
+export function replayArrange(replay: ArrangeReplay, sections: Section[], mixed?: Project): ArrangeResult {
+  const result = arrange(replay.source, replay.samples, {
+    seed: replay.seed,
+    sections,
+    styles: replay.styles,
+    kit: replay.kit,
+    fx: replay.fx,
+    rolls: replay.rolls,
+    addMissingTracks: replay.addMissingTracks,
+    addRoles: replay.addRoles,
+    lyricParts: replay.lyricParts,
+  });
+  return replay.keepMix && mixed ? { ...result, project: withMix(result.project, mixed) } : result;
 }
 
 /** Own melodic loops (synth, vocal) whose known key does not mix with the project key: they stay (the user's choice), but are named. */

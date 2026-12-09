@@ -4,7 +4,7 @@ import { lufsOf } from '../audio/lufs';
 import { applyPreset, presetById, withSamplerSample } from '../audio/presets';
 import { shotInstrument } from './shotInstruments';
 import type { Clip, Device, Project, Sample, SampleType, Track } from '../types';
-import { candidates, ownMaterial, roleOf, type ArrangeStyles, type FxHit, type FxKind, type Role, type Section } from './arranger';
+import { candidates, ownMaterial, replayArrange, roleOf, type ArrangeReplay, type ArrangeResult, type ArrangeStyles, type FxHit, type FxKind, type Role, type Section } from './arranger';
 import { laneOf, laneValue } from './automation';
 import type { PlanSection } from './arrangePlan';
 import { FEATURES } from './features';
@@ -15,7 +15,8 @@ import { sampleFormOf, sampleTypeOf, shotNotes } from './sampleType';
 import { isOneShot, sampleBars } from './oneShots';
 import { generatePattern, seededRandom } from './patterns';
 import { createMidiClip, createTrack, trackKind, trackSynth, uid } from './project';
-import { SNARE_TRACK } from './snareRoll';
+import { SNARE_TRACK, snareRolls } from './snareRoll';
+import { moveVocalClips } from './vocalArrange';
 
 // "Track bauen": a whole club tune from nothing (Karl: "kick + rumble or kick and bass 4/4, offbeat hihat, top loop, synth with a
 // MIDI rave melody (synth or sampler), vocal AI or library, 3-4 minutes, mix and master"). This module is the pure part:
@@ -246,6 +247,31 @@ export function transitionHits(sections: Section[], picks: Partial<Record<Transi
     }
   });
   return out;
+}
+
+/** The paid vocal (`vocal:` samples) moved onto the new sections. The new layout's own clips on that track stay. */
+function withKeptVocal(project: Project, mixed: Project, oldSections: Section[], sections: Section[], vocalTrackId: string): Project {
+  const old = mixed.tracks.find((t) => t.id === vocalTrackId);
+  const paid = old?.clips.filter((c) => c.sampleId.startsWith('vocal:')) ?? [];
+  if (!paid.length) return project;
+  const moved = moveVocalClips(oldSections, sections, paid);
+  return { ...project, tracks: project.tracks.map((t) => (t.id === vocalTrackId ? { ...t, clips: [...t.clips.filter((c) => !c.sampleId.startsWith('vocal:')), ...moved] } : t)) };
+}
+
+/**
+ * The same sounds on new sections. Transitions and snare rolls are placed for these sections, not the old bar numbers.
+ * A built tune keeps its paid vocal (moved or trimmed, never generated again) and its mix. Pure, so a section edit is one undo step.
+ */
+export function relayout(replay: ArrangeReplay, sections: Section[], mixed?: Project): ArrangeResult {
+  const hits = replay.transitions ? transitionHits(sections, replay.transitions) : [];
+  const rolls = replay.snareShot && !replay.transitions?.snare ? snareRolls(sections, { id: replay.snareShot.id, bars: replay.snareShot.bars }) : replay.transitions ? [] : (replay.rolls ?? []);
+  const fx = hits.length || replay.transitions ? [...(replay.fx ?? []), ...hits] : replay.fx;
+  const result = replayArrange({ ...replay, fx, rolls }, sections, mixed);
+  if (!replay.keepMix) return result;
+  const fxNames = new Set(Object.values(TRANSITIONS).map((t) => t.track));
+  let project = { ...result.project, tracks: result.project.tracks.map((t) => (fxNames.has(t.name) && trackKind(t) === 'audio' && !t.built ? { ...t, built: 'fx' as const } : t)) };
+  if (mixed && replay.vocalTrackId && replay.laid) project = withKeptVocal(project, mixed, replay.laid, sections, replay.vocalTrackId);
+  return { ...result, project };
 }
 
 // ------------------------------------------------------------------ samples for the slots

@@ -14,7 +14,9 @@ import { BUILD_GENRES, DEFAULT_GENRE, GENRES, TEMPO, buildTempo, type BuildGenre
 import { FEATURES } from '../lib/features';
 import { DEFAULT_RECIPE, LOUDNESS_LUFS, SLOT_LABEL, barsForMinutes, durationText, type BuildRecipe, type Slot } from '../lib/trackBuild';
 import { beginArrangeRun, arrangeCancelled, finishArrangeRun, isArrangeCancelled, STEP_LABEL, throwIfCancelled, type ArrangeStep } from '../lib/arrangeRun';
-import { addAiVocal, buildTune, mixAndMaster, type BuildOutcome, type MixReport } from '../lib/trackBuildRun';
+import { addAiVocal, buildTune, loadVocalSource, mixAndMaster, type BuildOutcome, type MixReport } from '../lib/trackBuildRun';
+import { lyricParts, type VocalSource } from '../lib/vocalArrange';
+import { loadVoices, type Voice } from '../lib/voices';
 import { readReference, type RefAnalysis } from '../lib/refRun';
 import { withReferenceStyle } from '../lib/refStems';
 import { refStructureText } from '../lib/refTunes';
@@ -40,6 +42,8 @@ let chosenUseStyle = true;
 const MAX_REFS = 3;
 /** The Ableton template (LOOPVX Bridge) the tune follows, null = none; kept while the app runs. */
 let chosenTemplate: AbletonTemplate | null = null;
+/** A voice picked in this builder. Unset means the tune sings; the voice remembered by AI Vocals is not used. */
+let chosenVoice: { id: string; name: string } | null = null;
 
 /** The chosen references, for a free-text request in the panel ("bau mir einen Track …"). */
 export const currentRefs = () => ({ refs: chosenRefs, follow: chosenFollow });
@@ -55,7 +59,7 @@ export interface BuildReport {
 }
 
 /** Builds the tune of a 'track' plan: asks before replacing clips and before spending ElevenLabs credits, then builds, adds the vocal, mixes and masters. The whole run is one undo step. */
-export async function runBuildFlow(planIn: ArrangePlan, sources: FxSources, refs: RefAnalysis[] = [], follow: number | null = null, template: AbletonTemplate | null = chosenTemplate, onStep?: (step: ArrangeStep) => void): Promise<BuildReport | null> {
+export async function runBuildFlow(planIn: ArrangePlan, sources: FxSources, refs: RefAnalysis[] = [], follow: number | null = null, template: AbletonTemplate | null = chosenTemplate, onStep?: (step: ArrangeStep) => void, voice?: { id: string; name: string } | null): Promise<BuildReport | null> {
   // The synth sound and the melody style of the reference (measured on its synth stem) take the place of the plan's own pick.
   const { plan, from } = withReferenceStyle(planIn, refs, follow, chosenUseStyle);
   const recipe = plan.build ?? DEFAULT_RECIPE;
@@ -73,7 +77,13 @@ export async function runBuildFlow(planIn: ArrangePlan, sources: FxSources, refs
   }
   // A vocal already on the vocal track (an earlier AI vocal, the user's own) is used again instead of paying for a new one.
   const hasVocal = getState().project.tracks.some((t) => roleOf(t) === 'vocal' && trackKind(t) === 'audio' && !!ownMaterial(t));
-  const aiVocal = recipe.vocal === 'ai' && !hasVocal && (await confirmDestructive('AI-Vocal erzeugen?', 'Das Vocal kommt von ElevenLabs und kostet Credits. „Abbrechen“ baut den Track ohne AI-Vocal (die Vocal-Spur bleibt leer).', 'Erzeugen'));
+  const sung: VocalSource = recipe.vocal === 'ai' ? await loadVocalSource().catch(() => ({})) : {};
+  const partCount = lyricParts(sung.text ?? recipe.lyrics ?? '').length;
+  const spoken = !!voice && recipe.vocal === 'ai';
+  const vocalAsk = spoken
+    ? `„${voice.name}“ spricht ${Math.max(1, partCount)} ${partCount === 1 ? 'Teil' : 'Teile'}, jeder Teil kostet Credits. „Abbrechen“ baut den Track ohne AI-Vocal (die Vocal-Spur bleibt leer).`
+    : 'Das Vocal singt den Text (ElevenLabs) und kostet Credits. „Abbrechen“ baut den Track ohne AI-Vocal (die Vocal-Spur bleibt leer).';
+  const aiVocal = recipe.vocal === 'ai' && !hasVocal && (await confirmDestructive('AI-Vocal erzeugen?', vocalAsk, 'Erzeugen'));
   throwIfCancelled();
   if (engine.playing) engine.stop();
   const got = await fetchMissingFx(plan.fx, getState().project, sources, (name) => confirmDestructive(`„${name}“ von Splice laden?`, 'Der erste Download eines Sounds kostet einen Splice-Credit, danach ist er kostenlos.', 'Laden'));
@@ -92,7 +102,9 @@ export async function runBuildFlow(planIn: ArrangePlan, sources: FxSources, refs
       onStep?.('vocal');
       toast('AI-Vocal wird generiert, das kann bis zu einer Minute dauern …');
       try {
-        report.vocal = await addAiVocal(report.outcome, { record: false });
+        const made = await addAiVocal(report.outcome, { record: false, voice });
+        report.vocal = made.name;
+        report.notes.push(...made.warnings);
       } catch (e) {
         if (isArrangeCancelled(e)) throw e;
         report.vocalError = errorText(e);
@@ -134,7 +146,7 @@ export function BuildReportView({ report }: { report: BuildReport }) {
       {outcome.result.offKey.length > 0 && <Txt style={[s.note, { color: C.danger }]}>{`Passt nicht zur Tonart ${outcome.result.project.key}: ${outcome.result.offKey.join(', ')}. Das sind deine eigenen Loops, sie bleiben drin: tausch sie gegen einen Loop in passender Tonart oder lösch die Clips.`}</Txt>}
       {outcome.result.fx.length > 0 && <Txt style={s.note}>{`Übergänge: ${[...new Set(outcome.result.fx.map((f) => f.track))].map((t) => `${t} bei Takt ${outcome.result.fx.filter((f) => f.track === t).map((f) => f.bar).join(', ')}`).join(' · ')}`}</Txt>}
       {outcome.refs.length > 0 && <Txt style={s.note}>{`Referenzen: ${outcome.refs.map((r) => r.name).join(', ')} (stumm oben, zum Vergleichen einschalten).`}</Txt>}
-      {report.vocal ? <Txt style={s.note}>{`✓ AI-Vocal „${report.vocal}“ im Break${outcome.sections.some((x) => x.id === 'drop2') ? ' und am Anfang von Drop 2' : ''}.`}</Txt> : null}
+      {report.vocal ? <Txt style={s.note}>{`✓ AI-Vocal „${report.vocal}“.`}</Txt> : null}
       {report.vocalError ? <Txt style={[s.note, { color: C.danger }]}>{`AI-Vocal fehlgeschlagen: ${report.vocalError}`}</Txt> : null}
       {mix ? (
         <>
@@ -166,6 +178,15 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport, onStep,
   const [useStyle, setUseStyleState] = useState(chosenUseStyle);
   const [templates, setTemplates] = useState<AbletonTemplate[] | null>(null);
   const [template, setTemplateState] = useState<AbletonTemplate | null>(chosenTemplate);
+  const [voices, setVoices] = useState<Voice[]>([]);
+  const [voice, setVoiceState] = useState(chosenVoice);
+  const setVoice = (v: { id: string; name: string } | null) => {
+    chosenVoice = v;
+    setVoiceState(v);
+  };
+  useEffect(() => {
+    void loadVoices().then(setVoices).catch(() => setVoices([]));
+  }, []);
   const setTemplate = (t: AbletonTemplate | null) => {
     chosenTemplate = t;
     setTemplateState(t);
@@ -211,7 +232,7 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport, onStep,
       onStep?.('plan');
       const plan = await requestPlan(prompt, getState().project, getState().samples, picks, refs, signal);
       throwIfCancelled();
-      const report = await runBuildFlow(plan, sources, refs, follow, template, onStep);
+      const report = await runBuildFlow(plan, sources, refs, follow, template, onStep, chosenVoice);
       if (!report) {
         if (arrangeCancelled()) toast('Abgebrochen.');
         return;
@@ -361,6 +382,18 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport, onStep,
         {chip('vocal', 'library', 'Library')}
         {chip('vocal', 'none', 'Keins')}
       </View>
+      <View style={s.row}>
+        <Txt style={s.label}>Stimme</Txt>
+        <Chip variant={voice ? 'ghost' : 'on'} onPress={() => setVoice(null)} accessibilityLabel="Gesang">
+          Gesang
+        </Chip>
+        {voices.map((v) => (
+          <Chip key={v.id} variant={voice?.id === v.id ? 'on' : 'ghost'} onPress={() => setVoice({ id: v.id, name: v.name })} accessibilityLabel={`Stimme ${v.name}`}>
+            {v.name}
+          </Chip>
+        ))}
+      </View>
+      <Txt style={s.note}>{voice ? `„${voice.name}“ spricht jeden Teil einzeln, gestreckt auf den Abschnitt.` : 'Ohne Auswahl singt die KI den Text in der Länge der Abschnitte. Eine Stimme wird nur verwendet, wenn du sie hier wählst.'}</Txt>
       <View style={s.row}>
         <Txt style={s.label}>Länge</Txt>
         {chip('minutes', 3, '3 min')}

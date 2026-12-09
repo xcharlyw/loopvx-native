@@ -680,6 +680,14 @@ export interface ArrangeReplay {
   lyricParts?: { lines: number }[];
   /** A built tune keeps the faders and the master the mix already set. */
   keepMix: boolean;
+  /** Transition sounds (impact, riser, snare build) by their sample length, placed again for the sections of the moment. */
+  transitions?: Partial<Record<'impact' | 'riser' | 'snare', { name: string; bars: number }>>;
+  /** The snare shot a roll was built from, when the library had no ready-made snare build. */
+  snareShot?: { id: string; bars: number };
+  /** Sections the clips in `mixed` were laid out on, so a later edit can move the vocal with them. */
+  laid?: Section[];
+  /** The vocal track of a built tune. Its paid clips are kept across a section edit. */
+  vocalTrackId?: string;
 }
 
 /** Copies the mix (faders, mute, devices, master) onto a freshly laid-out project, and keeps reference tracks the new layout does not rebuild. */
@@ -688,7 +696,7 @@ export function withMix(next: Project, mixed: Project): Project {
   const tracks = next.tracks.map((t) => {
     const old = byId.get(t.id);
     if (!old) return t;
-      return { ...t, volume: old.volume, muted: old.muted, solo: old.solo, devices: old.devices, fx: old.fx, groupId: old.groupId };
+    return { ...t, volume: old.volume, muted: old.muted, solo: old.solo, devices: old.devices, fx: old.fx, groupId: old.groupId };
   });
   const extra = mixed.tracks.filter((t) => t.reference && !tracks.some((x) => x.id === t.id));
   return { ...next, master: mixed.master, tracks: [...tracks, ...extra] };

@@ -7,8 +7,9 @@ import { arrange, roleOf } from './arranger';
 import { sectionsFor } from './arranger';
 import { FEATURES } from './features';
 import { snareRolls } from './snareRoll';
-import { parsePlan, planSections } from './arrangePlan';
-import { vocalFields } from './vocalArrange';
+import { nudgeSection, parsePlan, planSections, toggleSectionMute } from './arrangePlan';
+import { limitSpeakText, moveVocalClips, sliceTake, stretchBpm, sungRequestBars, vocalFields } from './vocalArrange';
+import type { ArrangeReplay } from './arranger';
 import { createProject, createTrack, trackKind, trackSynth } from './project';
 import {
   BUILD_SOUNDS,
@@ -38,6 +39,7 @@ import {
   pickLayerSample,
   pickSnareShot,
   pickSynthShot,
+  relayout,
   trackWindow,
   withMasterChain,
   withMixRules,
@@ -175,10 +177,73 @@ describe('fitSections', () => {
 
 describe('AI vocal for a built tune', () => {
   it('uses the chosen genre, language and voice, and the saved text instead of the model hook', () => {
-    const fields = vocalFields({ genre: 'schranz', vocalPrompt: 'dark', lyrics: 'model hook' }, { text: 'Mein Text\n\nZweite Strophe', language: 'de', voiceId: 'voice-1', voiceName: 'Karl' }, 16);
-    expect(fields).toMatchObject({ genre: 'schranz', language: 'de', voiceId: 'voice-1', voiceName: 'Karl', lyrics: 'Mein Text\n\nZweite Strophe', vocalsOnly: true, bars: 16, prompt: 'dark' });
+    const fields = vocalFields({ genre: 'schranz', vocalPrompt: 'dark', lyrics: 'model hook' }, { text: 'Mein Text\n\nZweite Strophe', language: 'de' }, 16);
+    expect(fields).toMatchObject({ genre: 'schranz', language: 'de', lyrics: 'Mein Text\n\nZweite Strophe', vocalsOnly: true, bars: 16, prompt: 'dark' });
+    expect(fields.voiceId).toBeUndefined();
     expect(vocalFields({ lyrics: 'hook lines' }, {}, 8)).toMatchObject({ genre: 'hard-techno', lyrics: 'hook lines', bars: 8 });
+    expect(vocalFields({ genre: 'schranz' }, { text: 'Mein Text', language: 'de' }, 8, { voiceId: 'voice-1', voiceName: 'Karl' })).toMatchObject({ voiceId: 'voice-1', voiceName: 'Karl', genre: 'schranz' });
     expect(vocalFields({ genre: 'trance' }, { text: '   ' }, 8).lyrics).toBe('');
+  });
+
+  it('slices one sung take so the next part does not replay the first, and cuts a spoken text with a German warning', () => {
+    expect(sungRequestBars([{ bars: 8 }, { bars: 8 }])).toBe(16);
+    expect(sungRequestBars([{ bars: 32 }])).toBe(16);
+    const slices = sliceTake(16, [{ start: 64, bars: 8 }, { start: 96, bars: 8 }]);
+    expect(slices).toEqual([{ start: 64, offset: 0, length: 8 }, { start: 96, offset: 8, length: 8 }]);
+    expect(slices[1].offset).not.toBe(slices[0].offset);
+    expect(sliceTake(8, [{ start: 0, bars: 8 }, { start: 16, bars: 8 }])).toEqual([{ start: 0, offset: 0, length: 8 }]);
+    const long = 'a'.repeat(20);
+    const cut = limitSpeakText(long, 10);
+    expect(cut.text.length).toBeLessThanOrEqual(10);
+    expect(cut.warning).toMatch(/zu lang/);
+    expect(cut.warning).toMatch(/gekürzt/);
+    expect(limitSpeakText('kurz', 10).warning).toBeUndefined();
+    // 8 seconds stretched onto 8 bars: one bar per second, 240 BPM at 4 beats.
+    expect(stretchBpm(8, 8)).toBe(240);
+  });
+
+  it('a section edit keeps the paid vocal and moves transitions and the snare roll', () => {
+    const project = createProject('T', 150, 'F minor');
+    const vocalId = project.tracks.find((t) => t.category === 'vocal')!.id;
+    const source = { ...project, tracks: project.tracks.map((t) => ({ ...t, clips: [] })) };
+    const old = planSections({ sections: DEFAULT_BUILD_SECTIONS });
+    const brk = old.find((s) => s.id === 'drop')!;
+    const breakSec = old.find((s) => s.id === 'break')!;
+    const paid = { id: 'paid', sampleId: 'vocal:paid', start: breakSec.start, length: 16, offset: 0 };
+    const mixed = { ...source, tracks: source.tracks.map((t) => (t.id === vocalId ? { ...t, clips: [paid] } : t)) };
+    const samples = [
+      { id: 'imp', name: 'Impact Hit.wav', category: 'other' as const, addedAt: 1, duration: 1 },
+      { id: 'up', name: 'Uplifter.wav', category: 'other' as const, addedAt: 1, duration: 8 },
+    ];
+    const replay: ArrangeReplay = {
+      source,
+      samples,
+      seed: 1,
+      addMissingTracks: false,
+      fx: [],
+      transitions: { impact: { name: 'Impact Hit', bars: 1 }, riser: { name: 'Uplifter', bars: 8 } },
+      snareShot: { id: 'snare', bars: 0.1 },
+      laid: old,
+      vocalTrackId: vocalId,
+      keepMix: true,
+    };
+    const grown = planSections({ sections: nudgeSection(DEFAULT_BUILD_SECTIONS, 0, 1) });
+    const once = relayout(replay, grown, mixed);
+    const vocal = once.project.tracks.find((t) => t.id === vocalId)!;
+    const newBreak = once.sections.find((s) => s.id === 'break')!;
+    expect(vocal.clips.find((c) => c.sampleId === 'vocal:paid')).toMatchObject({ start: newBreak.start, length: 16 });
+    expect(newBreak.start).toBe(breakSec.start + 8);
+    const drop = once.sections.find((s) => s.id === 'drop')!;
+    expect(drop.start).toBe(brk.start + 8);
+    expect(once.fx.find((f) => f.track === 'Impact FX')?.bar).toBe(drop.start + 1);
+    expect(once.rolls[0].bar).toBe(drop.start - once.rolls[0].bars + 1);
+    const mutedSections = planSections({ sections: toggleSectionMute(nudgeSection(DEFAULT_BUILD_SECTIONS, 0, 1), DEFAULT_BUILD_SECTIONS.findIndex((s) => s.type === 'break'), 'vocal') });
+    const twice = relayout({ ...replay, laid: once.sections }, mutedSections, once.project);
+    const kept = twice.project.tracks.find((t) => t.id === vocalId)!.clips.find((c) => c.sampleId === 'vocal:paid')!;
+    expect(kept.muted).toBe(true);
+    expect(kept.sampleId).toBe('vocal:paid');
+    const shrunk = moveVocalClips([{ start: 0, bars: 16 }], [{ start: 0, bars: 8 }], [{ id: 'c', sampleId: 'vocal:paid', start: 0, length: 16, offset: 0 }]);
+    expect(shrunk[0].length).toBe(8);
   });
 });
 

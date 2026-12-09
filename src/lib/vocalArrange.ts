@@ -1,3 +1,5 @@
+import type { Clip } from '../types';
+import { BEATS_PER_BAR } from '../config';
 import type { Role, SectionId } from './arranger';
 
 // Where an AI vocal sits, and which text it sings. Pure: the panel and the builder both use it, and the tests lock it.
@@ -71,11 +73,12 @@ export function vocalPlacements(sections: { id: SectionId; start: number; bars: 
   });
 }
 
-/** The fields `generateVocal` already takes. The genre, the language, the voice and the user's text win over the model's defaults. */
+/** The fields `generateVocal` already takes. Singing is the default: a voice is sent only when the builder was asked for one. */
 export function vocalFields(
   recipe: { genre?: string; vocalPrompt?: string; lyrics?: string },
-  source: VocalSource,
+  source: Pick<VocalSource, 'text' | 'language'>,
   bars: number,
+  voice?: { voiceId: string; voiceName?: string } | null,
 ): { prompt: string; lyrics: string; bars: number; vocalsOnly: true; genre: string; language?: VocalLanguage; voiceId?: string; voiceName?: string } {
   const lyrics = source.text?.trim() || recipe.lyrics?.trim() || '';
   return {
@@ -85,6 +88,62 @@ export function vocalFields(
     vocalsOnly: true,
     genre: recipe.genre || 'hard-techno',
     ...(source.language ? { language: source.language } : {}),
-    ...(source.voiceId ? { voiceId: source.voiceId, ...(source.voiceName ? { voiceName: source.voiceName } : {}) } : {}),
+    ...(voice?.voiceId ? { voiceId: voice.voiceId, ...(voice.voiceName ? { voiceName: voice.voiceName } : {}) } : {}),
   };
+}
+
+/** How many bars one sung take asks for: the parts together, never under 4 or over 16 (what the music model is given). */
+export function sungRequestBars(places: { bars: number }[]): number {
+  const sum = places.reduce((n, p) => n + Math.max(0, p.bars), 0);
+  return Math.max(4, Math.min(16, sum || 8));
+}
+
+/**
+ * Slices of one sung take, in order. Each part starts where the previous one ended, so part 2 is not a copy of part 1.
+ * A part is left out once the take is used up.
+ */
+export function sliceTake(audioBars: number, places: { start: number; bars: number }[]): { start: number; offset: number; length: number }[] {
+  const out: { start: number; offset: number; length: number }[] = [];
+  let offset = 0;
+  for (const place of places) {
+    const room = audioBars - offset;
+    if (room < 0.25 || place.bars <= 0) break;
+    const length = Math.min(place.bars, room);
+    out.push({ start: place.start, offset, length });
+    offset += length;
+  }
+  return out;
+}
+
+/** Spoken text for one request. Longer than the limit is cut, and the warning says so in German. */
+export function limitSpeakText(text: string, max = 2500): { text: string; warning?: string } {
+  const body = text.trim();
+  if (body.length <= max) return { text: body };
+  const sliced = body.slice(0, max);
+  const cut = sliced.replace(/\s+\S*$/, '').trim() || sliced.trim();
+  return { text: cut, warning: `Der Text ist zu lang für die Stimme (${body.length} Zeichen) und wurde auf ${cut.length} gekürzt.` };
+}
+
+/** A tempo that makes `durationSec` of audio last exactly `bars` bars. With warp 'stretch' the pitch stays. */
+export function stretchBpm(durationSec: number, bars: number): number {
+  return Math.max(1, Math.round((60 * BEATS_PER_BAR * Math.max(1, bars)) / Math.max(0.05, durationSec)));
+}
+
+/**
+ * The paid vocal, moved with its section. A shorter section trims the clip; a mute chip silences it. The audio is not made again.
+ * A clip that does not sit in a section is left where it is.
+ */
+export function moveVocalClips<T extends { start: number; bars: number; mute?: Role[] }>(oldSections: T[], newSections: T[], clips: Clip[]): Clip[] {
+  return clips.flatMap((clip) => {
+    const i = oldSections.findIndex((s) => clip.start >= s.start - 1e-6 && clip.start < s.start + s.bars - 1e-6);
+    if (i < 0 || !newSections[i]) return [clip];
+    const prev = oldSections[i];
+    const next = newSections[i];
+    const start = next.start + (clip.start - prev.start);
+    const room = next.start + next.bars - start;
+    if (room < 1 / 64) return [];
+    const { muted: _was, ...rest } = clip;
+    const muted = !!next.mute?.includes('vocal');
+    return [{ ...rest, start, length: Math.min(clip.length, room), ...(muted ? { muted: true } : {}) }];
+  });
 }

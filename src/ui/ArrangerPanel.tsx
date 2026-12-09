@@ -100,11 +100,15 @@ export function ArrangerPanel() {
     // Impact, uplifter and snare build into every drop (what the plan already places itself is left to the plan).
     let fx = p.fx;
     let rolls: SnareRoll[] = [];
+    let transitionPicks: ArrangeReplay['transitions'];
+    let snareShot: ArrangeReplay['snareShot'];
     if (!fxOnly) {
       const sections = planSections(p);
       const trans = await transitionFx(sections, pool.filter(isMaterial), source.bpm, Math.floor(Math.random() * 2 ** 31), p.fx.map((h) => h.kind));
       fx = [...p.fx, ...trans.hits];
       rolls = trans.rolls;
+      transitionPicks = trans.picks;
+      snareShot = trans.snareShot;
       pool = [...pool, ...trans.picked.filter((x) => !pool.some((y) => y.id === x.id))];
     }
     throwIfCancelled();
@@ -129,7 +133,7 @@ export function ArrangerPanel() {
     if (!fxOnly) {
       setCursor(0);
       setLayout(p.sections);
-      replay.current = { source, samples: pool, seed, styles: p.styles, kit: chosen?.kit, fx, rolls, addMissingTracks: true, addRoles: p.addRoles, ...(parts.length ? { lyricParts: parts } : {}), keepMix: false };
+      replay.current = { source, samples: pool, seed, styles: p.styles, kit: chosen?.kit, fx: p.fx, transitions: transitionPicks, ...(snareShot ? { snareShot } : {}), laid, addMissingTracks: true, addRoles: p.addRoles, ...(parts.length ? { lyricParts: parts } : {}), keepMix: false };
     } else {
       setLayout(null);
       replay.current = null;
@@ -192,6 +196,7 @@ export function ArrangerPanel() {
     if (!stored || next === layout) return;
     const laid = planSections({ sections: next });
     const result = relayout(stored, laid, stored.keepMix ? getState().project : undefined);
+    replay.current = { ...stored, laid: result.sections };
     updateProject(() => result.project);
     setLayout(next);
     setPlan((p) => (p ? { ...p, sections: next } : p));

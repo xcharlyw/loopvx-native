@@ -1,4 +1,5 @@
 import type { ExportProgress } from './exportProgress';
+import type { SyncProblem } from './syncNotice';
 import { useSyncExternalStore } from 'react';
 import { engine } from '../audio/engine';
 import { db } from '../storage/db';
@@ -34,8 +35,9 @@ export interface SyncStatus {
   state: 'off' | 'idle' | 'syncing' | 'error';
   lastSyncAt?: number;
   error?: string;
-  /** Samples the last sync could not upload (shown in Einstellungen, toasted once). */
+  /** Samples the last sync could not upload: one line and the list, shown in Einstellungen (toasted only on a manual sync). */
   warning?: string;
+  problems?: SyncProblem[];
   /** The error needs a new Google sign-in (Drive access revoked or expired). */
   needsSignIn?: boolean;
 }

@@ -9,7 +9,7 @@ import { audioBytes, deleteSample, readSampleData, samplesWithAudio, storeSample
 import { planEviction } from './cachePlan';
 import { errorText, flushSave, getState, openProject, replaceOpenProject, setSamples, setState, toast } from './store';
 import { planSync, type RemoteEntry, type SyncMemory } from './syncPlan';
-import { problemsText, problemsToast } from './syncNotice';
+import { problemsText, problemsToast, retryDue, type SyncProblem } from './syncNotice';
 
 // Two-way sync of projects and samples with a "LOOPVX" folder in the user's Google Drive:
 // projects as JSON files, samples as their audio files, metadata in Drive app properties.
@@ -142,16 +142,23 @@ async function syncProjects(dir: string, memory: StoredMemory): Promise<string[]
 
 const MULTIPART_LIMIT = 4_500_000;
 
-async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced: string[]; failed: string[]; missing: string[]; driveSizes: Map<string, number> }> {
+/** When a sample's upload last failed: automatic syncs wait before trying it again (issue #157). */
+const uploadFailedAt = new Map<string, number>();
+
+async function syncSamples(dir: string, memory: StoredMemory, manual: boolean): Promise<{ synced: string[]; problems: SyncProblem[]; driveSizes: Map<string, number> }> {
   const local = await db.getSamples();
   const remote = remoteEntries(await childrenOf(dir), 'sid');
   const plan = planSync(local.map((s) => ({ id: s.id, updatedAt: s.updatedAt ?? s.addedAt })), remote, asPlanMemory(memory, 'samples'));
   const synced = new Set(remote.map((r) => r.id));
-  const failed: string[] = [];
-  const missing: string[] = [];
+  const problems: SyncProblem[] = [];
+  const now = Date.now();
 
   for (const { id, fileId } of plan.upload) {
     const sample = local.find((s) => s.id === id)!;
+    if (!retryDue(uploadFailedAt.get(id), now, manual)) {
+      problems.push({ id, name: sample.name, kind: 'failed' });
+      continue;
+    }
     try {
       if (fileId) {
         await updateFile(fileId, { appProperties: sampleProps(sample) }); // audio never changes, only metadata
@@ -164,7 +171,8 @@ async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced:
           const bytes = await readSampleData(sample).catch(() => (sample.driveId ? download(sample.driveId).catch(() => null) : null));
           if (!bytes || !bytes.byteLength) {
             // Nothing this device can upload; trying again on every sync only repeated the error (issue #157).
-            missing.push(sample.name);
+            problems.push({ id, name: sample.name, kind: 'missing' });
+            uploadFailedAt.delete(id);
             continue;
           }
           const data = new Uint8Array(bytes);
@@ -175,8 +183,11 @@ async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced:
         }
       }
       synced.add(id);
+      uploadFailedAt.delete(id);
     } catch (e) {
-      failed.push(sample.name);
+      if (e instanceof DriveAuthError) throw e;
+      problems.push({ id, name: sample.name, kind: 'failed' });
+      uploadFailedAt.set(id, Date.now());
       console.warn('sample upload failed', sample.name, e);
     }
   }
@@ -188,7 +199,7 @@ async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced:
       if (existing) await db.putSample({ ...existing, ...meta, uri: existing.uri, size: existing.size });
       else await db.putSample(meta); // audio comes from Drive when the sample is first played (`fetchSampleAudio`)
     } catch (e) {
-      failed.push(meta.name);
+      problems.push({ id: r.id, name: meta.name, kind: 'failed' });
       console.warn('sample download failed', meta.name, e);
     }
   }
@@ -206,11 +217,8 @@ async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced:
   if (plan.download.length || plan.deleteLocal.length) setSamples(await db.getSamples());
   // What Drive holds and how big, for the cache trim (a file uploaded in this sync is listed, with its size, next time).
   const driveSizes = new Map(remote.map((r) => [r.id, Number(r.file.size ?? -1)]));
-  return { synced: [...synced], failed, missing, driveSizes };
+  return { synced: [...synced], problems, driveSizes };
 }
-
-/** The sample problems last toasted: the same ones are not toasted on every automatic sync. */
-let lastProblems = '';
 
 async function runSync(manual: boolean) {
   if (!(await driveLinked())) {
@@ -227,7 +235,7 @@ async function runSync(manual: boolean) {
     const root = await folder('root', 'LOOPVX');
     const [projectsDir, samplesDir] = await Promise.all([folder('projects', 'Projekte', root), folder('samples', 'Samples', root)]);
     const projects = await syncProjects(projectsDir, memory);
-    const samples = await syncSamples(samplesDir, memory);
+    const samples = await syncSamples(samplesDir, memory, manual);
     // Signed out while this sync ran: its lists belong to the old account. Stored, they would make every local
     // project and sample look deleted in the next account's Drive (and the sync would delete them here).
     if (gen !== generation) return;
@@ -240,12 +248,11 @@ async function runSync(manual: boolean) {
         lastSyncAt: startedAt,
       };
     });
-    const problems = { failed: samples.failed, missing: samples.missing };
-    setState({ sync: { state: 'idle', lastSyncAt: Date.now(), warning: problemsText(problems) } });
+    const problems = samples.problems;
+    setState({ sync: { state: 'idle', lastSyncAt: Date.now(), warning: problemsText(problems), problems } });
     await trimAudioCache(samples.driveSizes).catch((e) => console.warn('could not trim the audio cache', e));
-    const notice = problemsToast(problems, lastProblems, manual);
-    lastProblems = notice.key;
-    if (notice.text) toast(notice.text, 'error');
+    const notice = problemsToast(problems, manual);
+    if (notice) toast(notice, 'error');
   } catch (e) {
     const needsSignIn = e instanceof DriveAuthError;
     if (needsSignIn) forgetDriveToken();

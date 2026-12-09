@@ -123,6 +123,7 @@ function DriveSync() {
           Jetzt synchronisieren
         </Btn>
       </View>
+      {sync.state !== 'error' && sync.warning ? <Txt style={[s.note, { color: C.danger }]}>{sync.warning}</Txt> : null}
       <Txt style={s.note}>Ordner „LOOPVX“ in deinem Google Drive. Änderungen werden automatisch nach ein paar Sekunden abgeglichen.</Txt>
     </View>
   );

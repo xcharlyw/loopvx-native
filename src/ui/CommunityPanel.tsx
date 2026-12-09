@@ -3,12 +3,28 @@ import { Pressable, TextInput, View } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { C, font } from '../constants/theme';
 import { displayName } from '../lib/callMath';
-import { deleteSharedSample, importSharedSample, listSharedSamples, setSampleVisibility, shareSample } from '../lib/community';
+import {
+  addComment,
+  deleteComment,
+  deleteSharedSample,
+  importSharedSample,
+  listSharedSamples,
+  loadFeedback,
+  previewingShared,
+  setReaction,
+  setSampleVisibility,
+  shareSample,
+  togglePreviewShared,
+  type SampleFeedback,
+} from '../lib/community';
 import { CATEGORY_COLORS, CATEGORY_LABELS } from '../lib/project';
 import {
   VISIBILITY_LABELS,
   communitySampleId,
   emptySharedText,
+  inSamplesTab,
+  reactionSummary,
+  MAX_COMMENT,
   shareDoneText,
   friendIds,
   isShareable,
@@ -25,7 +41,8 @@ import { errorText, getState, setState, toast, useStore, type CommunityTab } fro
 import { signIn, useSession } from '../lib/supabase';
 import type { CommunitySample, Profile, SampleCategory, SampleVisibility } from '../types';
 import { confirmDestructive } from './confirm';
-import { Check, Download, Plus, Trash, Upload } from './icons';
+import { Check, Download, Play, Plus, Stop, Trash, Upload } from './icons';
+import { useEngine } from './hooks';
 import { Badge, Btn, Chip, IconBtn, Section, Txt } from './kit';
 import { s } from './communityStyles';
 import { Avatar } from './Avatar';
@@ -268,10 +285,20 @@ function SamplesTab({ me }: { me: string }) {
   const [loading, setLoading] = useState(false);
 
   // A friend's new share used to appear only after closing and reopening the panel (issue #93): reload while the tab is open.
+  const [feedback, setFeedback] = useState<SampleFeedback>({ reactions: [], comments: [] });
+  const playingId = useEngine(() => previewingShared());
+
+  const reloadFeedback = (list: CommunitySample[]) =>
+    loadFeedback(list.filter(inSamplesTab).map((x) => x.id))
+      .then(setFeedback)
+      .catch((e) => console.warn('could not load reactions/comments', e));
   const reload = (quiet = false) => {
     if (!quiet) setLoading(true);
     return listSharedSamples()
-      .then(setItems)
+      .then((list) => {
+        setItems(list);
+        void reloadFeedback(list);
+      })
       .catch((e) => {
         if (quiet) return;
         setItems((cur) => cur ?? []);
@@ -288,6 +315,7 @@ function SamplesTab({ me }: { me: string }) {
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (items ?? [])
+      .filter(inSamplesTab)
       .filter((x) => filter === 'all' || x.category === filter)
       .filter((x) => !q || x.name.toLowerCase().includes(q) || nameOf(x.userId).toLowerCase().includes(q));
   }, [items, filter, query]);
@@ -363,7 +391,15 @@ function SamplesTab({ me }: { me: string }) {
       {items === null && <Txt style={s.note}>Lädt …</Txt>}
       {items && others.length === 0 && <Txt style={s.note}>{emptySharedText(friends.length, followingCount)}</Txt>}
       {others.map((c) => (
-        <SharedRow key={c.id} sample={c} meta={`${nameOf(c.userId)}${c.visibility === 'private' ? ' · aus Chat' : ''}`}>
+        <SharedRow
+          key={c.id}
+          sample={c}
+          meta={nameOf(c.userId)}
+          me={me}
+          playing={playingId === c.id}
+          feedback={feedback}
+          onFeedback={() => void reloadFeedback(items ?? [])}
+        >
           {libraryIds.has(communitySampleId(c.id)) ? (
             <Check size={16} color={C.accent} />
           ) : (
@@ -380,11 +416,19 @@ function SamplesTab({ me }: { me: string }) {
 
       {mine.length > 0 && <Txt style={s.h}>Von dir geteilt</Txt>}
       {mine.map((c) => (
-        <SharedRow key={c.id} sample={c} meta={`Sichtbar: ${VISIBILITY_LABELS[c.visibility]}`}>
+        <SharedRow
+          key={c.id}
+          sample={c}
+          meta={`Sichtbar: ${VISIBILITY_LABELS[c.visibility]}`}
+          me={me}
+          playing={playingId === c.id}
+          feedback={feedback}
+          onFeedback={() => void reloadFeedback(items ?? [])}
+        >
           <Chip
             onPress={() => {
-              const order: SampleVisibility[] = ['private', 'friends', 'public'];
-              const next = order[(order.indexOf(c.visibility) + 1) % order.length];
+              // Chat-only samples are not listed here (issue #156), so the switch is Freunde ↔ Alle.
+              const next: SampleVisibility = c.visibility === 'public' ? 'friends' : 'public';
               void run(c.id, () => setSampleVisibility(c, next).then(() => reload()));
             }}
             accessibilityLabel="Sichtbarkeit ändern"
@@ -404,17 +448,99 @@ function SamplesTab({ me }: { me: string }) {
   );
 }
 
-function SharedRow({ sample: c, meta, children }: { sample: CommunitySample; meta: string; children: ReactNode }) {
+function SharedRow({
+  sample: c,
+  meta,
+  me,
+  playing,
+  feedback,
+  onFeedback,
+  children,
+}: {
+  sample: CommunitySample;
+  meta: string;
+  me: string;
+  playing: boolean;
+  feedback: SampleFeedback;
+  onFeedback: () => void;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const reactions = reactionSummary(feedback.reactions, c.id, me);
+  const comments = feedback.comments.filter((x) => x.sampleId === c.id);
+  const act = (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    fn()
+      .then(onFeedback)
+      .catch((e) => toast(errorText(e), 'error'))
+      .finally(() => setBusy(false));
+  };
+  const play = () => void togglePreviewShared(c).catch((e) => toast(errorText(e), 'error'));
   return (
-    <View style={s.item}>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Txt numberOfLines={1}>{c.name}</Txt>
-        <Txt numberOfLines={1} style={s.meta}>
-          <Txt style={{ color: CATEGORY_COLORS[c.category], fontSize: 11 }}>●</Txt> {c.bpm ? `${c.bpm} BPM` : 'One-Shot'}
-          {c.key ? ` · ${c.key}` : ''} · {meta}
-        </Txt>
+    <View style={[s.item, { flexDirection: 'column', alignItems: 'stretch', gap: 6 }]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <IconBtn accessibilityLabel={playing ? 'Stoppen' : 'Anhören'} onPress={play}>
+          {playing ? <Stop size={16} color={C.accent} /> : <Play size={16} />}
+        </IconBtn>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Txt numberOfLines={1}>{c.name}</Txt>
+          <Txt numberOfLines={1} style={s.meta}>
+            <Txt style={{ color: CATEGORY_COLORS[c.category], fontSize: 11 }}>●</Txt> {c.bpm ? `${c.bpm} BPM` : 'One-Shot'}
+            {c.key ? ` · ${c.key}` : ''} · {meta}
+          </Txt>
+        </View>
+        {children}
       </View>
-      {children}
+      <View style={[s.row, { gap: 6 }]}>
+        {reactions.map((r) => (
+          <Chip
+            key={r.emoji}
+            variant={r.mine ? 'on' : 'ghost'}
+            accessibilityLabel={r.emoji === '❤️' ? (r.mine ? 'Like entfernen' : 'Liken') : `Reaktion ${r.emoji}`}
+            onPress={() => act(() => setReaction(c.id, r.emoji, !r.mine))}
+          >
+            {r.count ? `${r.emoji} ${r.count}` : r.emoji}
+          </Chip>
+        ))}
+        <Chip variant={open ? 'on' : 'ghost'} accessibilityLabel="Kommentare" onPress={() => setOpen(!open)}>
+          {`💬 ${comments.length || ''}`.trim()}
+        </Chip>
+      </View>
+      {open && (
+        <View style={{ gap: 6, paddingLeft: 4 }}>
+          {comments.length === 0 && <Txt style={s.note}>Noch keine Kommentare.</Txt>}
+          {comments.map((x) => (
+            <View key={x.id} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+              <Txt style={{ flex: 1, fontSize: 13 }}>
+                <Txt style={[s.meta, { color: C.text }]}>{x.userId === me ? 'Du' : nameOf(x.userId)}: </Txt>
+                {x.body}
+              </Txt>
+              {(x.userId === me || c.userId === me) && (
+                <IconBtn accessibilityLabel="Kommentar löschen" onPress={() => act(() => deleteComment(x.id))}>
+                  <Trash size={14} />
+                </IconBtn>
+              )}
+            </View>
+          ))}
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+            <TextInput
+              style={[s.input, { flex: 1, marginBottom: 0 }]}
+              placeholder="Kommentar schreiben …"
+              placeholderTextColor={C.dim}
+              value={text}
+              maxLength={MAX_COMMENT}
+              onChangeText={setText}
+              onSubmitEditing={() => act(() => addComment(c.id, text).then(() => setText('')))}
+            />
+            <Btn small kind="primary" disabled={busy || !text.trim()} onPress={() => act(() => addComment(c.id, text).then(() => setText('')))}>
+              Senden
+            </Btn>
+          </View>
+        </View>
+      )}
     </View>
   );
 }

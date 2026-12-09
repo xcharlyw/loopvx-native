@@ -176,3 +176,43 @@ export function socialErrorMessage(message: string | null | undefined): string {
   if (/violates check constraint/i.test(raw)) return 'Die Angaben des Samples passen nicht (z. B. Tempo außerhalb 40–250 BPM)';
   return raw;
 }
+
+// ---------------- reactions and comments on shared samples (issue #156) ----------------
+
+/** Must match the check on sample_reactions.emoji in supabase/community.sql. ❤️ is the like. */
+export const REACTIONS = ['❤️', '🔥', '🤯', '👏', '😍'] as const;
+export type Reaction = (typeof REACTIONS)[number];
+export const MAX_COMMENT = 500;
+
+export interface ReactionRow {
+  sample_id: string;
+  user_id: string;
+  emoji: string;
+}
+
+export interface SampleComment {
+  id: string;
+  sampleId: string;
+  userId: string;
+  body: string;
+  createdAt: number;
+}
+
+/** Count per emoji for one sample, in the fixed order, and whether I gave it. */
+export function reactionSummary(rows: ReactionRow[], sampleId: string, me: string): { emoji: Reaction; count: number; mine: boolean }[] {
+  const mine = rows.filter((r) => r.sample_id === sampleId);
+  return REACTIONS.map((emoji) => {
+    const of = mine.filter((r) => r.emoji === emoji);
+    return { emoji, count: of.length, mine: of.some((r) => r.user_id === me) };
+  });
+}
+
+/** A comment as it is stored: trimmed, blank runs collapsed, at most MAX_COMMENT characters; empty = nothing to send. */
+export function cleanComment(text: string): string {
+  return text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_COMMENT);
+}
+
+/** The Samples tab lists what was shared with friends or everyone; samples sent in a chat stay in that chat (issue #156). */
+export function inSamplesTab(c: CommunitySample): boolean {
+  return c.visibility !== 'private';
+}

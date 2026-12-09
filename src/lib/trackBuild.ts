@@ -7,6 +7,7 @@ import type { Clip, Device, Project, Sample, SampleType, Track } from '../types'
 import { candidates, ownMaterial, roleOf, type ArrangeStyles, type FxHit, type FxKind, type Role, type Section } from './arranger';
 import { laneOf, laneValue } from './automation';
 import type { PlanSection } from './arrangePlan';
+import { FEATURES } from './features';
 import { genreOf, isGenre, type BuildGenre } from './genre';
 import { isFinishedKick, isLowEnd } from './kickKind';
 import { isMaterial, kitCandidates, MAX_LOOP_BARS, TEMPO_WINDOW } from './kit';
@@ -77,7 +78,12 @@ export const MINUTES = { min: 2, max: 6 };
 const pick = <T extends string>(list: readonly T[], v: unknown): T | undefined => (typeof v === 'string' && (list as readonly string[]).includes(v) ? (v as T) : undefined);
 const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
 
-/** A recipe from a model's answer: unknown values fall back to the defaults, nothing else gets through. */
+/** Melodies a built tune may use. The oscillator synth is left out while that feature is hidden. */
+function melodyChoices(synths = FEATURES.synths): readonly SynthSource[] {
+  return synths ? ['synth', 'loop', 'sampler'] : ['loop', 'sampler'];
+}
+
+/** A recipe from a model's answer: unknown values fall back to the defaults, nothing else gets through. A hidden synth melody falls back to a sample loop or a sampler. */
 export function parseBuild(raw: unknown): BuildRecipe {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const m = Number(r.minutes);
@@ -85,10 +91,12 @@ export function parseBuild(raw: unknown): BuildRecipe {
   const sound = pick(BUILD_SOUNDS, r.sound);
   const vocalPrompt = text(r.vocalPrompt, 400);
   const lyrics = Array.isArray(r.lyrics) ? text(r.lyrics.filter((x): x is string => typeof x === 'string').join('\n'), 600) : text(r.lyrics, 600);
+  const melodies = melodyChoices();
+  const synth = pick(melodies, r.synth) ?? (melodies.includes(DEFAULT_RECIPE.synth) ? DEFAULT_RECIPE.synth : 'loop');
   return {
     minutes,
     low: pick(['rumble', 'bass'] as const, r.low) ?? DEFAULT_RECIPE.low,
-    synth: pick(['synth', 'loop', 'sampler'] as const, r.synth) ?? DEFAULT_RECIPE.synth,
+    synth,
     vocal: pick(['ai', 'library', 'none'] as const, r.vocal) ?? DEFAULT_RECIPE.vocal,
     loudness: pick(['club', 'hard'] as const, r.loudness) ?? DEFAULT_RECIPE.loudness,
     ...(isGenre(r.genre) ? { genre: r.genre } : {}),

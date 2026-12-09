@@ -5,6 +5,7 @@ import { presetById } from '../audio/presets';
 import type { Project, Sample, Track } from '../types';
 import { arrange, roleOf } from './arranger';
 import { sectionsFor } from './arranger';
+import { FEATURES } from './features';
 import { snareRolls } from './snareRoll';
 import { parsePlan, planSections } from './arrangePlan';
 import { createProject, createTrack, trackKind, trackSynth } from './project';
@@ -67,6 +68,28 @@ describe('recipe', () => {
     expect(parseBuild({ synth: 'loop' }).synth).toBe('loop');
     expect(parseBuild({ genre: 'trance' }).genre).toBe('trance');
     expect(parseBuild({ genre: 'polka' }).genre).toBeUndefined();
+  });
+
+  it('parseBuild never picks a synth while synths are hidden, and still does when the flag is on', () => {
+    const before = FEATURES.synths;
+    try {
+      FEATURES.synths = false;
+      expect(parseBuild({ synth: 'synth' }).synth).toBe('loop');
+      expect(parseBuild({ synth: 'synth', sound: 'ht-hoover' }).synth).toBe('loop');
+      expect(parseBuild({ synth: 'sampler' }).synth).toBe('sampler');
+      expect(parseBuild({ synth: 'loop' }).synth).toBe('loop');
+      expect(parseBuild({ synth: 'piano' }).synth).toBe('loop');
+      expect(parseBuild(null).synth).not.toBe('synth');
+
+      FEATURES.synths = true;
+      expect(parseBuild({ synth: 'synth' }).synth).toBe('synth');
+      expect(parseBuild({ synth: 'synth', sound: 'ht-hoover' })).toMatchObject({ synth: 'synth', sound: 'ht-hoover' });
+      expect(parseBuild({ synth: 'sampler' }).synth).toBe('sampler');
+      expect(parseBuild({ synth: 'loop' }).synth).toBe('loop');
+      expect(parseBuild({ synth: 'piano' }).synth).toBe('loop');
+    } finally {
+      FEATURES.synths = before;
+    }
   });
 
   it('every sound the AI may pick exists, and the server offers the same list', () => {

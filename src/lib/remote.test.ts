@@ -1,9 +1,29 @@
+import { FEATURES } from './features';
 import { parseMidiMessage } from './midiIn';
-import { channelTrack, isRemoteChannel, isRemotePort, remoteAction, remoteFeedback, splitMidi } from './remote';
+import { channelTrack, isRemoteChannel, isRemotePort, listedRemoteNotes, remoteAction, remoteFeedback, splitMidi } from './remote';
 import { pickOutput } from '../audio/midiOutMath';
 import type { Project, Track } from '../types';
 
 const msg = (...bytes: number[]) => parseMidiMessage(bytes);
+
+describe('listedRemoteNotes', () => {
+  it('hides Arrangement / Session while the Session view is hidden and lists it when the view is on', () => {
+    const before = FEATURES.session;
+    try {
+      FEATURES.session = false;
+      const hidden = listedRemoteNotes();
+      expect(hidden.some((n) => n.note === 11 || n.id === 'view')).toBe(false);
+      expect(hidden.map((n) => n.note)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17]);
+
+      FEATURES.session = true;
+      const shown = listedRemoteNotes();
+      expect(shown.find((n) => n.note === 11)).toEqual({ note: 11, id: 'view', label: 'Arrangement / Session' });
+      expect(shown).toHaveLength(hidden.length + 1);
+    } finally {
+      FEATURES.session = before;
+    }
+  });
+});
 
 describe('remoteAction', () => {
   it('maps channel 16 notes to commands, start and stop', () => {

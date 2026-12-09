@@ -1,5 +1,6 @@
 import type { Project, Track } from '../types';
 import { isRemotePort } from '../audio/midiOutMath';
+import { FEATURES } from './features';
 import type { MidiMessage } from './midiIn';
 import { trackKind } from './project';
 
@@ -40,6 +41,11 @@ export const REMOTE_NOTES: { note: number; id: string; label: string }[] = [
   { note: 16, id: 'start', label: 'Start' },
   { note: 17, id: 'stop', label: 'Stop' },
 ];
+
+/** Notes the MIDI panel lists. Arrangement / Session is left out while the Session view is hidden: that command does nothing then. */
+export function listedRemoteNotes(session = FEATURES.session): { note: number; id: string; label: string }[] {
+  return session ? REMOTE_NOTES : REMOTE_NOTES.filter((n) => n.id !== 'view');
+}
 
 export type RemoteAction =
   | { kind: 'command'; id: string }

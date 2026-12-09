@@ -5,6 +5,7 @@ import { lufsOf, peakDbOf } from '../audio/lufs';
 import type { Device, Project, Sample } from '../types';
 import { setCursor } from './actions';
 import { arrange, ownMaterial, type ArrangeResult, type ArrangeStyles, type FxHit, type Section } from './arranger';
+import { FEATURES } from './features';
 import { buildTempo, genreOf } from './genre';
 import { planSections, type PlanSection, type ArrangePlan } from './arrangePlan';
 import { prepareArrange } from './arrangePrep';
@@ -146,14 +147,17 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   // A synth loop was wanted but every candidate failed the kit's checks (empty bars, wrong key): the built-in synth plays the melody
   // instead of leaving the melody track empty.
   if (loopMelody && !kitRes.kit.synth && !ownMaterial(synthTrack!)) {
-    // A synth one-shot of the user's packs (a rendered sound) before the browser synth.
+    // A synth one-shot of the user's packs (a rendered sound) before the browser synth. No oscillator while synths are hidden.
     const shot = pickSynthShot(usable, bpm);
-    skeleton = buildSkeleton(base, usable, { ...recipe, synth: shot ? 'sampler' : 'synth' }, { seed, bass: styles.bass });
-    skeleton.notes.push(shot ? 'Kein brauchbarer Synth-Loop in der Library: die Melodie spielt ein Sampler mit deinem One-Shot.' : 'Kein brauchbarer Synth-Loop in der Library: die Melodie spielt ein Synth.');
-    prep = await prepareArrange(skeleton.project, usable, !plan.key);
-    keyFromLoops();
-    synthTrack = skeleton.project.tracks.find((t) => t.id === skeleton.slots.synth);
-    loopMelody = false;
+    const fallback = shot ? 'sampler' : FEATURES.synths ? 'synth' : undefined;
+    if (fallback) {
+      skeleton = buildSkeleton(base, usable, { ...recipe, synth: fallback }, { seed, bass: styles.bass });
+      skeleton.notes.push(shot ? 'Kein brauchbarer Synth-Loop in der Library: die Melodie spielt ein Sampler mit deinem One-Shot.' : 'Kein brauchbarer Synth-Loop in der Library: die Melodie spielt ein Synth.');
+      prep = await prepareArrange(skeleton.project, usable, !plan.key);
+      keyFromLoops();
+      synthTrack = skeleton.project.tracks.find((t) => t.id === skeleton.slots.synth);
+      loopMelody = false;
+    } else skeleton.notes.push('Kein brauchbarer Synth-Loop in der Library: die Melodie bleibt leer.');
   }
   const kit: Kit = { ...(kitRes.kit.kick ? { kick: kitRes.kit.kick } : {}), ...(kitRes.kit.top ? { top: kitRes.kit.top } : {}), ...(kitRes.kit.vocal ? { vocal: kitRes.kit.vocal } : {}), ...(loopMelody && kitRes.kit.synth ? { synth: kitRes.kit.synth } : {}) };
   const kitK = !plan.key && !prep.key ? kitKey(kitRes.kit, source) : undefined;

@@ -2,7 +2,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { C, mono } from '../constants/theme';
 import { midiBluetooth, showBluetoothMidi } from '../lib/midiAccess';
 import { chooseMidiOutput, disableMidi, enableMidi, midiPanic, setMidiOutOffset, setRemote, startLearn, testMidiOutput } from '../lib/midiControl';
-import { REMOTE_NOTES, TEMPO_CC, TRACK_CC, isRemotePort } from '../lib/remote';
+import { listedRemoteNotes, TEMPO_CC, TRACK_CC, isRemotePort } from '../lib/remote';
 import { CC_TARGETS, DEFAULT_CC_MAP, ccOf } from '../lib/midiIn';
 import { midiOutOf } from '../audio/midiOutMath';
 import { midiOut } from '../audio/midiOut';
@@ -134,7 +134,7 @@ export function MidiPanel() {
             {midi.remote && (
               <>
                 <Txt style={s.map}>
-                  {REMOTE_NOTES.map((n) => `Note ${n.note}: ${n.label}`).join('  ·  ')}
+                  {listedRemoteNotes().map((n) => `Note ${n.note}: ${n.label}`).join('  ·  ')}
                 </Txt>
                 <Txt style={s.map}>{`CC ${TEMPO_CC}: Tempo = 100 + Wert BPM  ·  CC ${TRACK_CC} oder Program Change: Spur wählen (0 = erste)  ·  MIDI Start / Stop: Transport`}</Txt>
                 <Txt style={s.note}>

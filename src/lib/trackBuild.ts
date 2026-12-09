@@ -7,6 +7,7 @@ import type { Clip, Device, Project, Sample, SampleType, Track } from '../types'
 import { candidates, ownMaterial, roleOf, type ArrangeStyles, type FxHit, type FxKind, type Role, type Section } from './arranger';
 import { laneOf, laneValue } from './automation';
 import type { PlanSection } from './arrangePlan';
+import { FEATURES } from './features';
 import { genreOf, isGenre, type BuildGenre } from './genre';
 import { isFinishedKick, isLowEnd } from './kickKind';
 import { isMaterial, kitCandidates, MAX_LOOP_BARS, TEMPO_WINDOW } from './kit';
@@ -77,7 +78,12 @@ export const MINUTES = { min: 2, max: 6 };
 const pick = <T extends string>(list: readonly T[], v: unknown): T | undefined => (typeof v === 'string' && (list as readonly string[]).includes(v) ? (v as T) : undefined);
 const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
 
-/** A recipe from a model's answer: unknown values fall back to the defaults, nothing else gets through. */
+/** Melodies a built tune may use. The oscillator synth is left out while that feature is hidden. */
+function melodyChoices(synths = FEATURES.synths): readonly SynthSource[] {
+  return synths ? ['synth', 'loop', 'sampler'] : ['loop', 'sampler'];
+}
+
+/** A recipe from a model's answer: unknown values fall back to the defaults, nothing else gets through. A hidden synth melody falls back to a sample loop or a sampler. */
 export function parseBuild(raw: unknown): BuildRecipe {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const m = Number(r.minutes);
@@ -85,10 +91,12 @@ export function parseBuild(raw: unknown): BuildRecipe {
   const sound = pick(BUILD_SOUNDS, r.sound);
   const vocalPrompt = text(r.vocalPrompt, 400);
   const lyrics = Array.isArray(r.lyrics) ? text(r.lyrics.filter((x): x is string => typeof x === 'string').join('\n'), 600) : text(r.lyrics, 600);
+  const melodies = melodyChoices();
+  const synth = pick(melodies, r.synth) ?? (melodies.includes(DEFAULT_RECIPE.synth) ? DEFAULT_RECIPE.synth : 'loop');
   return {
     minutes,
     low: pick(['rumble', 'bass'] as const, r.low) ?? DEFAULT_RECIPE.low,
-    synth: pick(['synth', 'loop', 'sampler'] as const, r.synth) ?? DEFAULT_RECIPE.synth,
+    synth,
     vocal: pick(['ai', 'library', 'none'] as const, r.vocal) ?? DEFAULT_RECIPE.vocal,
     loudness: pick(['club', 'hard'] as const, r.loudness) ?? DEFAULT_RECIPE.loudness,
     ...(isGenre(r.genre) ? { genre: r.genre } : {}),
@@ -398,7 +406,7 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
   layer('perc', 'perc');
   layer('ride', 'ride');
 
-  // Synth: the user's lead, else a rave synth preset or a sampler with a library one-shot.
+  // Synth: the user's lead, else a library loop or a sampler one-shot. An oscillator preset is only the stand-in while synths are shown.
   const ownLead = find((t) => roleOf(t) === 'lead' && trackKind(t) === 'midi');
   const ownLoop = recipe.synth === 'loop' ? find((t) => roleOf(t) === 'synthLoop' && !!ownMaterial(t)) : undefined;
   const loopFound = recipe.synth === 'loop' && (!!ownLoop || kitCandidates(samples, 'synth', project.bpm).length > 0);
@@ -410,12 +418,18 @@ export function buildSkeleton(project: Project, samples: Sample[], recipe: Build
     if (spare) keep('synth', spare);
     else place('synth', createTrack('synth', sc, 'Synth Loop', 'audio'), () => false);
   } else {
-    if (recipe.synth === 'loop') notes.push('Kein Synth-Loop in der Library: die Melodie spielt ein Synth.');
     const shot = recipe.synth === 'sampler' ? pickSynthShot(samples, project.bpm, rand) : undefined;
-    if (recipe.synth === 'sampler' && !shot) notes.push('Kein Synth-One-Shot (Stab, Chord, Lead …) in der Library: die Melodie spielt ein Synth.');
-    const sound = recipe.sound ?? genreOf(recipe.genre).sound;
-    const made = shot ? shotInstrument(createTrack('synth', sc, 'Synth Sampler', 'midi'), shot) : applyPreset(createTrack('synth', sc, 'Rave Synth', 'midi'), presetById(sound) ?? presetById(DEFAULT_SOUND)!);
-    place('synth', made, (t) => roleOf(t) === 'synthLoop' && trackKind(t) === 'audio');
+    if (shot) {
+      place('synth', shotInstrument(createTrack('synth', sc, 'Synth Sampler', 'midi'), shot), (t) => roleOf(t) === 'synthLoop' && trackKind(t) === 'audio');
+    } else if (FEATURES.synths) {
+      if (recipe.synth === 'loop') notes.push('Kein Synth-Loop in der Library: die Melodie spielt ein Synth.');
+      if (recipe.synth === 'sampler') notes.push('Kein Synth-One-Shot (Stab, Chord, Lead …) in der Library: die Melodie spielt ein Synth.');
+      const sound = recipe.sound ?? genreOf(recipe.genre).sound;
+      place('synth', applyPreset(createTrack('synth', sc, 'Rave Synth', 'midi'), presetById(sound) ?? presetById(DEFAULT_SOUND)!), (t) => roleOf(t) === 'synthLoop' && trackKind(t) === 'audio');
+    } else {
+      // Hidden synths: no oscillator stand-in when the library has neither a loop nor a one-shot.
+      notes.push(recipe.synth === 'sampler' ? 'Kein Synth-One-Shot (Stab, Chord, Lead …) in der Library: die Melodie bleibt leer.' : 'Kein Synth-Loop in der Library: die Melodie bleibt leer.');
+    }
   }
 
   // Vocals: an audio track; the library fills it through the arranger, an AI vocal is made afterwards.

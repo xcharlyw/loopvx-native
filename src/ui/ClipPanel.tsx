@@ -7,6 +7,7 @@ import { C, font, mono } from '../constants/theme';
 import { audioClipToMidi, openSlicePanel, toggleMuteSelectedClips, consolidateSelectedClip, copySelectedClips, loopSelection, pasteClipsAtCursor, detectSampleTempo, exportMidiClip, scaleSelectedClip, setSampleBpm, setSampleWarp, stretchClipToBars } from '../lib/actions';
 import { pitchText } from '../lib/keyFit';
 import { findClip, mapTrack, updateClip } from '../lib/project';
+import { chopsSet } from '../lib/vocalCopy';
 import { CHOP_BARS, chopClip } from '../lib/vocalChops';
 import { errorText, setClipSelection, setState, toast, updateProject, useStore } from '../lib/store';
 import type { Clip } from '../types';
@@ -31,7 +32,7 @@ function ChopSection({ clip, trackId }: { clip: Clip; trackId: string }) {
     }
     updateProject((p) => mapTrack(p, trackId, (t) => ({ ...t, clips: [...t.clips.filter((c) => c.id !== clip.id), ...chops] })));
     setClipSelection(chops[0].id, chops.slice(1).map((c) => c.id));
-    toast(`${chops.length} Chops gesetzt (rückgängig mit Zurück).`);
+    toast(chopsSet(chops.length));
   };
   return (
     <Section title="Vocal-Chops">

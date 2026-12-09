@@ -17,11 +17,12 @@ import { packProject, unpackProject, usedSampleIds, type PackedSample } from './
 import { detectTempo, snapTempo, toMono, type TempoGuess } from '../audio/tempo';
 import { withSamplerSample } from '../audio/presets';
 import { readMidiFile, writeMidiFile } from './midi';
-import { clipNotes, exportableTracks, hasEffects, liveColor, midiTrackNotes, projectInfoText, readmeText, samplerFileName, samplerSample, trackFileName, wavInfo, wetProject } from './abletonExport';
+import { audioFileInfo, clipNotes, exportableTracks, hasEffects, liveColor, midiTrackNotes, projectInfoText, readmeText, samplerFileName, samplerSample, trackFileName, wavInfo, wetProject } from './abletonExport';
 import { saveExportToDrive, type ExportFile } from './abletonDrive';
 import { ZipParts, joinParts } from './zipParts';
 import { startProgress } from './exportProgressRun';
 import { buildLiveSet, type AlsTrack } from './als/liveSet';
+import { liveChain, simplerXml, type SimplerFile } from './als/devices';
 import { applyGroupEdit, clipsSpan, copyClips, duplicateClips, groupEdit, pasteClips, splitClips, type ClipboardItem } from './clipgroup';
 import { consolidateGroups, mergeMidiClips, runSpan } from './consolidate';
 import { slicerTrack } from './sliceTrack';
@@ -651,7 +652,10 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
     const listed: { track: (typeof tracks)[number]; file: string }[] = [];
     const alsTracks: AlsTrack[] = [];
     const now = Math.floor(Date.now() / 1000);
-    const samplerDone = new Set<string>();
+    /** Each sampler sample once in Samples/Sampler, with what Live's Simpler needs to find it (null = its audio is missing). */
+    const samplerFiles = new Map<string, SimplerFile | null>();
+    /** MIDI tracks whose sampler became a Simpler in the set (the info file says so). */
+    const simplerTracks = new Set<string>();
     /** The wet version sits in the set but is switched off, with no pan or sends of its own (the effects are in the audio). */
     const WET_TRACK = { muted: true, pan: 0, sends: [0, 0] as [number, number] };
     /** A dry render of one track (no fader, effects, devices, automation or master chain; clip gain, fades, looping, instrument stay). */
@@ -672,20 +676,28 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
           const file = trackFileName(i, track.name, 'mid');
           sink.add(`${folder}/MIDI/${file}`, writeMidiFile(midiTrackNotes(track), { bpm: project.bpm, lengthBars: Math.ceil(bars), name: track.name }));
           listed.push({ track, file });
-          alsTracks.push({ ...base, midi: { clips: track.clips.filter((c) => !c.muted && c.notes).map((c) => ({ start: c.start, length: c.length, notes: clipNotes(track, c) })) } });
-          // the sample of a sampler goes along, so it can be dropped on the MIDI track (Live makes a Simpler of it)
+          // the sample of a sampler goes along; a plain sampler (not a slicer) becomes Live's Simpler playing that file
           const sample = samplerSample(track, samples);
-          if (sample && !samplerDone.has(sample.id)) {
-            samplerDone.add(sample.id);
+          if (sample && !samplerFiles.has(sample.id)) {
+            const relPath = `Samples/Sampler/${samplerFileName(sample)}`;
             try {
-              sink.add(`${folder}/Samples/Sampler/${samplerFileName(sample)}`, new Uint8Array(await sampleData(sample)));
+              const data = new Uint8Array(await sampleData(sample));
+              sink.add(`${folder}/${relPath}`, data);
+              samplerFiles.set(sample.id, { relPath, name: samplerFileName(sample), bytes: data.byteLength, modDate: now, ...audioFileInfo(data, sample.duration) });
             } catch {
+              samplerFiles.set(sample.id, null);
               problems.push(`Sampler-Sample „${sample.name}“ (Spur „${track.name}“): Audio fehlt auf diesem Gerät. Datei → „Fehlende Samples laden“, dann noch einmal exportieren.`);
             }
           }
-          // what the LOOPVX instrument sounds like, dry: an audio track right behind the MIDI track
+          const simplerFile = sample && !track.synth?.slices?.length ? samplerFiles.get(sample.id) : null;
+          const simpler = simplerFile && track.synth ? simplerXml(simplerFile, track.synth, 0) : '';
+          if (simpler) simplerTracks.add(track.id);
+          // the effects sit where the sound is: behind the Simpler, else on the "(Audio)" track
+          const chain = liveChain(track.devices, project.bpm, simpler ? 1 : 0).xml;
+          alsTracks.push({ ...base, midi: { clips: track.clips.filter((c) => !c.muted && c.notes).map((c) => ({ start: c.start, length: c.length, notes: clipNotes(track, c) })) }, devices: simpler ? simpler + chain : undefined });
+          // what the LOOPVX instrument sounds like, dry: an audio track right behind the MIDI track (switched off when the Simpler plays)
           try {
-            addAudio(trackFileName(i, `${track.name} Audio`, 'wav'), await renderDry(track), `${track.name} (Audio)`, [{ start: 0, length: bars }]);
+            addAudio(trackFileName(i, `${track.name} Audio`, 'wav'), await renderDry(track), `${track.name} (Audio)`, [{ start: 0, length: bars }], simpler ? { muted: true } : { devices: chain });
           } catch (e) {
             problems.push(`Spur „${track.name}“: Audio-Version nicht gerendert (${errorText(e)}).`);
           }
@@ -701,7 +713,7 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
         } else {
           const file = trackFileName(i, track.name, 'wav');
           const pieces = track.clips.filter((c) => !c.muted).map((c) => ({ start: c.start, length: c.length }));
-          addAudio(file, await renderDry(track), track.name, pieces);
+          addAudio(file, await renderDry(track), track.name, pieces, { devices: liveChain(track.devices, project.bpm).xml });
           listed.push({ track, file });
           // with LOOPVX effects on the track: the wet version too, switched off in the set (the dry one is the one to put plugins on)
           if (hasEffects(track)) {
@@ -728,8 +740,9 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
     }
     bar.advance(Math.max(1, tracks.length * 0.6));
     await bar.step('Live-Set und ZIP schreiben');
-    sink.add(`${folder}/${setName}`, buildLiveSet({ bpm: project.bpm, tracks: alsTracks, markers: (project.markers ?? []).map((m) => ({ bar: m.bar, name: m.name })) }));
-    sink.add(`${folder}/Projekt-Info.txt`, strToU8(projectInfoText(project, samples, listed, problems)));
+    const masterDevices = liveChain(project.master?.devices, project.bpm).xml || undefined;
+    sink.add(`${folder}/${setName}`, buildLiveSet({ bpm: project.bpm, tracks: alsTracks, markers: (project.markers ?? []).map((m) => ({ bar: m.bar, name: m.name })), masterDevices }));
+    sink.add(`${folder}/Projekt-Info.txt`, strToU8(projectInfoText(project, samples, listed, problems, simplerTracks)));
     sink.add(`${folder}/LIES MICH.txt`, strToU8(readmeText(project, bars, folder)));
     const issues = problems.length ? `, aber ${problems.length} Problem${problems.length > 1 ? 'e' : ''} (siehe Projekt-Info.txt)` : '';
     if (target === 'drive') {

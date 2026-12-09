@@ -1,12 +1,14 @@
 import { applyNoteFx } from '../audio/notefx';
 import { deviceDef } from '../audio/devices';
-import type { Clip, DeviceType, Note, Project, Sample, Track } from '../types';
+import type { Clip, Device, DeviceType, Note, Project, Sample, Track } from '../types';
+import { TRANSLATED } from './als/devices';
 import { groupMembers, groupOf, trackKind } from './project';
 import { notesText } from './sessionNotes';
 
-// Export for Ableton Live: the project's audio without LOOPVX effects (so Live's own plugins take over), the MIDI of every
-// MIDI track as one .mid from bar 1, a reference mixdown and a text file with everything that does not travel (tempo, key,
-// markers, faders, the instrument and effect settings with the Live device that comes closest). Pure parts only.
+// Export for Ableton Live: the project's audio without LOOPVX effects, the MIDI of every MIDI track as one .mid from bar 1,
+// a reference mixdown and a text file with everything that does not travel (tempo, key, markers, faders, the instrument and
+// effect settings with the Live device that comes closest). In the set the sampler is a Simpler and EQ, Compressor,
+// Saturator, Echo, Reverb, Filter and Utility are Live's own devices with their knobs (`als/devices.ts`). Pure parts only.
 
 /** The Live device that comes closest to each LOOPVX device. */
 export const LIVE_DEVICE: Record<DeviceType, string> = {
@@ -70,6 +72,30 @@ export function wavInfo(wav: Uint8Array): { frames: number; sampleRate: number }
 }
 
 /**
+ * Frames and rate of an audio file for Live's sample reference: a WAV is read chunk by chunk (library files often carry extra
+ * chunks before "data"), anything else (mp3, aif …) is estimated from the sample's duration at 44.1 kHz.
+ */
+export function audioFileInfo(bytes: Uint8Array, duration = 0): { frames: number; sampleRate: number } {
+  const tag = (at: number) => String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
+  if (bytes.length >= 12 && tag(0) === 'RIFF' && tag(8) === 'WAVE') {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let rate = 0;
+    let frameBytes = 0;
+    for (let at = 12; at + 8 <= bytes.length; ) {
+      const size = v.getUint32(at + 4, true);
+      if (tag(at) === 'fmt ' && at + 24 <= bytes.length) {
+        rate = v.getUint32(at + 12, true);
+        frameBytes = v.getUint16(at + 20, true);
+      } else if (tag(at) === 'data' && rate && frameBytes) {
+        return { frames: Math.floor(Math.min(size, bytes.length - at - 8) / frameBytes), sampleRate: rate };
+      }
+      at += 8 + size + (size % 2);
+    }
+  }
+  return { frames: Math.max(1, Math.round(duration * 44100)), sampleRate: 44100 };
+}
+
+/**
  * Whether a track has LOOPVX effects that deserve a "wet" version next to the dry one: a device that is on, the DJ filter, drive,
  * a reverb or delay send, the pump or automation. A pan alone is not a plugin.
  */
@@ -108,7 +134,7 @@ export function samplerFileName(sample: Pick<Sample, 'name'>): string {
 export const samplerSample = <T extends Pick<Sample, 'id'>>(track: Track, samples: T[]): T | undefined => (track.synth?.wave === 'sample' ? samples.find((x) => x.id === track.synth?.sampleId) : undefined);
 
 /** The instrument of a MIDI track in a few words, for the info file. */
-export function instrumentText(track: Track, samples: Pick<Sample, 'id' | 'name'>[]): string {
+export function instrumentText(track: Track, samples: Pick<Sample, 'id' | 'name'>[], simpler = false): string {
   const s = track.synth;
   if (!s) return 'kein Instrument gesetzt';
   if (s.wave === 'kit909') return '909-Drum-Maschine (Noten wie im Drum Rack: Kick C1 = 36, Snare D1, Clap D#1, Hats F#1/A#1)';
@@ -118,6 +144,7 @@ export function instrumentText(track: Track, samples: Pick<Sample, 'id' | 'name'
     const sample = samples.find((x) => x.id === s.sampleId);
     if (!sample) return 'Sampler (das Sample ist nicht mehr in der Library)';
     const extra = [`Grundton ${noteName(s.sampleRoot ?? 60)}`, s.tune ? `${s.tune > 0 ? '+' : ''}${s.tune} Cent` : '', s.gainDb ? `${s.gainDb > 0 ? '+' : ''}${s.gainDb} dB` : '', s.oneShot ? 'One-Shot' : ''].filter(Boolean).join(', ');
+    if (simpler) return `Sampler mit „${sample.name}“ (${extra}): im Set als Simpler mit diesem Sample und diesen Einstellungen (Datei: Samples/Sampler/${samplerFileName(sample)}).`;
     return `Sampler mit „${sample.name}“ (Datei: Samples/Sampler/${samplerFileName(sample)}; ${extra}). Zieh die Datei auf die MIDI-Spur, Live macht einen Simpler daraus: sein Grundton ist ebenfalls C3, bei One-Shot den Modus „One-Shot“ wählen.`;
   }
   const parts = [`Oszillator ${s.wave}`];
@@ -125,6 +152,15 @@ export function instrumentText(track: Track, samples: Pick<Sample, 'id' | 'name'
   if (s.unison && s.unison > 1) parts.push(`Unison ${s.unison}`);
   parts.push(`Filter ${Math.round(s.cutoff)} Hz`);
   return `${parts.join(', ')} (in der Set-Spur „… (Audio)“ als Audio mitgeliefert)`;
+}
+
+/** One device in the info file: translated into the set, or the Live device to put there by hand. */
+export function deviceHint(d: Device): string {
+  const name = `${deviceDef(d.type).label}${d.on ? '' : ' (aus)'}`;
+  const live = TRANSLATED[d.type];
+  if (live) return `${name} → im Set als ${live}${d.on ? '' : ' (ausgeschaltet)'}, Regler übernommen`;
+  if (d.type === 'meter' || d.type === 'splice') return `${name} → ${LIVE_DEVICE[d.type]}`;
+  return `${name} → nicht übersetzt, selbst einsetzen: ${LIVE_DEVICE[d.type]}`;
 }
 
 /** What the track's own effects and sends were, and what to put into Live for them. */
@@ -136,13 +172,13 @@ export function trackEffectHints(track: Track): string[] {
   if (fx?.reverb) out.push(`Hall-Send ${Math.round(fx.reverb * 100)} % → Send an eine Return-Spur mit Reverb`);
   if (fx?.delay) out.push(`Delay-Send ${Math.round(fx.delay * 100)} % → Send an eine Return-Spur mit Echo`);
   if (fx?.pump) out.push(`Pump ${Math.round(fx.pump * 100)} % (${fx.pumpFrom ? 'auf eine andere Spur' : 'auf jeden Beat'}) → ${LIVE_DEVICE.kickstart}`);
-  for (const d of track.devices ?? []) out.push(`${deviceDef(d.type).label}${d.on ? '' : ' (aus)'} → ${LIVE_DEVICE[d.type]}`);
+  for (const d of track.devices ?? []) out.push(deviceHint(d));
   if (track.automation?.length) out.push(`Automation (${track.automation.map((a) => a.param).join(', ')}) wird nicht mit exportiert`);
   return out;
 }
 
 /** Everything that does not travel in the files, as plain German text. */
-export function projectInfoText(project: Project, samples: Pick<Sample, 'id' | 'name'>[], files: { track: Track; file: string }[], problems: string[] = []): string {
+export function projectInfoText(project: Project, samples: Pick<Sample, 'id' | 'name'>[], files: { track: Track; file: string }[], problems: string[] = [], simplerTracks: ReadonlySet<string> = new Set()): string {
   const lines: string[] = [];
   lines.push(`${project.name}`, '', `Tempo: ${project.bpm} BPM, 4/4`, `Tonart: ${project.key}${project.scale ? `, Skala ${project.scale}` : ''}`, '');
   if (project.markers?.length) {
@@ -155,7 +191,7 @@ export function projectInfoText(project: Project, samples: Pick<Sample, 'id' | '
     const midi = trackKind(track) === 'midi';
     lines.push('', `${file}  (${midi ? 'MIDI' : 'Audio'})`);
     lines.push(`  Name in LOOPVX: ${track.name}`, `  Lautstärke: ${dbText(track.volume)}${track.fx?.pan ? `, Pan ${track.fx.pan < 0 ? 'L' : 'R'} ${Math.round(Math.abs(track.fx.pan) * 100)} %` : ''}`);
-    if (midi) lines.push(`  Instrument: ${instrumentText(track, samples)}`);
+    if (midi) lines.push(`  Instrument: ${instrumentText(track, samples, simplerTracks.has(track.id))}`);
     if (hasEffects(track)) lines.push(`  Wet-Version (mit den LOOPVX-Effekten, in Live stummgeschaltet): ${file.replace(/\.(wav|mid)$/, midi ? ' Audio wet.wav' : ' wet.wav')}`);
     if (midi && (track.seq?.on || track.arp?.on)) lines.push(`  ${track.seq?.on ? 'Sequencer' : 'Arpeggiator'} ist schon in die Noten eingerechnet: in Live keinen eigenen Arpeggiator davorsetzen.`);
     for (const hint of trackEffectHints(track)) lines.push(`  - ${hint}`);
@@ -178,7 +214,7 @@ export function projectInfoText(project: Project, samples: Pick<Sample, 'id' | '
   const master = project.master?.devices ?? [];
   if (master.length) {
     lines.push('', 'Master-Effekte:');
-    for (const d of master) lines.push(`  - ${deviceDef(d.type).label}${d.on ? '' : ' (aus)'} → ${LIVE_DEVICE[d.type]}`);
+    for (const d of master) lines.push(`  - ${deviceHint(d)}`);
   }
   // the project's checklist (SESSION NOTES) travels with the export, so it is in front of you in Live
   if (project.notes) lines.push('', notesText(project.notes, project));
@@ -191,11 +227,12 @@ export function readmeText(project: Project, bars: number, folder: string): stri
 So geht es:
 1. ZIP entpacken. Im Ordner „${folder}“ liegt „${project.name.replace(/[^\w\s+.-]/g, ' ').replace(/\s+/g, ' ').trim() || 'loopvx'}.als“: mit Doppelklick in Live 12 öffnen. Den Ordner nicht umbenennen oder verschieben, die Audiodateien liegen in „Samples/Imported“.
 2. Im Set sind schon da: Tempo ${project.bpm} BPM, alle Spuren mit Name, Lautstärke und Pan, die Clips an ihrer Stelle (${Math.ceil(bars)} Takte), die MIDI-Noten, die Marker und die zwei Sends (A Reverb, B Delay) mit dem Hall- und Delay-Anteil aus LOOPVX.
-   - Audiospuren: ohne die LOOPVX-Effekte („dry“), deine Ableton-Plugins setzt du selbst davor. Hatte eine Spur Effekte, steht dahinter zusätzlich eine stummgeschaltete Spur „… (wet)“ mit dem Klang inklusive Effekten, Hall- und Delay-Anteil (ohne Lautstärke und Pan): zum Vergleichen oder falls du den LOOPVX-Klang behalten willst.
-   - MIDI-Spuren: mit Noten (Sequencer und Arpeggiator sind schon eingerechnet), aber ohne Instrument. Damit du es trotzdem hörst, steht direkt dahinter eine Audiospur „… (Audio)“ mit dem LOOPVX-Klang dieser Spur (Synth, Sampler, Drums, ohne Effekte). Willst du stattdessen ein Ableton-Instrument (Wavetable, Operator, Serum 2 …): Instrument auf die MIDI-Spur ziehen und die Audiospur „(Audio)“ stummschalten.
-   - Sampler: das Sample liegt in „Samples/Sampler“. Ziehe es auf die MIDI-Spur, dann macht Live einen Simpler daraus (Grundton und Einstellungen stehen in „Projekt-Info.txt“).
+   - Effekte: EQ, Compressor, Saturator, Echo, Reverb, Filter und Utility aus LOOPVX sind im Set schon Live-Geräte (EQ Eight, Compressor, Saturator, Echo, Reverb, Auto Filter, Utility) mit den Reglern aus LOOPVX, auch auf dem Master. Was Live so nicht hat (Transient Shaper, Kickstart, ShaperBox, Chorus, Limiter), steht in „Projekt-Info.txt“ mit dem Gerät, das du selbst einsetzen kannst.
+   - Audiospuren: die Audiodatei ohne LOOPVX-Effekte („dry“), die Effekte als Live-Geräte dahinter. Hatte eine Spur Effekte, steht dahinter zusätzlich eine stummgeschaltete Spur „… (wet)“ mit dem Klang inklusive Effekten, Hall- und Delay-Anteil (ohne Lautstärke und Pan): zum Vergleichen oder falls du den LOOPVX-Klang behalten willst.
+   - Sampler-Spuren: die MIDI-Spur spielt einen Simpler mit dem Sample aus „Samples/Sampler“ (Grundton, Tune, Lautstärke, One-Shot, Hüllkurve und Filter aus LOOPVX), die Effekte dahinter. Die Audiospur „… (Audio)“ dahinter ist zum Vergleichen da und ausgeschaltet.
+   - Andere MIDI-Spuren (Synth, Drums): mit Noten (Sequencer und Arpeggiator sind schon eingerechnet), aber ohne Instrument, denn den LOOPVX-Synth gibt es in Live nicht. Damit du es hörst, steht direkt dahinter eine Audiospur „… (Audio)“ mit dem LOOPVX-Klang dieser Spur und den Effekten als Live-Geräte. Willst du stattdessen ein Ableton-Instrument (Wavetable, Operator, Serum 2 …): Instrument auf die MIDI-Spur ziehen und die Audiospur „(Audio)“ ausschalten.
 3. „Referenz Mixdown.wav“ ist der fertige Mix aus LOOPVX mit allen Effekten, zum Vergleichen (nicht im Set).
-4. „Projekt-Info.txt“ listet pro Spur Instrument und Effekte aus LOOPVX mit dem passenden Live-Gerät. Automation wird nicht übertragen.
+4. „Projekt-Info.txt“ listet pro Spur Instrument und Effekte aus LOOPVX: was im Set schon übersetzt ist und was nicht. Automation, DJ-Filter, Drive und Pump werden nicht übertragen (sie stecken in der Wet-Version).
 
 Falls Live das Set nicht öffnet oder Dateien als fehlend meldet: die Audiodateien liegen in „Samples/Imported“ und die MIDI-Dateien in „MIDI“. Ziehe sie bei Takt 1 in ein neues Set auf ${project.bpm} BPM (die Audiodateien sind schon auf dieses Tempo gedehnt).
 `;

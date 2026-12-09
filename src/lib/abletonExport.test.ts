@@ -1,6 +1,6 @@
 import { DEFAULT_SEQ } from '../audio/notefx';
 import type { Clip, Project, Track } from '../types';
-import { hasEffects, wetProject, noteName, samplerFileName, samplerSample, clipNotes, exportableTracks, instrumentText, liveColor, midiTrackNotes, projectInfoText, readmeText, trackEffectHints, trackFileName, wavInfo } from './abletonExport';
+import { hasEffects, wetProject, noteName, samplerFileName, samplerSample, clipNotes, exportableTracks, instrumentText, liveColor, midiTrackNotes, projectInfoText, readmeText, trackEffectHints, trackFileName, wavInfo, audioFileInfo } from './abletonExport';
 import { encodeWav } from '../audio/wav';
 import { defaultNotes, setTask } from './sessionNotes';
 
@@ -57,7 +57,8 @@ describe('ableton export', () => {
     const t = track({ name: 'Bass', volume: 0.5, fx: { pan: -0.5, drive: 0.4, reverb: 0.2 }, devices: [{ id: 'd', type: 'comp', on: true, params: {} }, { id: 'e', type: 'kickstart', on: false, params: {} }] });
     const hints = trackEffectHints(t);
     expect(hints.join('\n')).toContain('Saturator');
-    expect(hints.join('\n')).toContain('Compressor → Compressor');
+    expect(hints.join('\n')).toContain('Compressor → im Set als Compressor, Regler übernommen');
+    expect(hints.join('\n')).toMatch(/Kickstart \(aus\) → nicht übersetzt, selbst einsetzen: Kickstart 2/);
     expect(hints.join('\n')).toMatch(/Kickstart.*\(aus\)/);
     const info = projectInfoText(project([t]), [], [{ track: t, file: '01 Bass.wav' }], ['Spur „X“: Audio fehlt']);
     expect(info).toContain('Spur „X“: Audio fehlt');
@@ -84,6 +85,7 @@ describe('ableton export', () => {
     const sampler = track({ synth: { wave: 'sample', sampleId: 's9', sampleRoot: 62, tune: -20, oneShot: true, cutoff: 1, resonance: 0 } as Track['synth'] });
     expect(instrumentText(sampler, smp)).toContain('Samples/Sampler/Vocal Chop 3.mp3');
     expect(instrumentText(sampler, smp)).toContain('Grundton D3, -20 Cent, One-Shot');
+    expect(instrumentText(sampler, smp, true)).toContain('im Set als Simpler');
     expect(samplerSample(sampler, smp)?.id).toBe('s9');
     expect(samplerSample(track({ synth: { wave: 'sawtooth', cutoff: 1, resonance: 0 } as Track['synth'] }), smp)).toBeUndefined();
     expect(noteName(60)).toBe('C3');
@@ -113,6 +115,16 @@ describe('ableton export', () => {
     expect(clipNotes(t, t.clips[0])).toEqual([{ pitch: 60, start: 0.5, length: 0.5, velocity: 1 }]);
     const wav = new Uint8Array(encodeWav({ sampleRate: 44100, channels: [new Float32Array(1000), new Float32Array(1000)] }));
     expect(wavInfo(wav)).toEqual({ frames: 1000, sampleRate: 44100 });
+    expect(audioFileInfo(wav)).toEqual({ frames: 1000, sampleRate: 44100 });
     expect(new Set([0, 1, 2, 3, 4].map(liveColor)).size).toBe(5);
+  });
+
+  it('reads frames and rate of a WAV with extra chunks, and estimates other files', () => {
+    const fmt = [0x66, 0x6d, 0x74, 0x20, 16, 0, 0, 0, 1, 0, 2, 0, 0x80, 0xbb, 0, 0, 0, 0, 0, 0, 4, 0, 16, 0];
+    const extra = [0x4c, 0x49, 0x53, 0x54, 3, 0, 0, 0, 1, 2, 3, 0]; // a LIST chunk of odd size, padded
+    const data = [0x64, 0x61, 0x74, 0x61, 40, 0, 0, 0, ...new Array(40).fill(0)];
+    const wav = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, ...fmt, ...extra, ...data]);
+    expect(audioFileInfo(wav)).toEqual({ frames: 10, sampleRate: 48000 });
+    expect(audioFileInfo(new Uint8Array([0xff, 0xfb, 0, 0]), 2)).toEqual({ frames: 88200, sampleRate: 44100 });
   });
 });

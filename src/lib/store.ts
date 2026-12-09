@@ -6,6 +6,7 @@ import type { Project, Sample } from '../types';
 import { History } from './history';
 import { withNameKeys } from './libraryFilter';
 import { createProject, invalidateFrozen, isProject, repairProject } from './project';
+import { migrateVocalChains } from './vocalFx';
 import { clampUiScale } from './uiScale';
 import { DEFAULT_CC_MAP, cleanCcMap, type CcMap, type CcTarget } from './midiIn';
 import type { MidiPort } from '../audio/midiOutMath';
@@ -325,12 +326,15 @@ export async function flushSave() {
   await persist(state.project);
 }
 
+/** Repair, then tag a Techno-Vocal-FX chain that was saved before the tag existed. */
+const prepareProject = (loaded: Project): Project => migrateVocalChains(repairProject(loaded));
+
 /**
  * Swap in a newer copy of the open project (synced from another device) without closing panels.
  * Undo steps belonged to the old copy, so they go.
  */
 export function replaceOpenProject(loaded: Project) {
-  const project = repairProject(loaded);
+  const project = prepareProject(loaded);
   history.clear();
   syncHistory();
   const clipIds = new Set(project.tracks.flatMap((t) => t.clips.map((c) => c.id)));
@@ -345,7 +349,7 @@ export function replaceOpenProject(loaded: Project) {
 }
 
 export async function openProject(loaded: Project) {
-  const project = repairProject(loaded);
+  const project = prepareProject(loaded);
   engine.stop();
   history.clear();
   syncHistory();
@@ -493,7 +497,7 @@ export async function boot() {
   const valid = projects.filter(isProject);
   if (valid.length < projects.length) toast(`${projects.length - valid.length} beschädigte(s) Projekt(e) übersprungen.`, 'error');
   const last = lastId === START_BLANK ? undefined : (valid.find((p) => p.id === lastId) ?? valid[0]);
-  if (last) setState({ project: repairProject(last) });
+  if (last) setState({ project: prepareProject(last) });
   setState({ ready: true, selectedTrackId: getState().project.tracks[0]?.id ?? null });
   engine.syncMixer(getState().project);
 }

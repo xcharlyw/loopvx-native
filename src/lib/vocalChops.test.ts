@@ -1,7 +1,9 @@
 import { chopClip } from './vocalChops';
-import { VOCAL_CHAIN_FULL, VOCAL_FX_TAG, hasVocalChain, VOCAL_CHAIN, vocalChainFits, withVocalChain } from './vocalFx';
+import { VOCAL_CHAIN_FULL, VOCAL_FX_TAG, hasVocalChain, migrateVocalChains, VOCAL_CHAIN, vocalChainFits, withVocalChain } from './vocalFx';
+import { withPresetDevices } from '../audio/presets';
 import { DEVICE_DEFS, MAX_DEVICES } from '../audio/devices';
-import type { Clip, Track } from '../types';
+import { createProject } from './project';
+import type { Clip, Device, Track } from '../types';
 
 const clip = (patch: Partial<Clip> = {}): Clip => ({ id: 'c', sampleId: 's', start: 8, length: 8, offset: 1, gainDb: -2, pitch: 3, ...patch });
 
@@ -86,5 +88,48 @@ describe('vocal chain', () => {
     expect(hasVocalChain(off)).toBe(false);
     expect(off.devices).toEqual([sound, own]);
     expect(withVocalChain(off, false)).toBe(off);
+  });
+  it('treats an untagged chain from before the tag as active and removes it', () => {
+    const legacy: Device[] = VOCAL_CHAIN.map((d, i) => ({ id: `v${i}`, type: d.type, on: true, params: { ...d.params }, preset: true }));
+    legacy[0] = { ...legacy[0], params: { ...legacy[0].params, hp: 180 } };
+    const own = { id: 'own', type: 'limiter' as const, on: true, params: {} };
+    const base = track([...legacy, own]);
+    expect(legacy.every((d) => d.tag === undefined)).toBe(true);
+    expect(hasVocalChain(base)).toBe(true);
+    expect(vocalChainFits(base)).toBe(true);
+    const off = withVocalChain(base, false);
+    expect(hasVocalChain(off)).toBe(false);
+    expect(off.devices).toEqual([own]);
+    const tagged = withVocalChain(base, true);
+    expect(tagged.devices).toHaveLength(legacy.length + 1);
+    expect(tagged.devices!.slice(0, legacy.length).every((d) => d.tag === VOCAL_FX_TAG && d.id.startsWith('v'))).toBe(true);
+    const again = withVocalChain(tagged, true);
+    expect(again).toBe(tagged);
+    const stranger = track([{ id: 's', type: 'sat' as const, on: true, params: {}, preset: true }, ...legacy.slice(1)]);
+    expect(hasVocalChain(stranger)).toBe(false);
+  });
+  it('tags the old chain when a project is opened and keeps it when a new sound loads', () => {
+    const legacy: Device[] = VOCAL_CHAIN.map((d, i) => ({ id: `v${i}`, type: d.type, on: true, params: { ...d.params }, preset: true }));
+    const sound = { id: 'sound', type: 'chorus' as const, on: true, params: { mix: 0.2 }, preset: true };
+    const own = { id: 'own', type: 'limiter' as const, on: true, params: {} };
+    const project = createProject();
+    const withLegacy = { ...project, tracks: project.tracks.map((t, i) => (i === 0 ? { ...t, devices: [...legacy, sound, own] } : t)) };
+    const migrated = migrateVocalChains(withLegacy);
+    expect(migrated).not.toBe(withLegacy);
+    expect(migrated.tracks[0].devices!.slice(0, legacy.length).every((d) => d.tag === VOCAL_FX_TAG)).toBe(true);
+    expect(migrated.tracks[0].devices!.slice(legacy.length)).toEqual([sound, own]);
+    expect(migrateVocalChains(project)).toBe(project);
+    const raw = withPresetDevices([...legacy, sound, own], [{ type: 'filter', params: { cutoff: 2000 } }]);
+    expect(raw!.filter((d) => d.tag === VOCAL_FX_TAG).map((d) => d.id)).toEqual(legacy.map((d) => d.id));
+    expect(raw!.some((d) => d.id === 'sound')).toBe(false);
+    const next = withPresetDevices(migrated.tracks[0].devices, [{ type: 'filter', params: { cutoff: 2000 } }]);
+    expect(next!.filter((d) => d.tag === VOCAL_FX_TAG).map((d) => d.id)).toEqual(legacy.map((d) => d.id));
+    expect(next!.some((d) => d.id === 'sound')).toBe(false);
+    expect(next!.some((d) => d.type === 'filter' && d.preset && d.tag === undefined)).toBe(true);
+    expect(next!.filter((d) => !d.preset).map((d) => d.id)).toEqual(['own']);
+    const fresh = withVocalChain(track([own]), true);
+    const kept = withPresetDevices(fresh.devices, [{ type: 'chorus', params: {} }]);
+    expect(kept!.filter((d) => d.tag === VOCAL_FX_TAG)).toHaveLength(VOCAL_CHAIN.length);
+    expect(kept!.at(-1)).toEqual(own);
   });
 });

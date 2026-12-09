@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { C, font } from '../constants/theme';
@@ -19,10 +19,14 @@ import {
 } from '../lib/community';
 import { CATEGORY_COLORS, CATEGORY_LABELS } from '../lib/project';
 import {
+  COMMUNITY_PAGE,
+  COMMUNITY_POLL_PAGES,
   VISIBILITY_LABELS,
   communitySampleId,
   emptySharedText,
   inSamplesTab,
+  mergeRefreshed,
+  mergeSharedList,
   reactionSummary,
   MAX_COMMENT,
   shareDoneText,
@@ -37,6 +41,7 @@ import {
 } from '../lib/sharing';
 import { pickAvatarImage } from '../lib/avatarImage';
 import { createCollab, follow, useFriends, initSocial, nameOf, openDm, openRoom, removeAvatar, saveProfile, searchProfiles, setAvatar, unfollow, useSocial } from '../lib/social';
+import { createReloadController } from '../lib/listReload';
 import { errorText, getState, setState, toast, useStore, type CommunityTab } from '../lib/store';
 import { signIn, useSession } from '../lib/supabase';
 import type { CommunitySample, Profile, SampleCategory, SampleVisibility } from '../types';
@@ -282,30 +287,46 @@ function SamplesTab({ me }: { me: string }) {
   useSocial((st) => st.profiles); // re-render when author names arrive
   const friends = useFriends();
   const followingCount = useSocial((st) => st.following.length);
-  const [loading, setLoading] = useState(false);
+  const reloads = useRef(createReloadController()).current;
+  const loading = useSyncExternalStore(reloads.subscribe, reloads.getLoading, reloads.getLoading);
 
   // A friend's new share used to appear only after closing and reopening the panel (issue #93): reload while the tab is open.
   const [feedback, setFeedback] = useState<SampleFeedback>({ reactions: [], comments: [] });
   const playingId = useEngine(() => previewingShared());
 
-  const reloadFeedback = (list: CommunitySample[]) =>
-    loadFeedback(list.filter(inSamplesTab).map((x) => x.id))
-      .then(setFeedback)
-      .catch((e) => console.warn('could not load reactions/comments', e));
-  const reload = (quiet = false) => {
-    if (!quiet) setLoading(true);
-    return listSharedSamples()
-      .then((list) => {
-        setItems(list);
-        void reloadFeedback(list);
+  const reloadFeedback = (list: CommunitySample[], merge = false) => {
+    const ids = list.filter(inSamplesTab).map((x) => x.id);
+    return loadFeedback(ids)
+      .then((next) => {
+        if (!merge) {
+          setFeedback(next);
+          return;
+        }
+        const refreshed = new Set(ids);
+        setFeedback((cur) => ({
+          reactions: mergeRefreshed(cur.reactions, next.reactions, (r) => r.sample_id, refreshed),
+          comments: mergeRefreshed(cur.comments, next.comments, (c) => c.sampleId, refreshed),
+        }));
       })
-      .catch((e) => {
-        if (quiet) return;
+      .catch((e) => console.warn('could not load reactions/comments', e));
+  };
+  // Only the latest call publishes or clears the spinner: a 30 s poll must not end a manual refresh early, and a slow answer must not overwrite a newer list.
+  // The poll refetches the first page and merges it; a manual refresh still reads every page.
+  const reload = (quiet = false) =>
+    reloads.run(
+      quiet,
+      () => listSharedSamples(quiet ? { maxPages: COMMUNITY_POLL_PAGES } : {}),
+      (list) => {
+        const pages = COMMUNITY_PAGE * COMMUNITY_POLL_PAGES;
+        const replace = !quiet || list.length < pages;
+        setItems((cur) => (replace ? list : mergeSharedList(cur, list, pages)));
+        void reloadFeedback(list, !replace);
+      },
+      (e) => {
         setItems((cur) => cur ?? []);
         toast(errorText(e), 'error');
-      })
-      .finally(() => setLoading(false));
-  };
+      },
+    );
   useEffect(() => {
     void reload();
     const timer = setInterval(() => void reload(true), 30000);

@@ -252,6 +252,11 @@ export interface Device {
   params: Record<string, number>;
   /** Came with the instrument's sound preset (its FX section): loading another sound replaces it, the user's own devices stay. */
   preset?: boolean;
+  /**
+   * Set only by a feature that owns these devices. `vocal-fx` is the Techno-Vocal-FX toggle: it adds and removes
+   * just those, and leaves every other device (including other preset devices) where it is.
+   */
+  tag?: 'vocal-fx';
 }
 
 export interface Clip {

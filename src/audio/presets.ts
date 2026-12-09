@@ -1,3 +1,4 @@
+import { devicesKeptOnSoundChange } from '../lib/vocalFx';
 import { DEFAULT_SYNTH, uid } from '../lib/project';
 import type { Device, DeviceType, SynthSettings, Track, TrackFx } from '../types';
 import { MAX_DEVICES } from './devices';
@@ -7,7 +8,7 @@ import { KICKBUILDER_PRESET, KICK_PRESET, KIT909_PRESET, NOISE_PRESET, SAMPLER_P
 // A preset sets the whole instrument (so nothing of the previous sound lingers) and the "sound" effects
 // of the track (drive, reverb, delay, pump); the DJ filter and pan stay as the user left them. A preset can also bring its own effects
 // (`devices`, like the FX page of a plugin synth): they sit at the front of the track's device chain, marked `preset`, and the next sound
-// replaces them; devices the user added stay.
+// replaces them; devices the user added stay, and so does a Techno-Vocal-FX chain.
 
 export type PresetCategory = 'Hard Techno' | 'Bass' | 'Lead' | 'Pad' | 'Pluck & Stab' | 'Drums';
 export const PRESET_CATEGORIES: PresetCategory[] = ['Hard Techno', 'Bass', 'Lead', 'Pad', 'Pluck & Stab', 'Drums'];
@@ -910,12 +911,12 @@ export function applyInstrument(track: Track, synth: SynthSettings, fx: SoundPre
 
 /**
  * The device chain after a new sound: the previous sound's effects go, the new ones come in front of the user's own devices (as many as
- * fit next to them: the user's devices are never pushed out).
+ * fit next to them: the user's devices are never pushed out). The Techno-Vocal-FX chain stays; it belongs to that toggle, not to the sound.
  */
 export function withPresetDevices(current: Device[] | undefined, devices: PresetDevice[]): Device[] | undefined {
-  const own = (current ?? []).filter((d) => !d.preset);
-  const added: Device[] = devices.slice(0, Math.max(0, MAX_DEVICES - own.length)).map((d) => ({ id: uid(), type: d.type, on: true, params: { ...d.params }, preset: true }));
-  const out = [...added, ...own];
+  const kept = devicesKeptOnSoundChange(current);
+  const added: Device[] = devices.slice(0, Math.max(0, MAX_DEVICES - kept.length)).map((d) => ({ id: uid(), type: d.type, on: true, params: { ...d.params }, preset: true }));
+  const out = [...added, ...kept];
   return out.length || current ? out : undefined;
 }
 

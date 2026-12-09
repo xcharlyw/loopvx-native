@@ -12,7 +12,7 @@ import { C, font } from '../constants/theme';
 import { createMidiClipOnTrack, deleteSelectedTrack, duplicateSelectedTrack, freezeSelectedTrack, importMidiToTrack, unfreezeSelectedTrack } from '../lib/actions';
 import { MAX_TRACK_NAME, TRACK_COLORS, groupMembers, groupOf, groupTracks, mapTrack, moveTrack, renameTrack, setTrackGroup, setTrackKind, trackKind, trackSynth, ungroup } from '../lib/project';
 import { getState, setState, toast, updateProject, useStore } from '../lib/store';
-import { hasVocalChain, withVocalChain } from '../lib/vocalFx';
+import { VOCAL_CHAIN_FULL, hasVocalChain, vocalChainFits, withVocalChain } from '../lib/vocalFx';
 import type { Track, TrackFx } from '../types';
 import { confirmDestructive } from './confirm';
 import { Trash } from './icons';
@@ -434,7 +434,19 @@ const s = StyleSheet.create({
 export function VocalFxChip({ track, compact }: { track: Track; compact?: boolean }) {
   const on = hasVocalChain(track);
   const toggle = () => {
-    updateProject((p) => mapTrack(p, track.id, (t) => withVocalChain(t, !on)), { reschedule: false });
+    if (!on && !vocalChainFits(track)) {
+      toast(VOCAL_CHAIN_FULL);
+      return;
+    }
+    updateProject((p) => {
+      let unchanged = true;
+      const next = mapTrack(p, track.id, (t) => {
+        const updated = withVocalChain(t, !on);
+        unchanged = updated === t;
+        return updated;
+      });
+      return unchanged ? p : next;
+    }, { reschedule: false });
     toast(on ? 'Techno-Vocal-FX entfernt.' : `Techno-Vocal-FX auf „${track.name}“: EQ, Kompressor, Wärme, Echo 1/8 punktiert, Plate (in den Geräten einstellbar).`);
   };
   return (

@@ -1,4 +1,5 @@
-import { keepNamedSamples, keyFromPrompt, normalizeKey, parsePlan, planSections, userSearchWords } from './arrangePlan';
+import { asPlanSections, keepNamedSamples, keyFromPrompt, normalizeKey, nudgeSection, parsePlan, planSections, toggleSectionMute, userSearchWords } from './arrangePlan';
+import { SCHRANZ_BUILD_SECTIONS, sectionsForGenre } from './trackBuild';
 
 describe('arrange plan', () => {
   it('normalizes keys', () => {
@@ -33,7 +34,7 @@ describe('arrange plan', () => {
     expect(plan.sections).toEqual([
       { type: 'intro', bars: 16, name: 'Start' },
       { type: 'drop', bars: 32, mute: ['pad'] },
-      { type: 'break', bars: 4 },
+      { type: 'break', bars: 8 },
       { type: 'drop', bars: 64 },
     ]);
     expect(plan.styles).toEqual({ bass: 'acid', drums: 'kit-rolling' });
@@ -52,6 +53,43 @@ describe('arrange plan', () => {
     expect(long.addRoles).toEqual([]);
     expect(long.automation).toBe(false);
     expect(parsePlan({ sections: [{ type: 'drop', bars: 8 }], addRoles: ['pad'], automation: true })).toMatchObject({ addRoles: ['pad'], automation: false });
+  });
+
+  it('snaps every section to a multiple of 8', () => {
+    const plan = parsePlan({
+      sections: [
+        { type: 'intro', bars: 12 },
+        { type: 'drop', bars: 20 },
+        { type: 'break', bars: 4 },
+        { type: 'outro', bars: 10 },
+      ],
+    })!;
+    expect(plan.sections.map((s) => s.bars)).toEqual([16, 24, 8, 8]);
+    expect(plan.sections.every((s) => s.bars % 8 === 0)).toBe(true);
+  });
+
+  it('a tune without a usable structure falls back to the genre: Schranz is not the hard-techno template', () => {
+    const hard = parsePlan({ scope: 'track', sections: [], build: { genre: 'hard-techno' } })!;
+    const schranz = parsePlan({ scope: 'track', sections: [{ type: 'intro', bars: 4 }], build: { genre: 'schranz' } })!;
+    expect(hard.sections.map((s) => s.bars)).toEqual(sectionsForGenre('hard-techno').map((s) => s.bars));
+    expect(schranz.sections.map((s) => [s.type, s.bars])).toEqual(SCHRANZ_BUILD_SECTIONS.map((s) => [s.type, s.bars]));
+    expect(schranz.sections.every((s) => s.bars % 8 === 0)).toBe(true);
+    schranz.sections[0].mute?.push('kickLoop');
+    expect(SCHRANZ_BUILD_SECTIONS[0].mute).not.toContain('kickLoop');
+  });
+
+  it('nudges a section by 8 bars and toggles one role, as data for one apply', () => {
+    const start = [{ type: 'drop' as const, bars: 32, mute: ['pad' as const] }, { type: 'outro' as const, bars: 16 }];
+    expect(nudgeSection(start, 0, 1)[0].bars).toBe(40);
+    expect(nudgeSection(start, 1, -1)[1].bars).toBe(8);
+    expect(nudgeSection(start, 1, -1)[1].bars).not.toBe(0);
+    expect(nudgeSection([{ type: 'drop', bars: 8 }], 0, -1)).toEqual([{ type: 'drop', bars: 8 }]);
+    const muted = toggleSectionMute(start, 0, 'vocal');
+    expect(muted[0].mute).toEqual(['pad', 'vocal']);
+    expect(toggleSectionMute(muted, 0, 'pad')[0].mute).toEqual(['vocal']);
+    expect(toggleSectionMute(muted, 0, 'vocal')[0].mute).toEqual(['pad']);
+    const laid = planSections({ sections: start });
+    expect(asPlanSections(laid).map((s) => s.bars)).toEqual([32, 16]);
   });
 
   it('lays sections out and numbers repeats', () => {

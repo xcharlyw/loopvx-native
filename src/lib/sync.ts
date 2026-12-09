@@ -9,6 +9,7 @@ import { audioBytes, deleteSample, readSampleData, samplesWithAudio, storeSample
 import { planEviction } from './cachePlan';
 import { errorText, flushSave, getState, openProject, replaceOpenProject, setSamples, setState, toast } from './store';
 import { planSync, type RemoteEntry, type SyncMemory } from './syncPlan';
+import { problemsText, problemsToast } from './syncNotice';
 
 // Two-way sync of projects and samples with a "LOOPVX" folder in the user's Google Drive:
 // projects as JSON files, samples as their audio files, metadata in Drive app properties.
@@ -141,12 +142,13 @@ async function syncProjects(dir: string, memory: StoredMemory): Promise<string[]
 
 const MULTIPART_LIMIT = 4_500_000;
 
-async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced: string[]; failed: string[]; driveSizes: Map<string, number> }> {
+async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced: string[]; failed: string[]; missing: string[]; driveSizes: Map<string, number> }> {
   const local = await db.getSamples();
   const remote = remoteEntries(await childrenOf(dir), 'sid');
   const plan = planSync(local.map((s) => ({ id: s.id, updatedAt: s.updatedAt ?? s.addedAt })), remote, asPlanMemory(memory, 'samples'));
   const synced = new Set(remote.map((r) => r.id));
   const failed: string[] = [];
+  const missing: string[] = [];
 
   for (const { id, fileId } of plan.upload) {
     const sample = local.find((s) => s.id === id)!;
@@ -158,7 +160,14 @@ async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced:
         // A sample imported from Drive is copied inside Drive (no upload from the phone); anything else, or a refused copy, is uploaded.
         const copied = sample.driveId ? await copyFile(sample.driveId, meta).then(() => true, (e) => (e instanceof DriveAuthError ? Promise.reject(e) : false)) : false;
         if (!copied) {
-          const data = new Uint8Array(await readSampleData(sample));
+          // Drive is the master copy, so the device may hold only the metadata: then take the bytes from the original Drive file.
+          const bytes = await readSampleData(sample).catch(() => (sample.driveId ? download(sample.driveId).catch(() => null) : null));
+          if (!bytes || !bytes.byteLength) {
+            // Nothing this device can upload; trying again on every sync only repeated the error (issue #157).
+            missing.push(sample.name);
+            continue;
+          }
+          const data = new Uint8Array(bytes);
           const mime = AUDIO_MIME[extOf(sample.name)] ?? 'application/octet-stream';
           // Multipart uploads stop at 5 MB; a split drum part of a whole tune is far bigger, so those go up as a resumable upload.
           if (data.byteLength > MULTIPART_LIMIT) await uploadLarge({ ...meta, mimeType: mime }, data, mime);
@@ -197,8 +206,11 @@ async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced:
   if (plan.download.length || plan.deleteLocal.length) setSamples(await db.getSamples());
   // What Drive holds and how big, for the cache trim (a file uploaded in this sync is listed, with its size, next time).
   const driveSizes = new Map(remote.map((r) => [r.id, Number(r.file.size ?? -1)]));
-  return { synced: [...synced], failed, driveSizes };
+  return { synced: [...synced], failed, missing, driveSizes };
 }
+
+/** The sample problems last toasted: the same ones are not toasted on every automatic sync. */
+let lastProblems = '';
 
 async function runSync(manual: boolean) {
   if (!(await driveLinked())) {
@@ -228,9 +240,12 @@ async function runSync(manual: boolean) {
         lastSyncAt: startedAt,
       };
     });
-    setState({ sync: { state: 'idle', lastSyncAt: Date.now() } });
+    const problems = { failed: samples.failed, missing: samples.missing };
+    setState({ sync: { state: 'idle', lastSyncAt: Date.now(), warning: problemsText(problems) } });
     await trimAudioCache(samples.driveSizes).catch((e) => console.warn('could not trim the audio cache', e));
-    if (samples.failed.length) toast(`Nicht synchronisiert: ${samples.failed.slice(0, 3).join(', ')}${samples.failed.length > 3 ? ' …' : ''}`, 'error');
+    const notice = problemsToast(problems, lastProblems, manual);
+    lastProblems = notice.key;
+    if (notice.text) toast(notice.text, 'error');
   } catch (e) {
     const needsSignIn = e instanceof DriveAuthError;
     if (needsSignIn) forgetDriveToken();

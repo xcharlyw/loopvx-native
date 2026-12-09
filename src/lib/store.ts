@@ -34,6 +34,8 @@ export interface SyncStatus {
   state: 'off' | 'idle' | 'syncing' | 'error';
   lastSyncAt?: number;
   error?: string;
+  /** Samples the last sync could not upload (shown in Einstellungen, toasted once). */
+  warning?: string;
   /** The error needs a new Google sign-in (Drive access revoked or expired). */
   needsSignIn?: boolean;
 }

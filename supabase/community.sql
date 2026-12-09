@@ -428,3 +428,51 @@ begin
     execute format('grant execute on function %s to authenticated', f);
   end loop;
 end $$;
+
+-- =====================================================================
+-- Reactions (like = ❤️, emojis) and comments on shared samples (issue #156, 2026-12-09).
+-- Whoever may see a sample may react and comment; you remove your own, the sample's owner may remove any comment on it.
+-- =====================================================================
+
+create table if not exists public.sample_reactions (
+  sample_id uuid not null references public.community_samples (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  emoji text not null check (emoji in ('❤️', '🔥', '🤯', '👏', '😍')),
+  created_at timestamptz not null default now(),
+  primary key (sample_id, user_id, emoji)
+);
+create index if not exists sample_reactions_user on public.sample_reactions (user_id);
+
+alter table public.sample_reactions enable row level security;
+drop policy if exists "see reactions of visible samples" on public.sample_reactions;
+create policy "see reactions of visible samples" on public.sample_reactions for select to authenticated
+  using (public.can_see_sample(sample_id));
+drop policy if exists "react as self" on public.sample_reactions;
+create policy "react as self" on public.sample_reactions for insert to authenticated
+  with check ((select auth.uid()) = user_id and public.can_see_sample(sample_id));
+drop policy if exists "remove own reaction" on public.sample_reactions;
+create policy "remove own reaction" on public.sample_reactions for delete to authenticated using ((select auth.uid()) = user_id);
+
+create table if not exists public.sample_comments (
+  id uuid primary key default gen_random_uuid(),
+  sample_id uuid not null references public.community_samples (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 500),
+  created_at timestamptz not null default now()
+);
+create index if not exists sample_comments_sample on public.sample_comments (sample_id, created_at);
+create index if not exists sample_comments_user on public.sample_comments (user_id);
+
+alter table public.sample_comments enable row level security;
+drop policy if exists "see comments of visible samples" on public.sample_comments;
+create policy "see comments of visible samples" on public.sample_comments for select to authenticated
+  using (public.can_see_sample(sample_id));
+drop policy if exists "comment as self" on public.sample_comments;
+create policy "comment as self" on public.sample_comments for insert to authenticated
+  with check ((select auth.uid()) = user_id and public.can_see_sample(sample_id));
+drop policy if exists "remove own or received comments" on public.sample_comments;
+create policy "remove own or received comments" on public.sample_comments for delete to authenticated
+  using (
+    (select auth.uid()) = user_id
+    or exists (select 1 from public.community_samples s where s.id = sample_id and s.user_id = (select auth.uid()))
+  );

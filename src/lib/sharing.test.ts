@@ -1,6 +1,11 @@
-import type { Profile, Room, Sample } from '../types';
+import type { CommunitySample, Profile, Room, Sample } from '../types';
 import {
   audioMimeType,
+  MAX_COMMENT,
+  REACTIONS,
+  cleanComment,
+  inSamplesTab,
+  reactionSummary,
   emptySharedText,
   shareDoneText,
   shareRow,
@@ -128,5 +133,33 @@ describe('shareRow / share texts (issue #93)', () => {
     expect(emptySharedText(2, 2)).toContain('noch nichts geteilt');
     expect(emptySharedText(0, 1)).toContain('zurück folgen');
     expect(emptySharedText(0, 0)).toContain('Tab Freunde');
+  });
+});
+
+describe('reactions, comments, samples tab (issue #156)', () => {
+  it('sums reactions per emoji in a fixed order and marks mine', () => {
+    const rows = [
+      { sample_id: 's', user_id: 'a', emoji: '❤️' },
+      { sample_id: 's', user_id: 'me', emoji: '❤️' },
+      { sample_id: 's', user_id: 'a', emoji: '🔥' },
+      { sample_id: 'other', user_id: 'me', emoji: '🔥' },
+    ];
+    const sum = reactionSummary(rows, 's', 'me');
+    expect(sum.map((r) => r.emoji)).toEqual([...REACTIONS]);
+    expect(sum[0]).toEqual({ emoji: '❤️', count: 2, mine: true });
+    expect(sum[1]).toEqual({ emoji: '🔥', count: 1, mine: false });
+  });
+
+  it('cleans comments', () => {
+    expect(cleanComment('  hart   gut \n\n\n\nja ')).toBe('hart gut \n\nja');
+    expect(cleanComment('   ')).toBe('');
+    expect(cleanComment('x'.repeat(900))).toHaveLength(MAX_COMMENT);
+  });
+
+  it('keeps chat-only samples out of the samples tab', () => {
+    const c = { visibility: 'private' } as CommunitySample;
+    expect(inSamplesTab(c)).toBe(false);
+    expect(inSamplesTab({ ...c, visibility: 'friends' })).toBe(true);
+    expect(inSamplesTab({ ...c, visibility: 'public' })).toBe(true);
   });
 });

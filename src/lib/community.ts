@@ -1,11 +1,15 @@
 // Shared samples: upload to the `community` bucket, list what friends/everyone shared, import into the library.
+import type { AudioBuffer } from 'react-native-audio-api';
 import type { CommunitySample, Sample, SampleVisibility } from '../types';
 import { uid } from './project';
-import { storeSampleAudio } from './samples';
+import { engine } from '../audio/engine';
+import { previewSource, storeSampleAudio } from './samples';
 import { sampleData } from './sync';
 import {
   MAX_SHARE_BYTES,
   audioMimeType,
+  cleanComment,
+  communitySampleId,
   communityStoragePath,
   communityToSample,
   fileExtension,
@@ -13,6 +17,9 @@ import {
   shareRow,
   socialErrorMessage,
   type CommunityRow,
+  type Reaction,
+  type ReactionRow,
+  type SampleComment,
 } from './sharing';
 import { loadProfiles, nameOf } from './social';
 import { getState, setSamples } from './store';
@@ -83,4 +90,86 @@ export async function deleteSharedSample(c: CommunitySample): Promise<void> {
   const { error } = await supabase().from('community_samples').delete().eq('id', c.id);
   if (error) fail(error);
   await supabase().storage.from(BUCKET).remove([c.storagePath]);
+}
+
+// ---------------- audition, reactions and comments (issue #156) ----------------
+
+const previews = new Map<string, AudioBuffer>();
+let previewingId: string | null = null;
+
+/** The shared sample being auditioned (null when nothing or something else plays). */
+export function previewingShared(): string | null {
+  return previewingId && engine.isPreviewing() ? previewingId : null;
+}
+
+/** Play a shared sample at the project tempo without importing it; a second tap on the same one stops it. */
+export async function togglePreviewShared(c: CommunitySample): Promise<void> {
+  if (previewingShared() === c.id) {
+    engine.stopPreview();
+    previewingId = null;
+    return;
+  }
+  const bpm = getState().project.bpm;
+  const own = getState().samples.find((s) => s.id === communitySampleId(c.id));
+  previewingId = c.id;
+  if (own) return engine.preview(own, bpm);
+  let buffer = previews.get(c.id);
+  if (!buffer) {
+    const { data, error } = await supabase().storage.from(BUCKET).download(c.storagePath);
+    if (error || !data) fail(error ?? { message: 'Download fehlgeschlagen' });
+    const ext = fileExtension(c.storagePath) || 'wav';
+    buffer = await engine.decodePreview(await previewSource(`community-${c.id}`, await data.arrayBuffer(), ext));
+    if (previews.size >= 12) previews.delete(previews.keys().next().value as string);
+    previews.set(c.id, buffer);
+  }
+  await engine.startPreview(buffer, c.bpm, bpm);
+}
+
+export interface SampleFeedback {
+  reactions: ReactionRow[];
+  comments: SampleComment[];
+}
+
+/** Reactions and comments of the listed samples (the database only returns those of samples you may see). */
+export async function loadFeedback(ids: string[]): Promise<SampleFeedback> {
+  if (!ids.length) return { reactions: [], comments: [] };
+  const [r, c] = await Promise.all([
+    supabase().from('sample_reactions').select('sample_id, user_id, emoji').in('sample_id', ids),
+    supabase().from('sample_comments').select('id, sample_id, user_id, body, created_at').in('sample_id', ids).order('created_at').limit(500),
+  ]);
+  if (r.error) fail(r.error);
+  if (c.error) fail(c.error);
+  const comments = ((c.data ?? []) as { id: string; sample_id: string; user_id: string; body: string; created_at: string }[]).map((x) => ({
+    id: x.id,
+    sampleId: x.sample_id,
+    userId: x.user_id,
+    body: x.body,
+    createdAt: Date.parse(x.created_at),
+  }));
+  await loadProfiles(comments.map((x) => x.userId));
+  return { reactions: (r.data ?? []) as ReactionRow[], comments };
+}
+
+export async function setReaction(sampleId: string, emoji: Reaction, on: boolean): Promise<void> {
+  const session = await getSession();
+  if (!session) throw new Error('Bitte zuerst anmelden');
+  const table = supabase().from('sample_reactions');
+  const { error } = on
+    ? await table.insert({ sample_id: sampleId, user_id: session.user.id, emoji })
+    : await table.delete().eq('sample_id', sampleId).eq('user_id', session.user.id).eq('emoji', emoji);
+  if (error && !/duplicate key/i.test(error.message)) fail(error);
+}
+
+export async function addComment(sampleId: string, text: string): Promise<void> {
+  const session = await getSession();
+  if (!session) throw new Error('Bitte zuerst anmelden');
+  const body = cleanComment(text);
+  if (!body) return;
+  const { error } = await supabase().from('sample_comments').insert({ sample_id: sampleId, user_id: session.user.id, body });
+  if (error) fail(error);
+}
+
+export async function deleteComment(id: string): Promise<void> {
+  const { error } = await supabase().from('sample_comments').delete().eq('id', id);
+  if (error) fail(error);
 }

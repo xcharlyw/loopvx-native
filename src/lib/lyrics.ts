@@ -5,8 +5,8 @@ import { improveLengthWarning } from './improveText';
 import { vocalStyleText } from './styleProfile';
 import { activeProfile } from './styleRun';
 
-export { commitImproved, improveLengthWarning, undoAfterEdit, undoAfterImprove, undoDrop, undoRestore } from './improveText';
-export type { CommitResult, LyricUndo } from './improveText';
+export { commitImproved, improveLengthWarning, prepareTake, shorterVersionWarning, undoAfterEdit, undoAfterImprove, undoDrop, undoRestore } from './improveText';
+export type { CommitResult, LyricUndo, TakeResult } from './improveText';
 
 export type Genre = 'techno' | 'hard-techno' | 'schranz' | 'melodic-techno' | 'tech-house' | 'house' | 'trance';
 export const GENRES: { id: Genre; label: string }[] = [

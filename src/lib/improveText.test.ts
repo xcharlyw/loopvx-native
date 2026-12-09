@@ -4,6 +4,8 @@ import {
   MAX_IMPROVE_LINES,
   commitImproved,
   improveLengthWarning,
+  prepareTake,
+  shorterVersionWarning,
   undoAfterEdit,
   undoAfterImprove,
   undoDrop,
@@ -91,7 +93,44 @@ describe('improve length', () => {
     const line = 'W'.repeat(MAX_IMPROVE_LINE + 20);
     const applied = commitImproved(`kurz\n${line}`, ['Kurz', line]);
     expect(applied).toEqual({ ok: true, text: `Kurz\n${line}` });
-    const tighter = commitImproved('a\nb\nc\nd', ['A', 'B']);
-    expect(tighter).toEqual({ ok: true, text: 'A\nB' });
+  });
+});
+
+describe('shorter version needs a confirm', () => {
+  const four = 'a\nb\nc\nd';
+
+  it('warns in German when the version keeps under 75% of the lines, and does not replace until confirmed', () => {
+    const warning = shorterVersionWarning(four, ['A', 'B']);
+    expect(warning).toMatch(/2 von 4 Zeilen/);
+    expect(warning).toMatch(/Ende fehlt vielleicht/);
+    expect(warning).toMatch(/Trotzdem übernehmen/);
+    const held = prepareTake(four, ['A', 'B']);
+    expect(held).toMatchObject({ ok: false, confirm: true });
+    if (!held.ok) expect(held.warning).toBe(warning);
+    expect(prepareTake(four, ['A', 'B'], true)).toEqual({ ok: true, text: 'A\nB' });
+  });
+
+  it('lets a small tighten and a full-length rewrite through without a confirm', () => {
+    expect(shorterVersionWarning(four, ['A', 'B', 'C'])).toBeNull();
+    expect(prepareTake(four, ['A', 'B', 'C'])).toEqual({ ok: true, text: 'A\nB\nC' });
+    const eight = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    expect(shorterVersionWarning(eight.join('\n'), eight.slice(0, 6).map((l) => l.toUpperCase()))).toBeNull();
+    expect(prepareTake(eight.join('\n'), ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'])).toEqual({ ok: true, text: 'A\nB\nC\nD\nE\nF\nG\nH' });
+  });
+
+  it('warns when a section is gone, even if most lines are still there', () => {
+    const src = ['Strophe eins', 'Strophe zwei', 'Strophe drei', 'Strophe vier', '', 'Hook eins', 'Hook zwei', 'Hook drei', 'Hook vier'].join('\n');
+    const kept = ['Strophe eins', 'Strophe zwei', 'Strophe drei', 'Hook eins', 'Hook zwei', 'Hook drei'];
+    const warning = shorterVersionWarning(src, kept);
+    expect(warning).toMatch(/6 von 8 Zeilen, 1 von 2 Teilen/);
+    expect(prepareTake(src, kept).ok).toBe(false);
+    expect(prepareTake(src, ['S1', 'S2', 'S3', 'S4', '', 'H1', 'H2', 'H3', 'H4']).ok).toBe(true);
+  });
+
+  it('a too-long song is still a hard refusal, not a confirm', () => {
+    const song = Array.from({ length: 70 }, (_, i) => `Zeile ${i + 1}`).join('\n');
+    const held = prepareTake(song, ['nur', 'der Anfang']);
+    expect(held).toMatchObject({ ok: false, confirm: false });
+    if (!held.ok) expect(held.warning).toMatch(/Text zu lang/);
   });
 });

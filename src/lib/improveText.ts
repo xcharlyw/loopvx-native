@@ -75,7 +75,50 @@ export function undoRestore(state: LyricUndo): LyricUndo {
   return { lyrics: state.snapshot, snapshot: null };
 }
 
+/**
+ * Under this share of the source's non-blank lines, a version is clearly shorter
+ * (the model dropped the end), not just a tighter line. 4 lines → 3 stays, 4 → 2 does not.
+ */
+export const SHORT_LINE_RATIO = 0.75;
+
+/** Blank lines split a song into parts (Strophe, Hook, Outro). */
+export function sectionCount(lines: string[]): number {
+  let n = 0;
+  let open = false;
+  for (const line of lines) {
+    if (line.trim()) {
+      if (!open) n += 1;
+      open = true;
+    } else open = false;
+  }
+  return n;
+}
+
+/**
+ * German warning when a version dropped a real part of the song: under 75% of the
+ * non-blank lines (once the source has 4 or more), or fewer sections than the source.
+ * null when the version only tightened the wording. The field must stay until the user confirms.
+ */
+export function shorterVersionWarning(original: string, lines: string[]): string | null {
+  const src = normalizeLyrics(original);
+  if (!src) return null;
+  const srcLines = src.split('\n');
+  const kept = lines.map((l) => l.trim());
+  const srcN = srcLines.filter((l) => l.trim()).length;
+  const keptN = kept.filter(Boolean).length;
+  const srcParts = sectionCount(srcLines);
+  const keptParts = sectionCount(kept);
+  const fewLines = srcN >= 4 && keptN < srcN * SHORT_LINE_RATIO;
+  const fewParts = srcParts >= 2 && keptParts < srcParts;
+  if (!fewLines && !fewParts) return null;
+  const detail = srcParts >= 2 && keptParts !== srcParts ? `${keptN} von ${srcN} Zeilen, ${keptParts} von ${srcParts} Teilen` : `${keptN} von ${srcN} Zeilen`;
+  return `Kürzer als dein Text (${detail}). Das Ende fehlt vielleicht. Erst „Trotzdem übernehmen“ ersetzt deinen Text.`;
+}
+
 export type CommitResult = { ok: true; text: string } | { ok: false; warning: string };
+
+/** A hard refusal (`confirm: false`) or a shorter version that may replace the field only after the user confirms. */
+export type TakeResult = { ok: true; text: string } | { ok: false; warning: string; confirm: boolean };
 
 const CUT_WARNING = 'Die Verbesserung ist kürzer als dein Text und würde das Ende abschneiden. Der Text bleibt unverändert.';
 
@@ -97,4 +140,16 @@ export function commitImproved(original: string, lines: string[]): CommitResult 
   });
   if (lostLineEnd) return { ok: false, warning: CUT_WARNING };
   return { ok: true, text: kept.join('\n') };
+}
+
+/**
+ * What "Übernehmen" and the Vocals chip may do. A cut or an over-long source never replaces
+ * the field. A clearly shorter version does not either, until `confirmed` (the second tap).
+ */
+export function prepareTake(original: string, lines: string[], confirmed = false): TakeResult {
+  const committed = commitImproved(original, lines);
+  if (!committed.ok) return { ok: false, warning: committed.warning, confirm: false };
+  const short = shorterVersionWarning(original, lines);
+  if (short && !confirmed) return { ok: false, warning: short, confirm: true };
+  return { ok: true, text: committed.text };
 }

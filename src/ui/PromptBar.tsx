@@ -6,7 +6,7 @@ import { uid } from '../lib/project';
 import { NATIVE_TABS } from '../lib/nativeTabs';
 import { errorText, setState, toast, useStore } from '../lib/store';
 import { db } from '../storage/db';
-import { GENRES, commitImproved, improveLengthWarning, improveLyrics, undoAfterEdit, undoAfterImprove, undoDrop, undoRestore, type Genre, type LyricUndo } from '../lib/lyrics';
+import { GENRES, improveLengthWarning, improveLyrics, prepareTake, undoAfterEdit, undoAfterImprove, undoDrop, undoRestore, type Genre, type LyricUndo } from '../lib/lyrics';
 import { getSession } from '../lib/supabase';
 import { MAX_CALM } from '../lib/vocalCalm';
 import { MAX_SPEAK_CHARS, generateVocal } from '../lib/vocals';
@@ -52,6 +52,8 @@ export function PromptBar() {
   // "Text verbessern" (issue #122): Gemini's best version goes into the field, the text before it can come back
   const [improveBusy, setImproveBusy] = useState(false);
   const [beforeImprove, setBeforeImprove] = useState<string | null>(null);
+  // A clearly shorter Gemini version stays here until "Trotzdem übernehmen". The field keeps the song.
+  const [pendingShort, setPendingShort] = useState<{ source: string; lines: string[]; warning: string; note: string } | null>(null);
   // The snapshot is only for the text the improvement replaced. An edit, a draft or a preset moves these
   // refs at once, so a late answer cannot write the old snapshot back over the newer text.
   const lyricsRef = useRef(lyrics);
@@ -65,6 +67,7 @@ export function PromptBar() {
     beforeRef.current = state.snapshot;
     setLyrics(state.lyrics);
     setBeforeImprove(state.snapshot);
+    setPendingShort(null);
   };
   const [bars, setBars] = useState(8);
   const [vocalsOnly, setVocalsOnly] = useState(true);
@@ -157,6 +160,7 @@ export function PromptBar() {
     beforeRef.current = state.snapshot;
     setLyrics(state.lyrics);
     setBeforeImprove(state.snapshot);
+    setPendingShort(null);
     if (draft.prompt && voiceId === null) setPrompt(draft.prompt);
     if (draft.language) setLanguage(draft.language);
     if (draft.genre) setGenre(draft.genre);
@@ -172,23 +176,39 @@ export function PromptBar() {
       return;
     }
     const ticket = improveGen.current;
+    setPendingShort(null);
     setImproveBusy(true);
     try {
       const [best] = await improveLyrics(source, { ...(language ? { language } : {}), ...(style ? { style } : {}), genre });
       // Edited or a draft loaded while Gemini worked: keep that text, and do not touch a newer snapshot.
       if (ticket !== improveGen.current || lyricsRef.current !== source) return;
-      const committed = commitImproved(source, best.lines);
-      if (!committed.ok) {
-        toast(committed.warning, 'error');
+      const take = prepareTake(source, best.lines);
+      if (!take.ok) {
+        if (take.confirm) setPendingShort({ source, lines: best.lines, warning: take.warning, note: best.note });
+        else toast(take.warning, 'error');
         return;
       }
-      writeLyrics(undoAfterImprove({ lyrics: source, snapshot: beforeRef.current }, committed.text));
+      writeLyrics(undoAfterImprove({ lyrics: source, snapshot: beforeRef.current }, take.text));
       toast(best.note ? `Verbessert: ${best.note}` : 'Text verbessert.');
     } catch (e) {
       toast(errorText(e), 'error');
     } finally {
       setImproveBusy(false);
     }
+  };
+  const acceptPending = () => {
+    const pending = pendingShort;
+    if (!pending || lyricsRef.current !== pending.source) {
+      setPendingShort(null);
+      return;
+    }
+    const take = prepareTake(pending.source, pending.lines, true);
+    if (!take.ok) {
+      toast(take.warning, 'error');
+      return;
+    }
+    writeLyrics(undoAfterImprove({ lyrics: pending.source, snapshot: beforeRef.current }, take.text));
+    toast(pending.note ? `Verbessert: ${pending.note}` : 'Text verbessert.');
   };
   const openSongtext = () => setState({ panel: 'songtext', ...(small ? { vocalsOpen: false } : {}) });
 
@@ -361,11 +381,17 @@ export function PromptBar() {
                 Original
               </Chip>
             )}
+            {pendingShort && pendingShort.source === lyrics && (
+              <Chip variant="solid" accessibilityLabel="Trotzdem übernehmen" onPress={acceptPending}>
+                Trotzdem übernehmen
+              </Chip>
+            )}
             <Chip variant="ghost" onPress={openSongtext}>
               ✎ AI Songtext: Ideen, Text aus Vocals, Lyrics laden
             </Chip>
           </View>
           {improveLengthWarning(lyrics) && <Txt style={[s.small, { color: C.danger }]}>{improveLengthWarning(lyrics)}</Txt>}
+          {pendingShort && pendingShort.source === lyrics && <Txt style={[s.small, { color: C.danger }]}>{pendingShort.warning}</Txt>}
           {voiceId !== null && (lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS * 0.8 && (
             <Txt style={[s.small, (lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS && { color: C.danger }]}>
               {(lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS

@@ -8,6 +8,8 @@ import { CATEGORY_COLORS, CATEGORY_LABELS } from '../lib/project';
 import {
   VISIBILITY_LABELS,
   communitySampleId,
+  emptySharedText,
+  shareDoneText,
   friendIds,
   isShareable,
   isValidHandle,
@@ -261,16 +263,26 @@ function SamplesTab({ me }: { me: string }) {
   const [rights, setRights] = useState(false);
   const { busy, run } = useRunner();
   useSocial((st) => st.profiles); // re-render when author names arrive
+  const friends = useFriends();
+  const followingCount = useSocial((st) => st.following.length);
+  const [loading, setLoading] = useState(false);
 
-  const reload = () =>
-    listSharedSamples()
+  // A friend's new share used to appear only after closing and reopening the panel (issue #93): reload while the tab is open.
+  const reload = (quiet = false) => {
+    if (!quiet) setLoading(true);
+    return listSharedSamples()
       .then(setItems)
       .catch((e) => {
-        setItems([]);
+        if (quiet) return;
+        setItems((cur) => cur ?? []);
         toast(errorText(e), 'error');
-      });
+      })
+      .finally(() => setLoading(false));
+  };
   useEffect(() => {
     void reload();
+    const timer = setInterval(() => void reload(true), 30000);
+    return () => clearInterval(timer);
   }, []);
 
   const list = useMemo(() => {
@@ -287,7 +299,8 @@ function SamplesTab({ me }: { me: string }) {
     run('share', async () => {
       if (!chosen) return;
       await shareSample(chosen, visibility);
-      toast(visibility === 'public' ? 'Für alle geteilt' : 'Mit deinen Freunden geteilt');
+      const done = shareDoneText(visibility, friends.length);
+      toast(done.text, done.warn ? 'error' : undefined);
       setShareId(null);
       setRights(false);
       await reload();
@@ -332,6 +345,12 @@ function SamplesTab({ me }: { me: string }) {
         </View>
       </Section>
 
+      <View style={[s.row, { justifyContent: 'space-between', marginBottom: 4 }]}>
+        <Txt style={s.h}>Geteilt mit dir</Txt>
+        <Chip onPress={() => { if (!loading) void reload(); }} accessibilityLabel="Liste aktualisieren">
+          {loading ? 'Lädt …' : '↻ Aktualisieren'}
+        </Chip>
+      </View>
       <TextInput style={s.input} placeholder="Geteilte Samples durchsuchen …" placeholderTextColor={C.dim} value={query} onChangeText={setQuery} />
       <View style={[s.row, { marginBottom: 6 }]}>
         {FILTERS.map((f) => (
@@ -342,7 +361,7 @@ function SamplesTab({ me }: { me: string }) {
       </View>
 
       {items === null && <Txt style={s.note}>Lädt …</Txt>}
-      {items && others.length === 0 && <Txt style={s.note}>Deine Freunde haben noch nichts geteilt.</Txt>}
+      {items && others.length === 0 && <Txt style={s.note}>{emptySharedText(friends.length, followingCount)}</Txt>}
       {others.map((c) => (
         <SharedRow key={c.id} sample={c} meta={`${nameOf(c.userId)}${c.visibility === 'private' ? ' · aus Chat' : ''}`}>
           {libraryIds.has(communitySampleId(c.id)) ? (
@@ -366,7 +385,7 @@ function SamplesTab({ me }: { me: string }) {
             onPress={() => {
               const order: SampleVisibility[] = ['private', 'friends', 'public'];
               const next = order[(order.indexOf(c.visibility) + 1) % order.length];
-              void run(c.id, () => setSampleVisibility(c, next).then(reload));
+              void run(c.id, () => setSampleVisibility(c, next).then(() => reload()));
             }}
             accessibilityLabel="Sichtbarkeit ändern"
           >
@@ -375,7 +394,7 @@ function SamplesTab({ me }: { me: string }) {
           <IconBtn
             disabled={busy === c.id}
             accessibilityLabel="Nicht mehr teilen"
-            onPress={() => void confirmDestructive(`„${c.name}“ nicht mehr teilen?`, undefined, 'Nicht mehr teilen').then((ok) => { if (ok) void run(c.id, () => deleteSharedSample(c).then(reload)); })}
+            onPress={() => void confirmDestructive(`„${c.name}“ nicht mehr teilen?`, undefined, 'Nicht mehr teilen').then((ok) => { if (ok) void run(c.id, () => deleteSharedSample(c).then(() => reload())); })}
           >
             <Trash size={16} />
           </IconBtn>

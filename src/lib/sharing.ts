@@ -34,6 +34,31 @@ export function communityStoragePath(userId: string, fileId: string, name: strin
   return `${userId}/${fileId}.${fileExtension(name) || 'wav'}`;
 }
 
+/** The `community_samples` row for a share; values the table's checks would refuse are left out instead of failing the share. */
+export function shareRow(sample: Sample, userId: string, storagePath: string, size: number, visibility: SampleVisibility) {
+  const name = sample.name.replace(/\.[a-z0-9]+$/i, '').trim().slice(0, 120) || 'Sample';
+  const bpm = typeof sample.bpm === 'number' && Number.isFinite(sample.bpm) && sample.bpm >= 40 && sample.bpm <= 250 ? sample.bpm : null;
+  const category: SampleCategory = (['kick', 'top', 'synth', 'vocal', 'other'] as const).includes(sample.category) ? sample.category : 'other';
+  return { user_id: userId, name, category, bpm, key: sample.key?.slice(0, 40) || null, size, storage_path: storagePath, visibility };
+}
+
+/** Toast after a share: "friends" with no mutual follow reaches nobody, so say so (issue #93). */
+export function shareDoneText(visibility: SampleVisibility, friendCount: number): { text: string; warn: boolean } {
+  if (visibility === 'public') return { text: 'Für alle geteilt', warn: false };
+  if (visibility === 'private') return { text: 'Im Chat geteilt', warn: false };
+  if (friendCount === 0) {
+    return { text: 'Geteilt, aber noch niemand sieht es: Freunde sind Leute, denen du folgst und die dir zurück folgen (Tab Freunde)', warn: true };
+  }
+  return { text: `Mit ${friendCount === 1 ? 'deinem Freund' : `deinen ${friendCount} Freunden`} geteilt`, warn: false };
+}
+
+/** What the shared list says when nobody else's sample is in it. */
+export function emptySharedText(friendCount: number, following: number): string {
+  if (friendCount > 0) return 'Deine Freunde haben noch nichts geteilt. Neue Samples erscheinen hier von selbst.';
+  if (following > 0) return 'Noch keine Freunde: die Leute, denen du folgst, müssen dir zurück folgen, dann siehst du ihre Samples.';
+  return 'Noch keine Freunde: im Tab Freunde jemanden suchen und folgen; folgt er zurück, seht ihr eure Samples.';
+}
+
 export interface CommunityRow {
   id: string;
   user_id: string;

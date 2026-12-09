@@ -1,6 +1,9 @@
-import type { Profile, Room } from '../types';
+import type { Profile, Room, Sample } from '../types';
 import {
   audioMimeType,
+  emptySharedText,
+  shareDoneText,
+  shareRow,
   communityStoragePath,
   communityToSample,
   isShareable,
@@ -97,5 +100,33 @@ describe('social helpers', () => {
     // A 503 with a JSON body but no "message" (gateway / outage) must not crash the error path.
     expect(socialErrorMessage(undefined)).toContain('nicht erreichbar');
     expect(socialErrorMessage('')).toContain('nicht erreichbar');
+  });
+});
+
+describe('shareRow / share texts (issue #93)', () => {
+  const base = { id: 's1', name: 'Hard Kick Ü 150.wav', category: 'kick', addedAt: 0 } as Sample;
+
+  it('drops values the table checks would refuse instead of failing the share', () => {
+    const row = shareRow({ ...base, bpm: 320, key: 'F minor' }, 'u', 'u/x.wav', 10, 'friends');
+    expect(row).toMatchObject({ user_id: 'u', name: 'Hard Kick Ü 150', category: 'kick', bpm: null, key: 'F minor', size: 10, storage_path: 'u/x.wav', visibility: 'friends' });
+    expect(shareRow({ ...base, bpm: 150 }, 'u', 'p', 1, 'public').bpm).toBe(150);
+    expect(shareRow({ ...base, bpm: Number.NaN }, 'u', 'p', 1, 'public').bpm).toBeNull();
+    expect(shareRow({ ...base, name: '.wav' }, 'u', 'p', 1, 'public').name).toBe('Sample');
+    expect(shareRow({ ...base, name: 'x'.repeat(200) }, 'u', 'p', 1, 'public').name).toHaveLength(120);
+    expect(shareRow({ ...base, category: 'tune' as never }, 'u', 'p', 1, 'public').category).toBe('other');
+  });
+
+  it('warns when a friends share reaches nobody', () => {
+    expect(shareDoneText('friends', 0).warn).toBe(true);
+    expect(shareDoneText('friends', 0).text).toContain('zurück folgen');
+    expect(shareDoneText('friends', 1)).toEqual({ text: 'Mit deinem Freund geteilt', warn: false });
+    expect(shareDoneText('friends', 3).text).toBe('Mit deinen 3 Freunden geteilt');
+    expect(shareDoneText('public', 0).warn).toBe(false);
+  });
+
+  it('explains an empty list by the follow state', () => {
+    expect(emptySharedText(2, 2)).toContain('noch nichts geteilt');
+    expect(emptySharedText(0, 1)).toContain('zurück folgen');
+    expect(emptySharedText(0, 0)).toContain('Tab Freunde');
   });
 });

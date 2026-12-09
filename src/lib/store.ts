@@ -8,6 +8,7 @@ import { History } from './history';
 import { withNameKeys } from './libraryFilter';
 import { createProject, invalidateFrozen, isProject, repairProject } from './project';
 import { migrateVocalChains } from './vocalFx';
+import { samplesUndoRestores } from './vocalTake';
 import { clampUiScale } from './uiScale';
 import { DEFAULT_CC_MAP, cleanCcMap, type CcMap, type CcTarget } from './midiIn';
 import type { MidiPort } from '../audio/midiOutMath';
@@ -24,10 +25,17 @@ export type Panel = 'none' | 'library' | 'mixer' | 'projects' | 'clip' | 'track'
 /** Tabs of the Community panel. */
 export type CommunityTab = 'chats' | 'samples' | 'people';
 
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 export interface Toast {
   id: number;
   text: string;
   kind: 'info' | 'error';
+  /** A button on the toast (stays long enough to tap). */
+  action?: ToastAction;
 }
 
 export interface SyncStatus {
@@ -294,6 +302,11 @@ export function updateProject(fn: (p: Project) => Project, opts: { reschedule?: 
 }
 
 function restore(entry: Snapshot) {
+  const back = samplesUndoRestores(entry.samples, state.samples, entry.project);
+  if (back.length) {
+    setSamples([...state.samples, ...back]);
+    void db.putSamples(back);
+  }
   for (const old of entry.samples) {
     const current = state.samples.find((x) => x.id === old.id);
     if (current && (current.bpm !== old.bpm || current.warp !== old.warp)) void upsertSample({ ...current, bpm: old.bpm, warp: old.warp });
@@ -457,10 +470,14 @@ export function setPreviewDb(level: number) {
 // ---------------- toasts ----------------
 
 let toastId = 0;
-export function toast(text: string, kind: Toast['kind'] = 'info') {
+export function toast(text: string, kind: Toast['kind'] = 'info', action?: ToastAction) {
   const id = ++toastId;
-  setState((s) => ({ toasts: [...s.toasts, { id, text, kind }] }));
-  setTimeout(() => setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 6000 : 3000);
+  setState((s) => ({ toasts: [...s.toasts, { id, text, kind, ...(action ? { action } : {}) }] }));
+  setTimeout(() => dismissToast(id), action ? 8000 : kind === 'error' ? 6000 : 3000);
+}
+
+export function dismissToast(id: number) {
+  setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
 }
 
 export function errorText(e: unknown): string {

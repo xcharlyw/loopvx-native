@@ -1,4 +1,4 @@
-import { createProject, createTrack } from './project';
+import { createMidiTrack, createProject, createTrack } from './project';
 import { newVocalName, takesVocal, vocalTarget } from './vocalTarget';
 
 describe('vocalTarget', () => {
@@ -31,5 +31,27 @@ describe('vocalTarget', () => {
     const p = { ...base, tracks: base.tracks.filter((t) => t.category !== 'vocal') };
     expect(vocalTarget(p, null)).toBeNull();
     expect(newVocalName(p)).toBe('Vocals');
+  });
+
+  it('never puts a vocal on a MIDI track or a group, and prefers the selected vocal track', () => {
+    const midi = createMidiTrack(base.sceneCount, 'Lead');
+    const group = createTrack('other', base.sceneCount, 'Bus', 'group');
+    const second = createTrack('vocal', base.sceneCount, 'Vocals 2');
+    const p = { ...base, tracks: [...base.tracks, midi, group, second] };
+    expect(takesVocal(midi)).toBe(false);
+    expect(takesVocal(group)).toBe(false);
+    expect(vocalTarget(p, midi.id)?.id).toBe(vocal.id);
+    expect(vocalTarget(p, group.id)?.id).toBe(vocal.id);
+    expect(vocalTarget(p, second.id)?.id).toBe(second.id);
+    expect(vocalTarget(p, null)?.id).toBe(vocal.id);
+  });
+
+  it('uses the next empty vocal track when the first one already has clips and is not selected', () => {
+    const second = createTrack('vocal', base.sceneCount, 'Vocals 2');
+    const p = {
+      ...base,
+      tracks: [...base.tracks.map((t) => (t.id === vocal.id ? { ...t, clips: [{ id: 'c', sampleId: 's', start: 0, length: 4, offset: 0 }] } : t)), second],
+    };
+    expect(vocalTarget(p, null)?.id).toBe(second.id);
   });
 });

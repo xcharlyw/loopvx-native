@@ -7,9 +7,9 @@ import { BackHandler, Platform, Pressable, StyleSheet, View } from 'react-native
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { engine } from '../audio/engine';
 import { preparePageAudio } from '../audio/pageAudio';
-import { C } from '../constants/theme';
+import { C, font } from '../constants/theme';
 import { matchesKey } from '../lib/keymap';
-import { boot, getState, setBrowserW, setState, toast, useStore } from '../lib/store';
+import { boot, dismissToast, getState, setBrowserW, setState, toast, useStore } from '../lib/store';
 import { getSession, useSession } from '../lib/supabase';
 import { driveLinked } from '../lib/drive';
 import { fetchSampleAudio, noteAudioUsed, startSync, syncNow } from '../lib/sync';
@@ -245,10 +245,24 @@ export function Shell({ page }: { page?: Tab } = {}) {
           </FloatingWindow>
         ))}
 
-      <View pointerEvents="none" style={[s.toasts, { top: 12 + insets.top, width: Math.min(440, width - 24), left: (width - Math.min(440, width - 24)) / 2 }]}>
+      <View pointerEvents="box-none" style={[s.toasts, { top: 12 + insets.top, width: Math.min(440, width - 24), left: (width - Math.min(440, width - 24)) / 2 }]}>
         {toasts.map((t) => (
-          <View key={t.id} style={[s.toast, t.kind === 'error' && { borderColor: C.danger }]}>
+          <View key={t.id} pointerEvents={t.action ? 'auto' : 'none'} style={[s.toast, t.action && s.toastAction, t.kind === 'error' && { borderColor: C.danger }]}>
             <Txt>{t.text}</Txt>
+            {t.action && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t.action.label}
+                onPress={() => {
+                  const run = t.action?.run;
+                  dismissToast(t.id);
+                  run?.();
+                }}
+                style={s.toastBtn}
+              >
+                <Txt style={[font(700), { color: C.accent }]}>{t.action.label}</Txt>
+              </Pressable>
+            )}
           </View>
         ))}
       </View>
@@ -419,4 +433,6 @@ const s = StyleSheet.create({
     shadowOffset: { width: 0, height: 10 },
     elevation: 8,
   },
+  toastAction: { gap: 8 },
+  toastBtn: { alignSelf: 'flex-start', paddingVertical: 2 },
 });

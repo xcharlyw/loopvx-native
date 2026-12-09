@@ -49,6 +49,8 @@ interface ToolProps {
   text?: boolean;
   /** Phone: share the row's width. */
   grow?: boolean;
+  /** Phone: button width when the caption is longer than the default 62. */
+  width?: number;
   onPress: () => void;
 }
 
@@ -57,7 +59,7 @@ function hintText(label: string, cmd?: string): string {
   return key ? `${label}  ·  ${shortcutText(key, isMac())}` : label;
 }
 
-function Tool({ mode, label, caption, icon, cmd, on, danger, disabled, text, grow, onPress }: ToolProps) {
+function Tool({ mode, label, caption, icon, cmd, on, danger, disabled, text, grow, width, onPress }: ToolProps) {
   const hint = useContext(HintCtx);
   const phone = mode === 'phone';
   const color = danger ? C.danger : on ? (phone ? C.accent : C.accentInk) : C.text;
@@ -76,7 +78,7 @@ function Tool({ mode, label, caption, icon, cmd, on, danger, disabled, text, gro
       style={(st) => {
         const hovered = (st as { hovered?: boolean }).hovered;
         return phone
-          ? [s.pTool, grow && s.pGrow, on && s.pOn, st.pressed && s.pPressed, disabled && s.off]
+          ? [s.pTool, grow && s.pGrow, width != null && { width }, on && s.pOn, st.pressed && s.pPressed, disabled && s.off]
           : [s.dTool, text && s.dText, hovered && !on && s.dHover, on && s.dOn, st.pressed && s.dPressed, disabled && s.off];
       }}
     >
@@ -198,7 +200,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const mixer = t({ label: 'Mixer', text: wide, grow: true, cmd: 'mixer', on: mixerOpen, icon: (c, z) => <Mixer size={z} color={c} />, onPress: () => setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' })) });
   const arrBtn = t({ label: 'Arrangement', caption: small ? 'Arrange' : 'Arrangement', text: wide, grow: true, cmd: 'view', on: arrange, icon: (c, z) => <TimelineIcon size={z} color={c} />, onPress: () => switchView('arrange') });
   const sesBtn = t({ label: 'Session-Grid', caption: 'Session', text: wide, grow: true, cmd: 'view', on: !arrange, icon: (c, z) => <GridIcon size={z} color={c} />, onPress: () => switchView('session') });
-  const undoBtn = t({ label: 'Rückgängig', caption: 'Zurück', grow: true, cmd: 'undo', disabled: !canUndo, icon: (c, z) => <Undo size={z} color={c} />, onPress: undo });
+  const undoBtn = t({ label: 'Rückgängig', caption: 'Rückgängig', grow: true, cmd: 'undo', disabled: !canUndo, icon: (c, z) => <Undo size={z} color={c} />, onPress: undo });
   const redoBtn = t({ label: 'Wiederholen', caption: 'Vor', grow: true, cmd: 'redo', disabled: !canRedo, icon: (c, z) => <Redo size={z} color={c} />, onPress: redo });
   const zoomOut = t({ label: 'Herauszoomen', caption: 'Zoom −', grow: true, cmd: 'zoomOut', icon: (c, z) => <ZoomOut size={z} color={c} />, onPress: () => zoomBy(1 / 1.4) });
   const zoomIn = t({ label: 'Hineinzoomen', caption: 'Zoom +', grow: true, cmd: 'zoomIn', icon: (c, z) => <ZoomIn size={z} color={c} />, onPress: () => zoomBy(1.4) });
@@ -221,7 +223,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const loopOn = useStore((st) => st.project.loop.enabled);
   const metroOn = useStore((st) => st.metronome);
   const general = [
-    t({ label: 'Rückgängig', caption: 'Zurück', disabled: !canUndo, icon: (c, z) => <Undo size={z} color={c} />, onPress: undo }),
+    t({ label: 'Rückgängig', caption: 'Rückgängig', width: 86, disabled: !canUndo, icon: (c, z) => <Undo size={z} color={c} />, onPress: undo }),
     t({ label: 'Wiederholen', caption: 'Vor', disabled: !canRedo, icon: (c, z) => <Redo size={z} color={c} />, onPress: redo }),
     t({ label: 'Loop an / aus', caption: 'Loop', cmd: 'loop', on: loopOn, icon: (c, z) => <LoopIcon size={z} color={c} />, onPress: () => updateProject((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } })) }),
     t({ label: 'Metronom', caption: 'Metronom', cmd: 'metronome', on: metroOn, icon: (c, z) => <Metronome size={z} color={c} />, onPress: () => setMetronome(!getState().metronome) }),

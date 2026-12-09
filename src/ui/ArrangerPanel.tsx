@@ -4,15 +4,17 @@ import { engine } from '../audio/engine';
 import { C, font } from '../constants/theme';
 import { setCursor, togglePlay } from '../lib/actions';
 import { requestPlan } from '../lib/aiArrange';
+import { STEP_LABEL, beginArrangeRun, arrangeCancelled, finishArrangeRun, isArrangeCancelled, throwIfCancelled, type ArrangeStep } from '../lib/arrangeRun';
+import { asPlanSections, planSections, userSearchWords, type ArrangePlan, type PlanSection } from '../lib/arrangePlan';
 import { prepareArrange } from '../lib/arrangePrep';
-import { arrange, type ArrangeResult } from '../lib/arranger';
+import { arrange, type ArrangeReplay, type ArrangeResult } from '../lib/arranger';
 import { fetchMissingFx, type FxSources } from '../lib/fxDrive';
 import { spliceAvailable } from '../lib/splice';
-import { planSections, userSearchWords, type ArrangePlan } from '../lib/arrangePlan';
+import { lyricParts } from '../lib/vocalArrange';
 import { KIT_LABEL, KIT_ROLES, chooseKit, isMaterial, kitKey, kitText, swapOptions, type Kit, type KitOptions, type KitRole } from '../lib/kit';
 import { prepareKit } from '../lib/kitRun';
 import type { SnareRoll } from '../lib/snareRoll';
-import { transitionFx } from '../lib/trackBuildRun';
+import { loadVocalSource, relayout, transitionFx } from '../lib/trackBuildRun';
 import type { Project } from '../types';
 import { errorText, getState, setState, toast, updateProject, useStore } from '../lib/store';
 import { confirmDestructive } from './confirm';
@@ -21,6 +23,8 @@ import { ReferenceRebuild } from './ReferenceRebuild';
 import { StyleBrain } from './StyleBrain';
 import { Sheet } from './Sheet';
 import { BuildReportView, TrackBuilder, currentRefs, runBuildFlow, type BuildReport } from './TrackBuilder';
+import { ArrangeSteps } from './ArrangeSteps';
+import { SectionEditor } from './SectionEditor';
 
 // Where the AI may take sounds from; kept while the app runs. Splice is off by default (the first download costs a credit).
 let chosenSources: FxSources = { library: true, drive: true, splice: false };
@@ -36,6 +40,8 @@ export function ArrangerPanel() {
   const [prompt, setPrompt] = useState('');
   const [plan, setPlan] = useState<ArrangePlan | null>(null);
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState<ArrangeStep | null>(null);
+  const [layout, setLayout] = useState<PlanSection[] | null>(null);
   const [sources, setSources] = useState<FxSources>(chosenSources);
   const [notes, setNotes] = useState<string[]>([]);
   const [built, setBuilt] = useState<BuildReport | null>(null);
@@ -43,6 +49,7 @@ export function ArrangerPanel() {
   // another result or a swapped part starts from there, not from the clips of the last result (they would count as own material).
   const [kit, setKit] = useState<{ kit: Kit; rejected: string[]; opts: KitOptions } | null>(null);
   const base = useRef<Project | null>(null);
+  const replay = useRef<ArrangeReplay | null>(null);
   const toggle = (k: keyof FxSources) => {
     const next = { ...sources, [k]: !sources[k] };
     if (!next.library && !next.drive && !next.splice) return; // at least one source
@@ -100,20 +107,33 @@ export function ArrangerPanel() {
       rolls = trans.rolls;
       pool = [...pool, ...trans.picked.filter((x) => !pool.some((y) => y.id === x.id))];
     }
+    throwIfCancelled();
+    const sung = fxOnly ? {} : await loadVocalSource().catch(() => ({}));
+    const parts = lyricParts(sung.text ?? '');
+    const seed = Math.floor(Math.random() * 2 ** 31);
+    const laid = planSections(p);
     const result = arrange(source, pool, {
-      seed: Math.floor(Math.random() * 2 ** 31),
+      seed,
       addMissingTracks: true,
-      sections: planSections(p),
+      sections: laid,
       styles: p.styles,
       addRoles: p.addRoles,
       fx,
       fxOnly,
       rolls,
       ...(chosen ? { kit: chosen.kit } : {}),
+      ...(parts.length ? { lyricParts: parts } : {}),
     });
     updateProject(() => result.project);
     setLast(result);
-    if (!fxOnly) setCursor(0);
+    if (!fxOnly) {
+      setCursor(0);
+      setLayout(p.sections);
+      replay.current = { source, samples: pool, seed, styles: p.styles, kit: chosen?.kit, fx, rolls, addMissingTracks: true, addRoles: p.addRoles, ...(parts.length ? { lyricParts: parts } : {}), keepMix: false };
+    } else {
+      setLayout(null);
+      replay.current = null;
+    }
     const lacking = [...result.missingSamples, ...result.fxMissing];
     const offKey = result.offKey.length ? ` Nicht in ${result.project.key}: ${result.offKey.join(', ')}.` : '';
     const pitchNote = result.pitched.length ? ` In die Tonart gepitcht: ${result.pitched.join(', ')}.` : '';
@@ -122,32 +142,61 @@ export function ArrangerPanel() {
   };
 
   const go = async () => {
+    const signal = beginArrangeRun();
+    setStep('plan');
     setBusy(true);
     try {
       const { refs, follow } = currentRefs();
-      const next = await requestPlan(prompt, getState().project, getState().samples, undefined, refs);
+      const next = await requestPlan(prompt, getState().project, getState().samples, undefined, refs, signal);
+      throwIfCancelled();
       setPlan(next);
       setLast(null);
       setBuilt(null);
+      setLayout(null);
       setKit(null);
       base.current = null;
+      replay.current = null;
       // The text asked for a whole new tune: the builder makes it (tracks, arrangement, mix, master).
       if (next.scope === 'track') {
-        const report = await runBuildFlow(next, sources, refs, follow);
-        if (report) setBuilt(report);
+        const report = await runBuildFlow(next, sources, refs, follow, undefined, setStep);
+        if (report?.outcome) {
+          setBuilt(report);
+          setLayout(asPlanSections(report.outcome.sections));
+          replay.current = report.outcome.replay;
+          setPlan(report.plan.sections.length ? report.plan : next);
+        }
+        if (arrangeCancelled()) toast('Abgebrochen.');
         return;
       }
+      setStep('clips');
       // Only a whole new arrangement replaces clips: ask first (after the AI has said what it would do).
       if (next.scope === 'full' && getState().project.tracks.some((t) => t.clips.length > 0)) {
         const ok = await confirmDestructive('Arrangement neu verteilen?', `${next.summary ?? 'Die KI plant ein neues Arrangement.'}\n\nDeine eigenen Loops und Noten bleiben: sie werden über die Abschnitte verteilt. Nur leere Spuren bekommen Samples aus der Library oder generierte Muster. Mit „Rückgängig“ (↩) bekommst du dein altes Arrangement zurück.`, 'Arrangieren');
         if (!ok) return;
       }
+      throwIfCancelled();
       await apply(next);
     } catch (e) {
-      toast(errorText(e), 'error');
+      if (isArrangeCancelled(e)) toast('Abgebrochen.');
+      else toast(errorText(e), 'error');
     } finally {
+      finishArrangeRun();
+      setStep(null);
       setBusy(false);
     }
+  };
+
+  /** ±8 bars or a mute chip: the same sounds, the new sections, one undo step. "Anderes Ergebnis" keeps rolling from here. */
+  const editLayout = (next: PlanSection[]) => {
+    const stored = replay.current;
+    if (!stored || next === layout) return;
+    const laid = planSections({ sections: next });
+    const result = relayout(stored, laid, stored.keepMix ? getState().project : undefined);
+    updateProject(() => result.project);
+    setLayout(next);
+    setPlan((p) => (p ? { ...p, sections: next } : p));
+    setLast(stored.keepMix ? null : result);
+    setBuilt((b) => (b?.outcome ? { ...b, plan: { ...b.plan, sections: next }, outcome: { ...b.outcome, sections: result.sections, bars: laid.reduce((n, s) => n + s.bars, 0), result: { ...b.outcome.result, ...result } } } : b));
   };
 
   const again = async () => {
@@ -195,10 +244,16 @@ export function ArrangerPanel() {
         sources={sources}
         busy={busy}
         setBusy={setBusy}
+        step={step}
+        onStep={setStep}
         onReport={(r) => {
           setBuilt(r);
           setPlan(r.plan.sections.length ? r.plan : null);
           setLast(null);
+          if (r.outcome) {
+            setLayout(asPlanSections(r.outcome.sections));
+            replay.current = r.outcome.replay;
+          }
         }}
       />
 
@@ -229,10 +284,11 @@ export function ArrangerPanel() {
           accessibilityLabel="Beschreibung für die KI"
         />
       </View>
+      {busy && <ArrangeSteps step={step} />}
       <View style={s.chips}>
         <Btn kind="primary" disabled={busy || !prompt.trim()} accessibilityLabel="KI ausführen" onPress={() => void go()}>
           {busy ? <ActivityIndicator size="small" color={C.accentInk} /> : null}
-          {busy ? 'KI arbeitet …' : 'Ausführen'}
+          {busy ? `${STEP_LABEL[step ?? 'plan']} …` : 'Ausführen'}
         </Btn>
         {last && plan?.scope !== 'track' && (
           <Btn accessibilityLabel={fxOnly ? 'Anderes Sample' : 'Anderes Ergebnis'} disabled={busy} onPress={() => void again()}>
@@ -246,6 +302,7 @@ export function ArrangerPanel() {
         )}
       </View>
 
+      {layout && !fxOnly && (last || built?.outcome) && <SectionEditor sections={layout} onChange={editLayout} />}
       {built && (
         <Section title="Track" style={{ marginTop: 12 }}>
           {built.plan.summary ? <Txt style={[s.note, { color: C.text }]}>{built.plan.summary}</Txt> : null}

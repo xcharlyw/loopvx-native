@@ -4,7 +4,7 @@ import { sampleLengthBars } from '../audio/timing';
 import { lufsOf, peakDbOf } from '../audio/lufs';
 import type { Device, Project, Sample } from '../types';
 import { setCursor } from './actions';
-import { arrange, ownMaterial, type ArrangeResult, type ArrangeStyles, type FxHit, type Section } from './arranger';
+import { arrange, ownMaterial, replayArrange, type ArrangeReplay, type ArrangeResult, type ArrangeStyles, type FxHit, type Section } from './arranger';
 import { FEATURES } from './features';
 import { buildTempo, genreOf } from './genre';
 import { planSections, type PlanSection, type ArrangePlan } from './arrangePlan';
@@ -16,7 +16,7 @@ import { isMaterial, kitKey, type Kit } from './kit';
 import { prepareKit } from './kitRun';
 import { referenceTrack, withReferenceTracks, withoutReferences } from './refTunes';
 import { seededRandom } from './patterns';
-import { getState, setState, updateProject } from './store';
+import { discardLastHistory, getState, recordHistory, setState, updateProject } from './store';
 import {
   DEFAULT_RECIPE,
   LOUDNESS_LUFS,
@@ -48,10 +48,16 @@ import {
   pickSynthShot,
 } from './trackBuild';
 import { snareRolls, type SnareRoll } from './snareRoll';
+import { throwIfCancelled } from './arrangeRun';
+import { db } from '../storage/db';
+import type { SongText } from './songTexts';
+import { loadVoices } from './voices';
+import { isVocalLanguage, lyricParts, vocalFields, vocalPlacements, type VocalSource } from './vocalArrange';
 import { generateVocal } from './vocals';
 
-// "Track bauen", the part that needs the engine: build the skeleton and the arrangement (one undo step), an AI vocal on request, then
-// the mix and the master by measuring offline renders (the faders and the limiter gain, one more undo step). The rules are in trackBuild.ts.
+// "Track bauen", the part that needs the engine: build the skeleton and the arrangement, an AI vocal on request, then
+// the mix and the master by measuring offline renders. `runBuildFlow` records one undo step for the whole run; "Mix & Master"
+// alone is its own step. The rules are in trackBuild.ts.
 
 export interface BuildOutcome {
   result: ArrangeResult;
@@ -63,6 +69,34 @@ export interface BuildOutcome {
   keyNote: string;
   /** The reference tunes it was built from. */
   refs: RefAnalysis[];
+  /** Enough to lay the same sounds out again when the section list changes. */
+  replay: ArrangeReplay;
+}
+
+/**
+ * The vocal the user already has: the lyrics open in AI Vocals, else the newest saved song text, plus the chosen or cloned voice.
+ * Empty when there is neither text nor a voice. Never throws: a missing list just means the model's own lines are used.
+ */
+export async function loadVocalSource(): Promise<VocalSource> {
+  const draft = getState().vocalDraft;
+  const voiceId = await db.getKv<string>('voiceId').catch(() => undefined);
+  const voices = await loadVoices().catch(() => []);
+  const voice = voiceId ? voices.find((v) => v.id === voiceId) : undefined;
+  const voiceFields: VocalSource = voice ? { voiceId: voice.id, voiceName: voice.name } : {};
+  if (draft?.lyrics?.trim()) return { text: draft.lyrics.trim(), ...(draft.language ? { language: draft.language } : {}), ...voiceFields };
+  const saved = (await db.getKv<SongText[]>('songTexts').catch(() => undefined)) ?? [];
+  const newest = [...saved].filter((t) => t.text?.trim()).sort((a, b) => b.addedAt - a.addedAt)[0];
+  if (!newest) return voiceFields;
+  const language = isVocalLanguage(newest.language) ? newest.language : undefined;
+  return { text: newest.text.trim(), ...(language ? { language } : {}), ...voiceFields };
+}
+
+/** The same sounds on new sections. A built tune keeps its mix and marks the transition tracks so the next build still replaces them. */
+export function relayout(replay: ArrangeReplay, sections: Section[], mixed?: Project): ArrangeResult {
+  const result = replayArrange(replay, sections, mixed);
+  if (!replay.keepMix) return result;
+  const fxNames = new Set(Object.values(TRANSITIONS).map((t) => t.track));
+  return { ...result, project: { ...result.project, tracks: result.project.tracks.map((t) => (fxNames.has(t.name) && trackKind(t) === 'audio' && !t.built ? { ...t, built: 'fx' as const } : t)) } };
 }
 
 /** The bass style a recipe plays: "rumble" for kick + rumble, else what the plan chose (offbeat when it chose rumble or nothing). */
@@ -107,7 +141,7 @@ export async function transitionFx(sections: Section[], material: Sample[], bpm:
  * reference tunes the structure keeps their proportions (`follow` = take one reference's sections as they are, else the plan's,
  * which Gemini made from the references), and the references sit muted on top of the project.
  */
-export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnalysis[] = [], follow: number | null = null, template?: PlanSection[]): Promise<BuildOutcome> {
+export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnalysis[] = [], follow: number | null = null, template?: PlanSection[], opts?: { record?: boolean }): Promise<BuildOutcome> {
   const recipe = plan.build ?? DEFAULT_RECIPE;
   const profile = genreOf(recipe.genre);
   const current = getState().project;
@@ -173,7 +207,11 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   const { hits, picked, rolls } = await transitionFx(sections, material, bpm, seed);
   const fx = [...plan.fx, ...hits];
   const arrangeSamples = [...kitRes.samples, ...picked.filter((s) => !kitRes.samples.some((x) => x.id === s.id))];
-  const arranged = arrange(source, arrangeSamples, { seed, addMissingTracks: plan.addRoles.includes('pad'), addRoles: ['pad'], sections, styles, fx, kit, rolls });
+  throwIfCancelled();
+  // The user's song text (or the model's hook lines, when they have none) decides where the vocal plays.
+  const sung = await loadVocalSource().catch(() => ({} as VocalSource));
+  const parts = lyricParts(sung.text || recipe.lyrics || '');
+  const arranged = arrange(source, arrangeSamples, { seed, addMissingTracks: plan.addRoles.includes('pad'), addRoles: ['pad'], sections, styles, fx, kit, rolls, ...(parts.length ? { lyricParts: parts } : {}) });
   // Transition tracks belong to this build: building again replaces them.
   const fxTracks = new Set(Object.values(TRANSITIONS).map((t) => t.track));
   const result = { ...arranged, project: { ...arranged.project, tracks: arranged.project.tracks.map((t) => (fxTracks.has(t.name) && trackKind(t) === 'audio' && !t.built ? { ...t, built: 'fx' as const } : t)) } };
@@ -187,39 +225,59 @@ export async function buildTune(plan: ArrangePlan, pool: Sample[], refs: RefAnal
   });
   const mastered = withMasterChain(mixed, recipe.loudness);
   const project = refTracks.length ? withReferenceTracks(mastered, refTracks) : mastered;
-  updateProject(() => project);
+  updateProject(() => project, { record: opts?.record !== false });
   setCursor(0);
-  return { result: { ...result, project, missingSamples: missing }, skeleton, sections, bars, recipe, keyNote, refs };
+  const replay: ArrangeReplay = {
+    source,
+    samples: arrangeSamples,
+    seed,
+    styles,
+    kit,
+    fx,
+    rolls,
+    addMissingTracks: plan.addRoles.includes('pad'),
+    addRoles: ['pad'],
+    ...(parts.length ? { lyricParts: parts } : {}),
+    keepMix: true,
+  };
+  return { result: { ...result, project, missingSamples: missing }, skeleton, sections, bars, recipe, keyNote, refs, replay };
 }
 
 /**
  * An AI vocal (ElevenLabs) on the tune's vocal track: made for the break, repeated at the start of the second drop. Costs credits:
  * the caller asks first.
  */
-export async function addAiVocal(outcome: BuildOutcome): Promise<string> {
+export async function addAiVocal(outcome: BuildOutcome, opts?: { record?: boolean }): Promise<string> {
   const { recipe, sections, skeleton } = outcome;
   const trackId = skeleton.slots.vocal;
-  const at = sections.find((s) => s.id === 'break') ?? sections.find((s) => s.id === 'drop');
-  if (!trackId || !at) return '';
+  if (!trackId) return '';
+  throwIfCancelled();
+  // The saved song text or the lyrics open in AI Vocals, and the voice the user picked. The model's hook lines are only the fallback.
+  const source = await loadVocalSource();
+  const parts = lyricParts(source.text || recipe.lyrics || '');
+  const places = vocalPlacements(sections, parts);
+  const fallback = sections.find((s) => s.id === 'break') ?? sections.find((s) => s.id === 'drop');
+  const at = places[0] ?? (fallback ? { start: fallback.start, bars: fallback.bars } : undefined);
+  if (!at) return '';
   setState({ selectedTrackId: trackId });
   setCursor(at.start);
-  const made = await generateVocal({
-    prompt: recipe.vocalPrompt ?? 'female techno vocal, dark and hypnotic, breathy, short repeated phrases, no singing runs',
-    lyrics: recipe.lyrics ?? '',
-    bars: Math.max(4, Math.min(16, at.bars)),
-    vocalsOnly: true,
-    genre: 'hard-techno',
-  });
+  const made = await generateVocal(vocalFields(recipe, source.text?.trim() ? source : { ...source, text: recipe.lyrics }, Math.max(4, Math.min(16, at.bars))));
+  // generateVocal records its own undo step. Inside a build that step is dropped, so the whole run stays one undo.
+  if (opts?.record === false) discardLastHistory();
   const drop2 = sections.find((s) => s.id === 'drop2');
-  if (drop2) {
+  const copies = places.length > 1 ? places.slice(1) : !places.length && drop2 ? [{ start: drop2.start, bars: drop2.bars }] : [];
+  if (copies.length) {
     updateProject((p) => ({
       ...p,
       tracks: p.tracks.map((t) => {
         const clip = t.id === trackId ? t.clips.find((c) => c.sampleId === made.sample.id) : undefined;
-        if (!clip || t.clips.some((c) => c.start < drop2.start + clip.length && c.start + c.length > drop2.start)) return t;
-        return { ...t, clips: [...t.clips, { ...clip, id: uid(), start: drop2.start }] };
+        if (!clip) return t;
+        const extra = copies
+          .filter((sp) => !t.clips.some((c) => c.start < sp.start + Math.min(clip.length, sp.bars) && c.start + c.length > sp.start))
+          .map((sp) => ({ ...clip, id: uid(), start: sp.start, length: Math.min(clip.length, sp.bars) }));
+        return extra.length ? { ...t, clips: [...t.clips, ...extra] } : t;
       }),
-    }));
+    }), { record: opts?.record !== false });
   }
   setCursor(0);
   return made.sample.name;
@@ -245,7 +303,7 @@ const dbOf = (v: number) => Math.round(20 * Math.log10(Math.max(v, 1e-4)) * 10) 
  * against the kick (MIX_LEVEL); then the mix is rendered once in front of the master limiter (added with the builder's chain when the
  * master has none) and the limiter gain that meets the loudness target is computed on it. One undo step; null when nothing plays.
  */
-export async function mixAndMaster(target: LoudnessTarget, slots: Skeleton['slots'] = {}): Promise<MixReport | null> {
+export async function mixAndMaster(target: LoudnessTarget, slots: Skeleton['slots'] = {}, opts?: { record?: boolean }): Promise<MixReport | null> {
   const start = getState().project;
   const tracks = start.tracks.filter((t) => trackKind(t) !== 'group' && !t.reference && !t.muted && t.volume > 0 && t.clips.some((c) => !c.muted));
   if (!tracks.length) return null;
@@ -254,6 +312,7 @@ export async function mixAndMaster(target: LoudnessTarget, slots: Skeleton['slot
   try {
     const measured: Measured[] = [];
     for (const [i, t] of tracks.entries()) {
+      throwIfCancelled();
       await bar.step(`Spur ${i + 1} von ${tracks.length} messen: ${t.name}`);
       const window = trackWindow(t, busiest);
       if (window) {
@@ -306,7 +365,8 @@ export async function mixAndMaster(target: LoudnessTarget, slots: Skeleton['slot
     }
     mastered = setGain(mastered, gain);
     // Onto the project as it is now (the renders took a while): only the faders and the master chain change.
-    updateProject((p) => ({ ...withFaders(p), master: mastered.master }));
+    throwIfCancelled();
+    updateProject((p) => ({ ...withFaders(p), master: mastered.master }), { record: opts?.record !== false });
     bar.finish(`Fertig: ${Number.isFinite(lufs) ? `${lufs.toFixed(1)} LUFS` : 'gemessen'}`);
     return {
       faders: start.tracks.filter((t) => faders[t.id] !== undefined).map((t) => ({ name: t.name, db: dbOf(faders[t.id]) })),

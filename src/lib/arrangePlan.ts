@@ -1,6 +1,6 @@
 import { FX_KINDS, isKeyWord, type ArrangeStyles, type FxHit, type Role, type Section, type SectionId } from './arranger';
 import { KEYS } from './project';
-import { DEFAULT_BUILD_SECTIONS, parseBuild, type BuildRecipe } from './trackBuild';
+import { parseBuild, sectionsForGenre, type BuildRecipe } from './trackBuild';
 
 // An arrangement plan from a language model (Gemini, via api/arrange): the structure and the styles, chosen from a text
 // like "dark 160 BPM banger with a long break and no pad". The model only answers JSON; everything it says is checked
@@ -47,7 +47,12 @@ const BASS = ['rumble', 'offbeat', 'reese', 'acid'] as const;
 const LEAD = ['hook', 'rollarp', 'screech', 'trance', 'hypnotic', 'arp', 'prog', 'stabs', 'rave', 'schranz', 'rework'] as const;
 const DRUMS = ['kit-techno', 'kit-rolling', 'kit-minimal', 'kit-schranz', 'kit-baile'] as const;
 
-export const PLAN_LIMITS = { maxFx: 12, maxSections: 16, minBars: 4, maxBars: 64, maxTotal: 256, minBpm: 120, maxBpm: 200 };
+export const PLAN_LIMITS = { maxFx: 12, maxSections: 16, minBars: 8, maxBars: 64, maxTotal: 256, minBpm: 120, maxBpm: 200 };
+
+/** Roles the section editor can mute, in the order the chips show them. */
+export const SECTION_ROLES = ['kickLoop', 'topLoop', 'drums', 'bass', 'synthLoop', 'lead', 'pad', 'vocal'] as const;
+
+export const SECTION_STEP = 8;
 
 const LABEL: Record<PlanSectionType, string> = { intro: 'Intro', build: 'Build-up', drop: 'Drop', break: 'Break', outro: 'Outro' };
 
@@ -89,7 +94,7 @@ export function parseFx(raw: unknown): FxHit[] {
   return out;
 }
 
-/** Checks and repairs a model's answer: unknown fields go, bars snap to whole phrases of 4, the total is capped. Null when nothing usable is left. */
+/** Checks and repairs a model's answer: unknown fields go, bars snap to whole phrases of 8, the total is capped. Null when nothing usable is left. */
 export function parsePlan(raw: unknown): ArrangePlan | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -109,7 +114,7 @@ export function parsePlan(raw: unknown): ArrangePlan | null {
     const type = pick(TYPES, it.type);
     const n = Number(it.bars);
     if (!type || !Number.isFinite(n)) continue;
-    const bars = Math.min(PLAN_LIMITS.maxBars, Math.max(PLAN_LIMITS.minBars, Math.round(n / 4) * 4), PLAN_LIMITS.maxTotal - total);
+    const bars = Math.min(PLAN_LIMITS.maxBars, Math.max(PLAN_LIMITS.minBars, Math.round(n / 8) * 8), PLAN_LIMITS.maxTotal - total);
     if (bars < PLAN_LIMITS.minBars) break;
     const mute = Array.isArray(it.mute) ? [...new Set(it.mute.map((x) => pick(ROLES, x)).filter((x): x is Role => !!x))] : [];
     const name = typeof it.name === 'string' && it.name.trim() ? it.name.trim().slice(0, 24) : undefined;
@@ -117,8 +122,11 @@ export function parsePlan(raw: unknown): ArrangePlan | null {
     total += bars;
   }
   const track = r.scope === 'track';
-  // A tune to build always gets a structure: the club default when the model's is unusable.
-  if (track && !sections.some((sec) => sec.type === 'drop')) sections.splice(0, sections.length, ...DEFAULT_BUILD_SECTIONS.map((x) => ({ ...x })));
+  // A tune to build always gets a structure: the genre's own template when the model's is unusable (Schranz is not the hard-techno one).
+  if (track && !sections.some((sec) => sec.type === 'drop')) {
+    const genre = r.build && typeof r.build === 'object' ? (r.build as { genre?: unknown }).genre : undefined;
+    sections.splice(0, sections.length, ...sectionsForGenre(typeof genre === 'string' ? genre : undefined));
+  }
   if (!sections.some((sec) => sec.type === 'drop')) return null; // a track without a drop is not what anyone asked for
   const bpmN = Number(r.bpm);
   const bpm = Number.isFinite(bpmN) && bpmN >= PLAN_LIMITS.minBpm && bpmN <= PLAN_LIMITS.maxBpm ? Math.round(bpmN) : undefined;
@@ -154,6 +162,41 @@ export function planSections(plan: Pick<ArrangePlan, 'sections'>): Section[] {
     at += sec.bars;
   }
   return out;
+}
+
+/** The laid-out sections back as a plan, so the editor can change the structure that was actually built. */
+export function asPlanSections(sections: Section[]): PlanSection[] {
+  return sections.map((s) => {
+    const type: PlanSectionType = s.id === 'drop2' ? 'drop' : s.id === 'build2' ? 'build' : (s.id as PlanSectionType);
+    return { type, bars: s.bars, ...(s.label ? { name: s.label } : {}), ...(s.mute?.length ? { mute: [...s.mute] } : {}) };
+  });
+}
+
+/**
+ * One section longer or shorter by 8 bars. It stays between 8 and 64, and the tune stays within the plan's total.
+ * The same list comes back when the step would break that, so a tap at the end changes nothing.
+ */
+export function nudgeSection(sections: PlanSection[], index: number, dir: 1 | -1): PlanSection[] {
+  const s = sections[index];
+  if (!s) return sections;
+  const bars = s.bars + dir * SECTION_STEP;
+  if (bars < PLAN_LIMITS.minBars || bars > PLAN_LIMITS.maxBars) return sections;
+  const total = sections.reduce((n, x) => n + x.bars, 0) - s.bars + bars;
+  if (total > PLAN_LIMITS.maxTotal || total < PLAN_LIMITS.minBars) return sections;
+  return sections.map((x, i) => (i === index ? { ...x, bars } : x));
+}
+
+/** Toggles one role's mute on a section. The chip list stays in `SECTION_ROLES` order; an empty mute is left off the section. */
+export function toggleSectionMute(sections: PlanSection[], index: number, role: Role): PlanSection[] {
+  return sections.map((s, i) => {
+    if (i !== index) return s;
+    const mute = new Set(s.mute ?? []);
+    if (mute.has(role)) mute.delete(role);
+    else mute.add(role);
+    const list = SECTION_ROLES.filter((r) => mute.has(r));
+    const { mute: _old, ...rest } = s;
+    return list.length ? { ...rest, mute: list } : rest;
+  });
 }
 
 const plainText = (v: string) => v.toLowerCase().replace(/\.[a-z0-9]{2,5}\b/g, '').replace(/[^a-z0-9äöüß]+/g, ' ').trim();

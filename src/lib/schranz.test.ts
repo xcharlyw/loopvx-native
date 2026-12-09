@@ -2,7 +2,12 @@ import { pitchClasses, reworkAnthem, schranzRiff, SCALES, type MelodyOpts } from
 import { generatePattern } from './patterns';
 import { seededRandom } from './patterns';
 import { GENRES } from './genre';
-import { parsePlan } from './arrangePlan';
+import { parsePlan, planSections } from './arrangePlan';
+import { SCHRANZ_BUILD_SECTIONS, sectionsForGenre } from './trackBuild';
+import { arrange, roleOf } from './arranger';
+import { applyPreset, presetById } from '../audio/presets';
+import { createProject, createTrack } from './project';
+import type { Sample } from '../types';
 
 const opts = (seed: number, scale: MelodyOpts['scale'] = 'minor', bars = 8): MelodyOpts => ({ root: 5, scale, bars, rand: seededRandom(seed) });
 const step = (start: number) => Math.round(start * 16);
@@ -55,6 +60,55 @@ describe('Schranz and Baile drums', () => {
     const notes = generatePattern('kit-baile', { root: 0, bars: 1, seed: 1 });
     expect(notes.filter((n) => n.pitch === 36)).toHaveLength(4);
     expect(notes.filter((n) => [41, 45, 48].includes(n.pitch)).map((n) => step(n.start))).toEqual([0, 3, 6, 10, 12]);
+  });
+});
+
+describe('Schranz arrangement', () => {
+  const sum = (xs: { bars: number }[]) => xs.reduce((n, s) => n + s.bars, 0);
+  it('the template is 112 bars, every section a multiple of 8, with a short intro, an early drop and a hard short outro', () => {
+    const s = SCHRANZ_BUILD_SECTIONS;
+    expect(sum(s)).toBe(112);
+    expect(s.every((x) => x.bars % 8 === 0)).toBe(true);
+    expect(s[0]).toMatchObject({ type: 'intro', bars: 8 });
+    const laid = planSections({ sections: s });
+    expect(laid.find((x) => x.id === 'drop')!.start).toBe(16);
+    const outro = s[s.length - 1];
+    const hardOut = sectionsForGenre('hard-techno').at(-1)!;
+    expect(outro).toMatchObject({ type: 'outro', bars: 8 });
+    expect(hardOut.bars).toBe(16);
+    expect(outro.mute ?? []).not.toContain('lead');
+    expect(hardOut.mute).toContain('lead');
+  });
+  it('a 32-bar drop changes at bar 16, and the kick gap before it does not depend on the seed', () => {
+    const sections = planSections({ sections: SCHRANZ_BUILD_SECTIONS });
+    const project = createProject('S', 155, 'F minor');
+    const drums = applyPreset(createTrack('kick', project.sceneCount, 'Drums', 'midi'), presetById('kit-909')!);
+    const withDrums = { ...project, tracks: [...project.tracks, drums] };
+    const kick: Sample = { id: 'k', name: 'Kick Loop 155.wav', category: 'kick', bpm: 155, addedAt: 1 };
+    const top: Sample = { id: 't', name: 'Top Loop 155.wav', category: 'top', bpm: 155, addedAt: 1, duration: 3.2 };
+    const run = (seed: number) => arrange(withDrums, [kick, top], { seed, addMissingTracks: false, sections, styles: { drums: 'kit-schranz', lead: 'schranz' } });
+    const r = run(4);
+    const drop = r.sections.find((s) => s.id === 'drop')!;
+    expect(drop.start).toBe(16);
+    expect(drop.bars).toBe(32);
+    const drumTrack = r.project.tracks.find((t) => t.name === 'Drums')!;
+    const first = drumTrack.clips.find((c) => c.start === drop.start)!;
+    const second = drumTrack.clips.find((c) => c.start === drop.start + 16)!;
+    expect([first.length, second.length]).toEqual([16, 16]);
+    const claps = (c: { notes?: { pitch: number }[] }) => c.notes!.filter((n) => n.pitch === 39).length;
+    expect(claps(second)).toBeGreaterThan(claps(first));
+    const tops = r.project.tracks.find((t) => roleOf(t) === 'topLoop')!;
+    const covers = (bar: number) => tops.clips.some((c) => c.start <= bar && c.start + c.length > bar + 1e-6);
+    expect(covers(drop.start)).toBe(true);
+    expect(covers(drop.start + 16)).toBe(false);
+    const hole = (seed: number) => {
+      const out = run(seed);
+      const at = out.sections.find((s) => s.id === 'drop')!.start - 1;
+      const kickTrack = out.project.tracks.find((t) => roleOf(t) === 'kickLoop')!;
+      return kickTrack.clips.some((c) => c.start <= at && c.start + c.length > at + 1e-6);
+    };
+    expect(hole(4)).toBe(false);
+    expect(hole(99)).toBe(false);
   });
 });
 

@@ -49,7 +49,7 @@ export interface BuildRecipe {
   loudness: LoudnessTarget;
   /** The genre the user chose: steers the kit, the synth sound and the melody style (genre.ts); hard techno when missing. */
   genre?: BuildGenre;
-  /** The tempo the user chose (135..160 BPM); the project takes it when the tune is built. */
+  /** The tempo the user chose (150..160 BPM); the project takes it when the tune is built. */
   bpm?: number;
 }
 
@@ -117,7 +117,10 @@ export function durationText(bars: number, bpm: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** A DJ-friendly club structure: drums alone to mix in and out, two drops, a break for the synth and the vocal. */
+/**
+ * Hard techno, the club default: a 16-bar drums-only intro to mix in, the first drop at bar 32, and a 16-bar drums-only
+ * outro to mix out (lead and vocal stay muted). Every section is a multiple of 8.
+ */
 export const DEFAULT_BUILD_SECTIONS: PlanSection[] = [
   { type: 'intro', bars: 16, name: 'Intro', mute: ['lead', 'vocal'] },
   { type: 'build', bars: 16, name: 'Build 1' },
@@ -128,20 +131,40 @@ export const DEFAULT_BUILD_SECTIONS: PlanSection[] = [
   { type: 'outro', bars: 16, name: 'Outro', mute: ['lead', 'vocal'] },
 ];
 
+/**
+ * Schranz: a short intro, the first drop already at bar 16, and a hard 8-bar outro that keeps the riff (the lead is not
+ * muted — this is not the long drums-only mix-out of hard techno). Every section is a multiple of 8. Total 112 bars.
+ */
+export const SCHRANZ_BUILD_SECTIONS: PlanSection[] = [
+  { type: 'intro', bars: 8, name: 'Intro', mute: ['lead', 'vocal', 'pad'] },
+  { type: 'build', bars: 8, name: 'Build' },
+  { type: 'drop', bars: 32, name: 'Drop 1' },
+  { type: 'break', bars: 16, name: 'Break', mute: ['kickLoop'] },
+  { type: 'build', bars: 8, name: 'Build 2' },
+  { type: 'drop', bars: 32, name: 'Drop 2' },
+  { type: 'outro', bars: 8, name: 'Outro', mute: ['vocal', 'pad'] },
+];
+
+/** The structure a tune falls back to: Schranz has its own, everything else uses the hard-techno club template. Copies, so a caller can edit them. */
+export function sectionsForGenre(genre?: string): PlanSection[] {
+  const src = genre === 'schranz' ? SCHRANZ_BUILD_SECTIONS : DEFAULT_BUILD_SECTIONS;
+  return src.map((s) => ({ ...s, ...(s.mute ? { mute: [...s.mute] } : {}) }));
+}
+
 const total = (sections: PlanSection[]) => sections.reduce((n, s) => n + s.bars, 0);
-const MIN_BARS: Record<PlanSection['type'], number> = { intro: 8, build: 4, drop: 16, break: 8, outro: 8 };
+const MIN_BARS: Record<PlanSection['type'], number> = { intro: 8, build: 8, drop: 16, break: 8, outro: 8 };
 const GROW: PlanSection['type'][] = ['drop', 'break', 'intro', 'outro', 'build'];
 const SHRINK: PlanSection['type'][] = ['build', 'intro', 'outro', 'break', 'drop'];
 
 /**
- * The sections stretched or squeezed to `target` bars in whole phrases: drops and breaks grow first (that is where the music is),
- * builds, intro and outro give way first. Sections stay between their minimum and 64 bars.
+ * The sections stretched or squeezed to `target` bars in steps of 8: drops and breaks grow first (that is where the music is),
+ * builds, intro and outro give way first. Sections stay between their minimum and 64 bars, and on a multiple of 8.
  */
 export function fitSections(sections: PlanSection[], target: number): PlanSection[] {
   const out = sections.map((s) => ({ ...s }));
   for (let guard = 0; guard < 200 && total(out) !== target; guard++) {
     const diff = target - total(out);
-    const step = Math.abs(diff) >= 8 ? 8 : 4;
+    const step = 8;
     if (diff > 0) {
       // the shortest section of the first type that can still grow
       const type = GROW.find((t) => out.some((s) => s.type === t && s.bars + step <= 64));
@@ -159,13 +182,13 @@ export function fitSections(sections: PlanSection[], target: number): PlanSectio
 }
 
 /**
- * A reference's sections brought to `target` bars keeping their proportions (each scaled and rounded to whole 4-bar steps), the
+ * A reference's sections brought to `target` bars keeping their proportions (each scaled and rounded to whole 8-bar steps), the
  * remainder evened out by `fitSections`. Order, types and mutes stay.
  */
 export function scaleSections(sections: PlanSection[], target: number): PlanSection[] {
   const sum = total(sections);
   if (!sum) return sections;
-  const scaled = sections.map((s) => ({ ...s, bars: Math.min(64, Math.max(4, Math.round((s.bars * target) / sum / 4) * 4)) }));
+  const scaled = sections.map((s) => ({ ...s, bars: Math.min(64, Math.max(8, Math.round((s.bars * target) / sum / 8) * 8)) }));
   return fitSections(scaled, target);
 }
 

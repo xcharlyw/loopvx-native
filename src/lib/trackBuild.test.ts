@@ -8,10 +8,13 @@ import { sectionsFor } from './arranger';
 import { FEATURES } from './features';
 import { snareRolls } from './snareRoll';
 import { parsePlan, planSections } from './arrangePlan';
+import { vocalFields } from './vocalArrange';
 import { createProject, createTrack, trackKind, trackSynth } from './project';
 import {
   BUILD_SOUNDS,
   DEFAULT_BUILD_SECTIONS,
+  SCHRANZ_BUILD_SECTIONS,
+  sectionsForGenre,
   DEFAULT_RECIPE,
   LOW_PRESET,
   autoFaders,
@@ -132,7 +135,7 @@ describe('fitSections', () => {
       expect(total(fit)).toBe(target);
       expect(fit.map((s) => s.type)).toEqual(DEFAULT_BUILD_SECTIONS.map((s) => s.type));
       for (const s of fit) {
-        expect(s.bars % 4).toBe(0);
+        expect(s.bars % 8).toBe(0);
         expect(s.bars).toBeLessThanOrEqual(64);
       }
       expect(Math.min(...fit.filter((s) => s.type === 'drop').map((s) => s.bars))).toBeGreaterThanOrEqual(16);
@@ -144,6 +147,38 @@ describe('fitSections', () => {
     expect(longer.filter((s) => s.type === 'drop').map((s) => s.bars)).toEqual([40, 32]);
     const shorter = fitSections(DEFAULT_BUILD_SECTIONS, total(DEFAULT_BUILD_SECTIONS) - 8);
     expect(shorter.filter((s) => s.type === 'build').map((s) => s.bars)).toEqual([8, 8]);
+  });
+
+  it('Schranz is a different template: short intro, early drop, hard short outro, all multiples of 8', () => {
+    const hard = sectionsForGenre('hard-techno');
+    const schranz = sectionsForGenre('schranz');
+    expect(schranz).toEqual(SCHRANZ_BUILD_SECTIONS);
+    expect(hard.map((s) => s.bars)).toEqual(DEFAULT_BUILD_SECTIONS.map((s) => s.bars));
+    const sum = (xs: { bars: number }[]) => xs.reduce((n, s) => n + s.bars, 0);
+    expect(sum(schranz)).toBe(112);
+    expect(schranz.every((s) => s.bars % 8 === 0)).toBe(true);
+    expect(hard.every((s) => s.bars % 8 === 0)).toBe(true);
+    expect(schranz[0]).toMatchObject({ type: 'intro', bars: 8 });
+    expect(hard[0]).toMatchObject({ type: 'intro', bars: 16 });
+    const laid = planSections({ sections: schranz });
+    expect(laid.find((s) => s.id === 'drop')!.start).toBe(16);
+    expect(planSections({ sections: hard }).find((s) => s.id === 'drop')!.start).toBe(32);
+    const outro = schranz[schranz.length - 1];
+    const hardOut = hard[hard.length - 1];
+    expect(outro).toMatchObject({ type: 'outro', bars: 8 });
+    expect(hardOut).toMatchObject({ type: 'outro', bars: 16 });
+    expect(outro.mute ?? []).not.toContain('lead');
+    expect(hardOut.mute ?? []).toContain('lead');
+    expect(outro.mute).not.toEqual(hardOut.mute);
+  });
+});
+
+describe('AI vocal for a built tune', () => {
+  it('uses the chosen genre, language and voice, and the saved text instead of the model hook', () => {
+    const fields = vocalFields({ genre: 'schranz', vocalPrompt: 'dark', lyrics: 'model hook' }, { text: 'Mein Text\n\nZweite Strophe', language: 'de', voiceId: 'voice-1', voiceName: 'Karl' }, 16);
+    expect(fields).toMatchObject({ genre: 'schranz', language: 'de', voiceId: 'voice-1', voiceName: 'Karl', lyrics: 'Mein Text\n\nZweite Strophe', vocalsOnly: true, bars: 16, prompt: 'dark' });
+    expect(vocalFields({ lyrics: 'hook lines' }, {}, 8)).toMatchObject({ genre: 'hard-techno', lyrics: 'hook lines', bars: 8 });
+    expect(vocalFields({ genre: 'trance' }, { text: '   ' }, 8).lyrics).toBe('');
   });
 });
 

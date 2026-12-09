@@ -5,11 +5,11 @@ import { detectTempo } from '../audio/tempo';
 import { parseSampleName } from '../audio/timing';
 import { db } from '../storage/db';
 import type { Note, Sample } from '../types';
-import { download, driveCanRead, driveLinked, folderInfo, listFiles, type DriveFile } from './drive';
+import { download, driveLinked, folderInfo, type DriveFile } from './drive';
 import { pickMode } from './audioToMidi';
 import type { ScaleName } from './melody';
 import { cleanCorpus, toPhrases, withPhrases, withoutSource, type Phrase, type PhraseSource } from './melodyCorpus';
-import { MIDI_QUERY, eventsToNotes, midiFolders, type MidiFolder } from './melodyTrainPlan';
+import { eventsToNotes, midiFolders, type MidiFolder } from './melodyTrainPlan';
 import { readMidiFile } from './midi';
 import { listMidiFiles } from './midiFiles';
 import { decode } from './styleRun';
@@ -152,12 +152,13 @@ export const learnMidiFiles = (files: DriveFile[]) =>
 
 /** MIDI files the training can reach in Drive, grouped by folder with the folders' names. */
 export async function driveMidiFolders(): Promise<(MidiFolder & { name: string })[]> {
-  if (!(await driveLinked())) throw new Error('Für MIDI aus Drive bitte mit Google anmelden.');
+  if (!(await driveLinked())) throw new Error('Für MIDI aus Drive bitte Google Drive verbinden.');
   await loadCorpus();
-  const files = (await driveCanRead()) ? (await listFiles(MIDI_QUERY)).slice(0, 2000) : await listMidiFiles();
+  // drive.file only lists the folder the app created (LOOPVX/MIDI), not every .mid in the user's Drive.
+  const files = await listMidiFiles();
   const groups = midiFolders(files, state.corpus);
-  const names = await Promise.all(groups.slice(0, 60).map((g) => (g.id === 'root' ? Promise.resolve({ name: 'Meine Ablage' }) : folderInfo(g.id))));
-  return groups.slice(0, 60).map((g, i) => ({ ...g, name: names[i]?.name ?? 'Ordner' }));
+  const names = await Promise.all(groups.slice(0, 60).map((g) => (g.id === 'root' ? Promise.resolve({ name: 'LOOPVX/MIDI' }) : folderInfo(g.id))));
+  return groups.slice(0, 60).map((g, i) => ({ ...g, name: names[i]?.name ?? 'LOOPVX/MIDI' }));
 }
 
 /** A piano roll idea the user kept: learned at once (counts twice in the model). */

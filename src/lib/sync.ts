@@ -1,7 +1,7 @@
 import { AppState, Platform } from 'react-native';
 import { db, onDbChange } from '../storage/db';
 import type { Project, Sample, SampleCategory } from '../types';
-import { copyFile, createFile, uploadLarge, childrenOf, download, DriveAuthError, driveLinked, folder, forgetDriveToken, trash, updateFile, type DriveFile } from './drive';
+import { copyFile, createFile, uploadLarge, childrenOf, download, DriveAuthError, DriveRequestError, driveLinked, folder, forgetDriveToken, trash, updateFile, type DriveFile } from './drive';
 import { createProject } from './project';
 import { usedSampleIds } from './duplicates';
 import { planMissing } from './missingSamples';
@@ -168,7 +168,8 @@ async function bytesForUpload(sample: Sample): Promise<{ ok: true; bytes: ArrayB
     return { ok: false, kind: localMissing ? 'missing' : 'unchecked' };
   } catch (e) {
     if (e instanceof DriveAuthError) throw e;
-    if (isConfirmedMissing(e) && localMissing) return { ok: false, kind: 'missing' };
+    // Under drive.file an original the app never opened answers 404/403: as gone for this app as a deleted file.
+    if ((isConfirmedMissing(e) || (e instanceof DriveRequestError && e.missing)) && localMissing) return { ok: false, kind: 'missing' };
     return { ok: false, kind: 'unchecked' };
   }
 }
@@ -193,8 +194,17 @@ async function syncSamples(dir: string, memory: StoredMemory, manual: boolean): 
         await updateFile(fileId, { appProperties: sampleProps(sample) }); // audio never changes, only metadata
       } else {
         const meta = { name: sample.name, parents: [dir], appProperties: sampleProps(sample) };
-        // A sample imported from Drive is copied inside Drive (no upload from the phone); anything else, or a refused copy, is uploaded.
-        const copied = sample.driveId ? await copyFile(sample.driveId, meta).then(() => true, (e) => (e instanceof DriveAuthError ? Promise.reject(e) : false)) : false;
+        // copyFile only reaches a file this app created or the user opened. Otherwise the bytes on this device are uploaded.
+        let copied = false;
+        if (sample.driveId) {
+          try {
+            await copyFile(sample.driveId, meta);
+            copied = true;
+          } catch (e) {
+            if (e instanceof DriveAuthError) throw e;
+            copied = false;
+          }
+        }
         if (!copied) {
           // Drive is the master copy, so the device may hold only the metadata: then take the bytes from the original Drive file.
           const read = await bytesForUpload(sample);

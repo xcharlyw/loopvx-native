@@ -65,7 +65,7 @@ export function MelodyTrainPanel() {
         const list = await driveMidiFolders();
         setFolders(list);
         setPicked(new Set());
-        if (!list.length) toast('Keine MIDI-Dateien in Google Drive gefunden.');
+        if (!list.length) toast('Keine MIDI-Dateien in LOOPVX/MIDI. Lade eine .mid vom Gerät hoch, dann liegt sie dort.');
       } finally {
         setLoadingDrive(false);
       }
@@ -87,7 +87,7 @@ export function MelodyTrainPanel() {
     <Sheet title="Melodie-Training">
       <View style={s.body}>
         <Txt style={s.note}>
-          Die App lernt aus deinen Melodien: Synth-Loops und Stems (Audio → MIDI), MIDI-Dateien aus Google Drive und Ideen, die du in der Piano Roll behältst. Daraus schreibt „✦ Mein Stil“ in der Piano Roll neue Melodien in deinem Stil, in der Tonart des Projekts, nie eine Kopie. Läuft auf deinem Gerät, gratis.
+          Die App lernt aus deinen Melodien: Synth-Loops und Stems (Audio → MIDI), MIDI-Dateien aus LOOPVX/MIDI und Ideen, die du in der Piano Roll behältst. Daraus schreibt „✦ Mein Stil“ in der Piano Roll neue Melodien in deinem Stil, in der Tonart des Projekts, nie eine Kopie. Läuft auf deinem Gerät, gratis.
         </Txt>
         <View style={s.stats}>
           <Txt style={s.big}>{corpus.length}</Txt>
@@ -109,8 +109,8 @@ export function MelodyTrainPanel() {
             <Btn small kind="primary" disabled={!loops.length} accessibilityLabel="Synth-Loops lernen" onPress={() => void guard(async () => done(await learnLoops(loops), 'Loops'))}>
               {loops.length ? `Synth-Loops lernen (${loops.length} neu)` : 'Synth-Loops: alle gelernt'}
             </Btn>
-            <Btn small disabled={loadingDrive} accessibilityLabel="MIDI aus Google Drive lernen" onPress={() => void openDrive()}>
-              {loadingDrive ? 'Suche MIDIs …' : 'MIDI aus Drive …'}
+            <Btn small disabled={loadingDrive} accessibilityLabel="MIDI aus LOOPVX/MIDI lernen" onPress={() => void openDrive()}>
+              {loadingDrive ? 'Suche MIDIs …' : 'MIDI aus LOOPVX/MIDI …'}
             </Btn>
             <Btn small disabled={!stems.length} accessibilityLabel="Synth-Stems lernen" onPress={() => void guard(async () => done(await learnStems(stems), 'Stems'))}>
               {stems.length ? `Stems lernen (${stems.length})` : 'Stems: keine neuen'}
@@ -123,7 +123,7 @@ export function MelodyTrainPanel() {
 
         {folders && !busy && (
           <View style={s.box}>
-            <Txt style={s.head}>MIDI-Ordner in Google Drive</Txt>
+            <Txt style={s.head}>MIDI in LOOPVX/MIDI</Txt>
             {folders.map((f) => (
               <Chip key={f.id} variant={picked.has(f.id) ? 'on' : 'ghost'} accessibilityLabel={`Ordner ${f.name}`} onPress={() => setPicked((old) => { const next = new Set(old); if (next.has(f.id)) next.delete(f.id); else next.add(f.id); return next; })}>
                 {`${f.name} · ${f.files.length} MIDI${f.fresh < f.files.length ? ` (${f.fresh} neu)` : ''}`}

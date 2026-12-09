@@ -30,9 +30,6 @@ export function synthStems(samples: Sample[], corpus: Phrase[]): Sample[] {
   return samples.filter((s) => !done.has(s.id) && stemKindOf(s.name) === 'synth');
 }
 
-/** The Drive query for MIDI files (any folder the read scope reaches). */
-export const MIDI_QUERY = "(name contains '.mid' or mimeType = 'audio/midi' or mimeType = 'audio/x-midi')";
-
 export interface MidiFolder {
   id: string;
   files: DriveFile[];

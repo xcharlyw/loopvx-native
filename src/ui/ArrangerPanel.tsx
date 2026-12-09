@@ -27,7 +27,7 @@ import { ArrangeSteps } from './ArrangeSteps';
 import { SectionEditor } from './SectionEditor';
 
 // Where the AI may take sounds from; kept while the app runs. Splice is off by default (the first download costs a credit).
-let chosenSources: FxSources = { library: true, drive: true, splice: false };
+let chosenSources: FxSources = { library: true, drive: false, splice: false };
 
 /**
  * One step: the text goes to Gemini, which answers with a plan (`requestPlan`), and the app applies it right away. A request for
@@ -276,7 +276,10 @@ export function ArrangerPanel() {
           </Chip>
         )}
       </View>
-      {sources.splice && <Txt style={s.note}>Splice: der erste Download eines Sounds kostet einen Credit, die App fragt vorher.</Txt>}
+        {sources.drive && (
+          <Txt style={s.note}>Google Drive: die Suche im ganzen Drive gibt es nicht mehr. Sounds kommen aus der Library (der Ordner LOOPVX wird dorthin synchronisiert).</Txt>
+        )}
+        {sources.splice && <Txt style={s.note}>Splice: der erste Download eines Sounds kostet einen Credit, die App fragt vorher.</Txt>}
 
       <View style={s.promptBox}>
         <TextInput

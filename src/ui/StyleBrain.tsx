@@ -75,7 +75,7 @@ export function StyleBrain() {
         <View style={{ gap: 6, marginTop: 8 }}>
           <TextInput style={s.input} placeholder="Tunes suchen (Name, Ordner)" placeholderTextColor={C.dim} value={query} onChangeText={setQuery} accessibilityLabel="Tunes suchen" />
           {tunes.length === 0 ? (
-            <Txt style={s.note}>Keine Tunes in der Library (länger als ~75 s). Importiere zuerst einen Ordner aus Google Drive (Library → Google Drive).</Txt>
+            <Txt style={s.note}>Keine Tunes in der Library (länger als ~75 s). Lade den Tune vom Gerät hoch oder wähle die Datei unter Library → Google Drive.</Txt>
           ) : (
             tunes.map((t) => (
               <Chip key={t.id} variant={picked.includes(t.id) ? 'on' : 'ghost'} onPress={() => toggle(t.id)} accessibilityLabel={`${t.name} auswählen`} style={s.tune}>

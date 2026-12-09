@@ -31,11 +31,21 @@ export const DRIVE_TOKEN_ENDPOINT = `${API_BASE}/drive-token`;
 /** Relays Drive requests for networks that block googleapis.com (see lib/driveRelay.ts). */
 export const DRIVE_PROXY_ENDPOINT = `${API_BASE}/drive-proxy`;
 
-/** Drive access: the app's own LOOPVX folder (drive.file) for sync ... */
+/**
+ * The only Drive scope the app requests. Non-sensitive: files and folders the app created,
+ * plus files the user opens in the Google Picker. `drive.readonly` is restricted (CASA audit) and is not requested.
+ */
 export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
-/** ... plus read-only access to the rest of Drive, only used to import loops the user picks (never writes there). */
-export const DRIVE_READ_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
-export const DRIVE_SCOPE = `${DRIVE_FILE_SCOPE} ${DRIVE_READ_SCOPE}`;
+/**
+ * Public browser key for the Google Picker (Cloud Console → APIs → Picker API, HTTP-referrer restricted).
+ * Unset: the web import uses the file picker. Not a secret.
+ */
+export const GOOGLE_PICKER_KEY = process.env.EXPO_PUBLIC_GOOGLE_PICKER_KEY ?? '';
+/**
+ * Optional Cloud project number for the Picker's setAppId. Not a secret.
+ * Unset: the number is derived from the server's Google OAuth client id (the digits before the first "-").
+ */
+export const GOOGLE_APP_ID = process.env.EXPO_PUBLIC_GOOGLE_APP_ID ?? '';
 /** Lyric / hook ideas for AI vocals (Gemini). */
 export const LYRICS_ENDPOINT = `${API_BASE}/lyrics`;
 /** Vocals to text (Gemini). */

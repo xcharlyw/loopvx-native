@@ -5,7 +5,9 @@ import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
-import { DRIVE_SCOPE, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../config';
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../config';
+import { DRIVE_CONNECT_PARAMS, LOGIN_SCOPES, driveConnectScopes } from './googleScopes';
+import { revokeGoogleToken } from './googleRevoke';
 
 const isWeb = Platform.OS === 'web';
 
@@ -39,28 +41,26 @@ export async function getGoogleRefreshToken(): Promise<string | null> {
   return AsyncStorage.getItem(GOOGLE_REFRESH_KEY);
 }
 
-/** Google sign-in that also grants Drive access (offline: Google returns a refresh token). */
-const googleOptions = {
-  scopes: DRIVE_SCOPE,
-  // prompt=consent: Google only issues a refresh token when the consent screen is shown.
-  queryParams: { access_type: 'offline', prompt: 'consent' },
-};
-
 export async function getSession(): Promise<Session | null> {
   const { data } = await supabase().auth.getSession();
   return data.session;
 }
 
-export async function signIn(): Promise<void> {
+/**
+ * Google OAuth through Supabase. `offline` is only the Drive connect: it asks for a refresh token
+ * (`prompt=consent`) and does not set `include_granted_scopes`, so a reconnect replaces the old grant.
+ */
+async function googleOAuth(scopes: string, offline: boolean): Promise<void> {
+  const options = { scopes, ...(offline ? { queryParams: { ...DRIVE_CONNECT_PARAMS } } : {}) };
   if (isWeb) {
-    const { error } = await supabase().auth.signInWithOAuth({ provider: 'google', options: { ...googleOptions, redirectTo: window.location.origin } });
+    const { error } = await supabase().auth.signInWithOAuth({ provider: 'google', options: { ...options, redirectTo: window.location.origin } });
     if (error) throw error;
     return;
   }
   const redirectTo = Linking.createURL('auth-callback');
   const { data, error } = await supabase().auth.signInWithOAuth({
     provider: 'google',
-    options: { ...googleOptions, redirectTo, skipBrowserRedirect: true },
+    options: { ...options, redirectTo, skipBrowserRedirect: true },
   });
   if (error) throw error;
   const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
@@ -72,6 +72,30 @@ export async function signIn(): Promise<void> {
   if (exchanged.session?.provider_refresh_token) await AsyncStorage.setItem(GOOGLE_REFRESH_KEY, exchanged.session.provider_refresh_token);
 }
 
+/** Account only: openid, email, profile. No Drive scope and no refresh token. */
+export function signIn(): Promise<void> {
+  return googleOAuth(LOGIN_SCOPES, false);
+}
+
+/**
+ * Drive for an already signed-in user: `drive.file` plus offline access. Same Google account as the login.
+ * The previous refresh token is revoked first. Revoking any token for this client drops the whole grant,
+ * including a token from a later consent, so the new consent has to come after the revoke.
+ */
+export async function connectDrive(): Promise<void> {
+  const previous = await getGoogleRefreshToken();
+  if (previous && (await revokeGoogleToken(previous))) await AsyncStorage.removeItem(GOOGLE_REFRESH_KEY);
+  const { forgetDriveToken, driveAccessToken } = await import('./drive');
+  forgetDriveToken();
+  await googleOAuth(driveConnectScopes(), true);
+  // Web leaves the page for Google, so the new token is fetched after the reload. On the phone the
+  // cached access token would otherwise keep the old drive.readonly scope for up to an hour.
+  if (!isWeb) {
+    forgetDriveToken();
+    await driveAccessToken().catch(() => undefined);
+  }
+}
+
 export async function signOut(): Promise<void> {
   await AsyncStorage.removeItem(GOOGLE_REFRESH_KEY);
   await supabase().auth.signOut();
@@ -81,9 +105,39 @@ export async function signOut(): Promise<void> {
 export function useSession(): Session | null {
   const [session, setSession] = useState<Session | null>(null);
   useEffect(() => {
-    void getSession().then(setSession);
+    void getSession().then((s) => {
+      setSession(s);
+      markAuthReady();
+    });
     const { data } = supabase().auth.onAuthStateChange((_event, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, []);
   return session;
+}
+
+// The first restored session (including "signed out") has landed. The sign-in gate waits for this so it does not flash.
+let authReady = false;
+const authReadyListeners = new Set<() => void>();
+
+function markAuthReady() {
+  if (authReady) return;
+  authReady = true;
+  authReadyListeners.forEach((l) => l());
+}
+
+/** True once the stored session has been read. Stays false on the first render. */
+export function useAuthReady(): boolean {
+  const [ready, setReady] = useState(authReady);
+  useEffect(() => {
+    if (authReady) {
+      setReady(true);
+      return;
+    }
+    const listen = () => setReady(true);
+    authReadyListeners.add(listen);
+    return () => {
+      authReadyListeners.delete(listen);
+    };
+  }, []);
+  return ready;
 }

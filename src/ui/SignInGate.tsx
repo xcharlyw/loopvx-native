@@ -39,9 +39,9 @@ function Rings() {
   );
 }
 
-const POINTS = ['Projekte und Samples liegen in deinem Google Drive', 'Weiterarbeiten auf jedem Gerät, nichts bleibt nur auf dem Handy', 'Ein Tipp auf Anmelden, dann Drive-Zugriff erlauben'];
+const POINTS = ['Anmeldung nur für dein LOOPVX-Konto, ohne Zugriff auf dein ganzes Drive', 'Danach „Google Drive verbinden“: nur der Ordner LOOPVX', 'Projekte und Samples sind dann auf Handy und PC gleich'];
 
-/** Google Drive holds every project and sample, so LOOPVX works only while signed in with Drive access. */
+/** The app opens once the Google account is signed in. Drive is a second step and only sees the LOOPVX folder. */
 export function SignInGate({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();

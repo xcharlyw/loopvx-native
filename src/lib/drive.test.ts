@@ -1,4 +1,5 @@
-import { DriveAuthError, browseChildren, multipartBody } from './drive';
+import { DriveAuthError, copyFile, driveGrantedScope, forgetDriveToken, multipartBody } from './drive';
+import { googleHasOldScopes } from './googleScopes';
 import * as supabase from './supabase';
 
 jest.mock('./supabase', () => ({ getGoogleRefreshToken: jest.fn(), getSession: jest.fn() }));
@@ -29,38 +30,36 @@ describe('multipartBody', () => {
   });
 });
 
-describe('browseChildren', () => {
+describe('granted scope and a missing original', () => {
   const realFetch = globalThis.fetch;
+  beforeEach(() => forgetDriveToken());
   afterEach(() => {
     globalThis.fetch = realFetch;
+    forgetDriveToken();
   });
 
-  /** A Drive that answers the token request and records every file query. */
-  function drive(files: unknown[]) {
+  function drive(status: number, body: string) {
     (supabase.getGoogleRefreshToken as jest.Mock).mockResolvedValue('1//r');
     (supabase.getSession as jest.Mock).mockResolvedValue({ access_token: 'sb' });
-    const queries: string[] = [];
     globalThis.fetch = jest.fn(async (url: string) => {
-      if (url.includes('drive-token')) return new Response(JSON.stringify({ accessToken: 'ya29', expiresIn: 3600 }));
-      queries.push(new URL(url).searchParams.get('q') ?? '');
-      return new Response(JSON.stringify({ files }));
+      if (String(url).includes('drive-token')) {
+        return new Response(JSON.stringify({ accessToken: 'ya29', expiresIn: 3600, scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(body, { status, headers: { 'content-type': 'application/json' } });
     }) as unknown as typeof fetch;
-    return queries;
   }
 
-  it('asks for the folders of the user without parent to find the computers, and returns only those', async () => {
-    const queries = drive([
-      { id: 'mac', name: 'My Mac', mimeType: 'application/vnd.google-apps.folder' },
-      { id: 'in', name: 'Loops', mimeType: 'application/vnd.google-apps.folder', parents: ['r'] },
-    ]);
-    expect((await browseChildren('__computers')).map((f) => f.name)).toEqual(['My Mac']);
-    expect(queries[0]).toBe("mimeType = 'application/vnd.google-apps.folder' and 'me' in owners and trashed = false");
+  it('remembers the scope the token endpoint returned, including an old drive.readonly grant', async () => {
+    drive(404, JSON.stringify({ error: { code: 404, message: 'File not found: x.', errors: [{ reason: 'notFound' }] } }));
+    await expect(copyFile('gone', { name: 'a.wav' })).rejects.toMatchObject({ name: 'DriveRequestError', status: 404, missing: true });
+    const scope = await driveGrantedScope();
+    expect(scope).toMatch(/drive\.readonly/);
+    expect(googleHasOldScopes(scope ?? undefined)).toBe(true);
   });
 
-  it('lists what is shared with the user and the children of a normal folder', async () => {
-    const queries = drive([]);
-    await browseChildren('__shared');
-    await browseChildren('abc');
-    expect(queries).toEqual(['sharedWithMe = true and trashed = false', "'abc' in parents and trashed = false"]);
+  it('has no scope when Drive is not connected', async () => {
+    (supabase.getGoogleRefreshToken as jest.Mock).mockResolvedValue(null);
+    (supabase.getSession as jest.Mock).mockResolvedValue(null);
+    expect(await driveGrantedScope()).toBeNull();
   });
 });

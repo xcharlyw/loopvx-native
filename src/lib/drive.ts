@@ -1,7 +1,7 @@
-import { driveErrorText, serverErrorText } from './driveError';
+import { driveErrorText, driveFileMissing, serverErrorText } from './driveError';
 import { DOWNLOAD_CHUNK, RELAY_SINGLE_LIMIT, UPLOAD_CHUNK, downloadRange, looksBlocked, nextOffset, totalOf } from './driveRelay';
-import { DRIVE_PROXY_ENDPOINT, DRIVE_TOKEN_ENDPOINT } from '../config';
-import { COMPUTERS_ID, SHARED_ID, computerFolders } from './driveImport';
+import { DRIVE_PROXY_ENDPOINT, DRIVE_TOKEN_ENDPOINT, GOOGLE_APP_ID } from '../config';
+import { pickerAppId } from './googleAppId';
 import { getGoogleRefreshToken, getSession } from './supabase';
 
 // Google Drive REST v3, limited to files this app created (drive.file scope).
@@ -30,7 +30,7 @@ export interface DriveMeta {
   trashed?: boolean;
 }
 
-/** Drive access is missing or was revoked: the fix is signing in with Google again. */
+/** Drive access is missing or was revoked: the fix is connecting Google Drive again. */
 export class DriveAuthError extends Error {
   constructor(message = '') {
     super(message);
@@ -39,7 +39,19 @@ export class DriveAuthError extends Error {
   }
 }
 
-let cached: { token: string; expires: number; scope: string } | null = null;
+/** A Drive request failed. `missing` means the file is gone or this token cannot see it. */
+export class DriveRequestError extends Error {
+  readonly status: number;
+  readonly missing: boolean;
+  constructor(message: string, status: number, missing: boolean) {
+    super(message);
+    this.name = 'DriveRequestError';
+    this.status = status;
+    this.missing = missing;
+  }
+}
+
+let cached: { token: string; expires: number; scope: string; appId: string | null } | null = null;
 
 export async function driveLinked(): Promise<boolean> {
   return Boolean((await getGoogleRefreshToken()) && (await getSession()));
@@ -61,17 +73,36 @@ async function accessToken(): Promise<string> {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
     body: JSON.stringify({ refreshToken }),
   });
-  if (res.status === 401) throw new DriveAuthError(serverErrorText(401, await res.text(), 'Bitte neu mit Google anmelden'));
+  if (res.status === 401) throw new DriveAuthError(serverErrorText(401, await res.text(), 'Bitte Google Drive neu verbinden'));
   if (!res.ok) throw new Error(serverErrorText(res.status, await res.text(), 'Drive-Anmeldung fehlgeschlagen'));
-  const json = (await res.json()) as { accessToken: string; expiresIn: number; scope?: string };
-  cached = { token: json.accessToken, expires: Date.now() + json.expiresIn * 1000, scope: json.scope ?? '' };
+  const json = (await res.json()) as { accessToken: string; expiresIn: number; scope?: string; appId?: string };
+  cached = { token: json.accessToken, expires: Date.now() + json.expiresIn * 1000, scope: json.scope ?? '', appId: json.appId ?? null };
   return cached.token;
 }
 
-/** True when the user granted read access to their whole Drive (needed to import loops from existing folders). */
-export async function driveCanRead(): Promise<boolean> {
-  await accessToken();
-  return /drive\.readonly/.test(cached?.scope ?? '');
+/**
+ * The Cloud project number for the Google Picker. `EXPO_PUBLIC_GOOGLE_APP_ID` wins; otherwise the number
+ * `api/drive-token` derived from the OAuth client id.
+ */
+export async function drivePickerAppId(): Promise<string | null> {
+  const override = pickerAppId(GOOGLE_APP_ID, null);
+  if (override) return override;
+  try {
+    await accessToken();
+    return pickerAppId(null, cached?.appId);
+  } catch {
+    return null;
+  }
+}
+
+/** The scope string `api/drive-token` returned for the stored refresh token, or null when Drive is not connected. */
+export async function driveGrantedScope(): Promise<string | null> {
+  try {
+    await accessToken();
+    return cached?.scope ?? '';
+  } catch {
+    return null;
+  }
 }
 
 // The relay (Karl at the office PC: a company web filter answers instead of Google): when a direct request to googleapis.com gets a web page
@@ -163,11 +194,11 @@ async function call(url: string, init: RequestInit = {}, retried = false, large 
     return res;
   }
   const body = await res.text().catch(() => '');
-  if (res.status === 401) throw new DriveAuthError('Google-Drive-Zugriff abgelaufen, bitte neu mit Google anmelden');
+  if (res.status === 401) throw new DriveAuthError('Google-Drive-Zugriff abgelaufen, bitte Google Drive neu verbinden');
   if (/accessNotConfigured|has not been used|is disabled/i.test(body)) {
     throw new Error('Die Google-Drive-API ist im Google-Cloud-Projekt noch nicht aktiviert.');
   }
-  throw new Error(driveErrorText(res.status, body));
+  throw new DriveRequestError(driveErrorText(res.status, body), res.status, driveFileMissing(res.status, body));
 }
 
 const escapeQ = (v: string) => v.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -190,13 +221,6 @@ export function childrenOf(folderId: string): Promise<DriveFile[]> {
   return listFiles(`'${escapeQ(folderId)}' in parents`);
 }
 
-/** What the import browser shows inside a folder or one of the virtual places (computers, shared with me). */
-export async function browseChildren(id: string): Promise<DriveFile[]> {
-  if (id === COMPUTERS_ID) return computerFolders(await listFiles(`mimeType = '${FOLDER_MIME}' and 'me' in owners`));
-  if (id === SHARED_ID) return listFiles('sharedWithMe = true');
-  return childrenOf(id);
-}
-
 /** Name and (first) parent of one Drive file or folder; null when it cannot be read (no access, deleted). */
 export async function folderInfo(id: string): Promise<{ name: string; parent?: string } | null> {
   try {
@@ -206,11 +230,6 @@ export async function folderInfo(id: string): Promise<{ name: string; parent?: s
     if (e instanceof DriveAuthError) throw e;
     return null;
   }
-}
-
-/** Audio and folders anywhere in Drive whose name contains `text` (needs the read scope). */
-export function searchByName(text: string): Promise<DriveFile[]> {
-  return listFiles(`name contains '${escapeQ(text)}' and mimeType != 'application/vnd.google-apps.shortcut'`);
 }
 
 /** The app's folder for `role`, created on first use. Found by app property, so renaming it in Drive is fine. */
@@ -261,7 +280,11 @@ export async function createFile(meta: DriveMeta, data?: Uint8Array, mimeType = 
   }
 }
 
-/** A copy made inside Drive: no bytes pass through this device. Needs read access to the original (drive.readonly). */
+/**
+ * A copy made inside Drive: no bytes pass through this device.
+ * With `drive.file` this only works for a file the app created or the user opened (Google Picker).
+ * Callers upload the local bytes when it fails, and treat a missing original as missing rather than a hard error.
+ */
 export async function copyFile(fileId: string, meta: DriveMeta): Promise<DriveFile> {
   const res = await call(`${API}/files/${encodeURIComponent(fileId)}/copy?fields=id,name,appProperties`, {
     method: 'POST',

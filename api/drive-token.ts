@@ -1,6 +1,7 @@
 // Vercel Function: trades the user's Google refresh token for a short-lived Drive access token.
 // Refreshing needs the OAuth client secret, which must never reach the app, so it lives here
 // (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET: the same Google client the Supabase login uses).
+import { googleProjectNumber } from '../src/lib/googleAppId';
 import { authorize, deniedStatus, text } from './_lib/auth';
 
 export async function POST(req: Request): Promise<Response> {
@@ -26,10 +27,16 @@ export async function POST(req: Request): Promise<Response> {
   });
   const json = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; scope?: string; error?: string };
   // invalid_grant: revoked, expired (7 days while the consent screen is in "Testing"), or a different client.
-  if (json.error === 'invalid_grant') return text(401, 'Google-Drive-Zugriff abgelaufen, bitte neu mit Google anmelden');
+  if (json.error === 'invalid_grant') return text(401, 'Google-Drive-Zugriff abgelaufen, bitte Google Drive neu verbinden');
   // The client ID is public; naming it shows which client the server used (secret never leaves the server).
   if (json.error === 'invalid_client') return text(502, `Google: invalid_client (Server-Client ${clientId}, Secret ${clientSecret.length} Zeichen)`);
   if (!res.ok || !json.access_token) return text(502, `Google: ${json.error ?? res.status}`);
-  // scope: what the user granted (the app shows the Drive import only when drive.readonly is part of it)
-  return Response.json({ accessToken: json.access_token, expiresIn: json.expires_in ?? 3600, scope: json.scope }, { headers: { 'Cache-Control': 'no-store' } });
+  // scope: what the user granted. A token that still lists drive.readonly gets the reconnect hint.
+  // appId: the Cloud project number (public), so the web Picker can call setAppId. drive.file only grants
+  // the picked files to this app when that number matches the OAuth client.
+  const appId = googleProjectNumber(clientId);
+  return Response.json(
+    { accessToken: json.access_token, expiresIn: json.expires_in ?? 3600, scope: json.scope, ...(appId ? { appId } : {}) },
+    { headers: { 'Cache-Control': 'no-store' } },
+  );
 }

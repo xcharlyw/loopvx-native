@@ -10,8 +10,9 @@ import { preparePageAudio } from '../audio/pageAudio';
 import { C, font } from '../constants/theme';
 import { matchesKey } from '../lib/keymap';
 import { boot, dismissToast, getState, setBrowserW, setState, toast, useStore } from '../lib/store';
-import { getSession, useSession } from '../lib/supabase';
-import { driveLinked } from '../lib/drive';
+import { getSession, useAuthReady, useSession } from '../lib/supabase';
+import { driveGrantedScope, driveLinked } from '../lib/drive';
+import { DRIVE_RECONNECT_HINT, googleHasOldScopes } from '../lib/googleScopes';
 import { fetchSampleAudio, noteAudioUsed, startSync, syncNow } from '../lib/sync';
 import { SignInGate } from './SignInGate';
 import { ArrangeView } from './ArrangeView';
@@ -331,7 +332,19 @@ function ZoomBox({ children }: { children: ReactNode }) {
   return <View style={zoomed}>{children}</View>;
 }
 
-/** `signedIn` replaces the usual single screen once Drive is linked (the iPhone's system tab bar puts its tabs there). */
+let oldScopeHinted = false;
+
+/** Once per launch: the stored Drive token still carries drive.readonly, so the user should reconnect. */
+function hintOldDriveScopes() {
+  if (oldScopeHinted) return;
+  void driveGrantedScope().then((scope) => {
+    if (oldScopeHinted || !googleHasOldScopes(scope ?? undefined)) return;
+    oldScopeHinted = true;
+    toast(DRIVE_RECONNECT_HINT);
+  });
+}
+
+/** `signedIn` replaces the usual single screen once the Google account is signed in (Drive is a second step). */
 export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
   const ready = useStore((st) => st.ready);
   const [fontsLoaded] = useFonts({
@@ -346,8 +359,7 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
   });
 
   const session = useSession();
-  const [linked, setLinked] = useState<boolean | null>(null); // null = not checked yet
-  const checkLinked = () => void driveLinked().then(setLinked, () => setLinked(false));
+  const authReady = useAuthReady();
 
   useShortcuts();
   useAudioUnlock();
@@ -358,9 +370,11 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
     engine.fetchAudio = fetchSampleAudio; // Drive is the master copy: missing audio is fetched from there
     engine.onAudioUsed = noteAudioUsed;
     engine.onLoadFailed = (names, reason) => toast(`Kein Ton: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''} nicht geladen (${reason})`, 'error');
-    void Promise.all([boot(), getSession()]).then(() => {
-      checkLinked();
+    void Promise.all([boot(), getSession()]).then(async ([, s]) => {
       startSync();
+      // Signed in without a Drive grant: the connect step is the next thing to do. A deep link below still wins.
+      if (s && !(await driveLinked())) setState({ panel: 'settings' });
+      else if (s) hintOldDriveScopes();
       // "?open=songtext" (the Ableton Bridge's "Stil trainieren in der LOOPVX-App") opens that tool once
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         const target = targetFromSearch(window.location.search);
@@ -379,17 +393,18 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
     void bootMidi();
   }, []);
 
-  // Signing in or out changes whether Drive is linked.
-  useEffect(() => {
-    if (ready) checkLinked();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.user.id, ready]);
-
   return (
     <SafeAreaProvider style={{ backgroundColor: C.bg }}>
-      {ready && fontsLoaded && linked === false ? (
-        <SignInGate onDone={() => { checkLinked(); void syncNow(); }} />
-      ) : ready && fontsLoaded && linked ? (
+      {ready && fontsLoaded && authReady && !session ? (
+        <SignInGate
+          onDone={() => {
+            void driveLinked().then((ok) => {
+              if (!ok) setState({ panel: 'settings' });
+              else hintOldDriveScopes();
+            });
+          }}
+        />
+      ) : ready && fontsLoaded && authReady && session ? (
         signedIn ?? (
           <ZoomBox>
             <Shell />

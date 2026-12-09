@@ -46,6 +46,10 @@ jest.mock('./drive', () => ({
   trash: async () => {},
   forgetDriveToken: () => {},
   DriveAuthError: class DriveAuthError extends Error {},
+  DriveRequestError: class DriveRequestError extends Error {
+    status = 0;
+    missing = false;
+  },
 }));
 jest.mock('./samples', () => ({
   audioBytes: async () => new Map(),

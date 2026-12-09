@@ -4,7 +4,7 @@ import { C, font } from '../constants/theme';
 import { uid } from '../lib/project';
 import { errorText, setState, toast, useStore } from '../lib/store';
 import { db } from '../storage/db';
-import { GENRES, improveLyrics, requestLyrics, versionText, type Genre, type LyricIdea, type TextVersion } from '../lib/lyrics';
+import { GENRES, commitImproved, improveLengthWarning, improveLyrics, requestLyrics, undoAfterEdit, undoAfterImprove, undoRestore, versionText, type Genre, type LyricIdea, type TextVersion } from '../lib/lyrics';
 import { MAX_TRAINING, inspirationOf, lyricsFromFile, removeSongText, titleFromText, upsertSongText, type SongText } from '../lib/songTexts';
 import { appendText, ideaPart, ideasPerRound, lineCount, type Lang } from '../lib/songtext';
 import { pickFile } from '../lib/samples';
@@ -160,8 +160,14 @@ export function SongtextPanel() {
     }
   };
   const takeVersion = (v: TextVersion) => {
-    if (original === null) setOriginal(text);
-    setText(versionText(v));
+    const committed = commitImproved(text, v.lines);
+    if (!committed.ok) {
+      toast(committed.warning, 'error');
+      return;
+    }
+    const state = undoAfterImprove({ lyrics: text, snapshot: original }, committed.text);
+    setText(state.lyrics);
+    setOriginal(state.snapshot);
     setVersions(versions.filter((x) => x !== v));
   };
   const lastPrompt = () => ideas.find((i) => text.includes(i.lines[0] ?? '\u0000'))?.stylePrompt;
@@ -286,9 +292,13 @@ export function SongtextPanel() {
           placeholder={'Schreib hier deinen Text, oder hol dir unten Ideen, Text aus Vocals oder eine Datei.\nLeerzeile = neuer Teil (Hook, Strophe …).'}
           placeholderTextColor={C.dim}
           value={text}
-          onChangeText={setText}
+          onChangeText={(next) => {
+            const state = undoAfterEdit({ lyrics: text, snapshot: original }, next);
+            setText(state.lyrics);
+            setOriginal(state.snapshot);
+          }}
         />
-        <Txt style={s.small}>{text.trim() ? `${lineCount(text)} Zeilen · ${text.trim().length} Zeichen` : 'noch leer'}</Txt>
+        <Txt style={[s.small, improveLengthWarning(text) ? { color: C.danger } : null]}>{improveLengthWarning(text) ?? (text.trim() ? `${lineCount(text)} Zeilen · ${text.trim().length} Zeichen` : 'noch leer')}</Txt>
         <View style={s.row}>
           <Btn kind="primary" onPress={toVocals} disabled={!text.trim()}>
             In AI Vocals
@@ -305,9 +315,11 @@ export function SongtextPanel() {
           </Btn>
           {original !== null && (
             <Chip
+              accessibilityLabel="Original"
               onPress={() => {
-                setText(original);
-                setOriginal(null);
+                const state = undoRestore({ lyrics: text, snapshot: original });
+                setText(state.lyrics);
+                setOriginal(state.snapshot);
               }}
             >
               Original

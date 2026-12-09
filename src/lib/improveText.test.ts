@@ -1,0 +1,97 @@
+import {
+  MAX_IMPROVE_CHARS,
+  MAX_IMPROVE_LINE,
+  MAX_IMPROVE_LINES,
+  commitImproved,
+  improveLengthWarning,
+  undoAfterEdit,
+  undoAfterImprove,
+  undoDrop,
+  undoRestore,
+  type LyricUndo,
+} from './improveText';
+
+const none: LyricUndo = { lyrics: 'alt', snapshot: null };
+
+describe('Vocals Original snapshot', () => {
+  it('remembers the text an improvement replaced, and a second improvement keeps that snapshot', () => {
+    const once = undoAfterImprove(none, 'neu');
+    expect(once).toEqual({ lyrics: 'neu', snapshot: 'alt' });
+    expect(undoAfterImprove(once, 'noch neuer')).toEqual({ lyrics: 'noch neuer', snapshot: 'alt' });
+    expect(undoRestore(once)).toEqual({ lyrics: 'alt', snapshot: null });
+  });
+
+  it('drops the snapshot once the user edits, so Original cannot overwrite the edit', () => {
+    const once = undoAfterImprove(none, 'neu');
+    const edited = undoAfterEdit(once, 'neu, von Hand');
+    expect(edited).toEqual({ lyrics: 'neu, von Hand', snapshot: null });
+    // the chip is off: restoring does not put the stale text back
+    expect(undoRestore(edited)).toEqual(edited);
+  });
+
+  it('keeps the snapshot when the field did not actually change', () => {
+    const once = undoAfterImprove(none, 'neu');
+    expect(undoAfterEdit(once, 'neu')).toBe(once);
+  });
+
+  it('a draft or a preset drops the snapshot, including when the letters match', () => {
+    const once = undoAfterImprove(none, 'neu');
+    expect(undoDrop(once, 'neu')).toEqual({ lyrics: 'neu', snapshot: null });
+    const drafted = undoDrop(once, 'aus dem Songtext');
+    expect(drafted.snapshot).toBeNull();
+    expect(undoRestore(drafted).lyrics).toBe('aus dem Songtext');
+  });
+
+  it('an edit after a draft still has nothing older to restore', () => {
+    const drafted = undoDrop(undoAfterImprove(none, 'neu'), 'Entwurf');
+    const edited = undoAfterEdit(drafted, 'Entwurf!');
+    expect(undoRestore(edited)).toEqual({ lyrics: 'Entwurf!', snapshot: null });
+  });
+});
+
+describe('improve length', () => {
+  it('fits a normal hook and warns in German past 64 lines or 3000 characters', () => {
+    expect(improveLengthWarning('a\nb')).toBeNull();
+    expect(improveLengthWarning('  \n  ')).toBeNull();
+    const lines = Array.from({ length: MAX_IMPROVE_LINES + 1 }, (_, i) => `Zeile ${i + 1}`).join('\n');
+    expect(improveLengthWarning(lines)).toMatch(/65 Zeilen \(höchstens 64\)/);
+    expect(improveLengthWarning(lines)).toMatch(/Ende würde beim Verbessern verloren gehen/);
+    const chars = 'ä'.repeat(MAX_IMPROVE_CHARS + 1);
+    expect(improveLengthWarning(chars)).toMatch(/3001 Zeichen \(höchstens 3000\)/);
+    expect(improveLengthWarning('x'.repeat(MAX_IMPROVE_CHARS))).toBeNull();
+    expect(improveLengthWarning(Array.from({ length: MAX_IMPROVE_LINES }, () => 'a').join('\n'))).toBeNull();
+  });
+
+  it('does not replace a too-long song with a shorter version', () => {
+    const original = `${'a'.repeat(MAX_IMPROVE_CHARS - 10)}\nENDE DES LIEDES`;
+    expect(original).toContain('ENDE DES LIEDES');
+    const refused = commitImproved(original, ['nur der Anfang', 'zweite Zeile']);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.warning).toMatch(/Text zu lang/);
+      expect(refused.warning).toMatch(/ENDE|Zeichen/);
+    }
+    // the caller keeps `original`; the result must not be the short version
+    expect(refused).not.toMatchObject({ text: 'nur der Anfang\nzweite Zeile' });
+  });
+
+  it('refuses a version that is only the old 64-line or 160-character head', () => {
+    const song = Array.from({ length: 70 }, (_, i) => `Zeile ${i + 1}`).join('\n');
+    const head = Array.from({ length: MAX_IMPROVE_LINES }, (_, i) => `Zeile ${i + 1} neu`);
+    const cutLines = commitImproved(song, head);
+    expect(cutLines.ok).toBe(false);
+    if (!cutLines.ok) expect(cutLines.warning).toMatch(/Ende/);
+
+    const longLine = 'W'.repeat(MAX_IMPROVE_LINE + 40);
+    const sliced = commitImproved(`kurz\n${longLine}`, ['kurz', longLine.slice(0, MAX_IMPROVE_LINE)]);
+    expect(sliced.ok).toBe(false);
+  });
+
+  it('applies a full version of a text that fits, including a line longer than 160 characters', () => {
+    const line = 'W'.repeat(MAX_IMPROVE_LINE + 20);
+    const applied = commitImproved(`kurz\n${line}`, ['Kurz', line]);
+    expect(applied).toEqual({ ok: true, text: `Kurz\n${line}` });
+    const tighter = commitImproved('a\nb\nc\nd', ['A', 'B']);
+    expect(tighter).toEqual({ ok: true, text: 'A\nB' });
+  });
+});

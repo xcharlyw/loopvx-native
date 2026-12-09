@@ -1,4 +1,6 @@
 import { gunzipSync, strFromU8 } from 'fflate';
+import { liveChain, simplerXml } from './devices';
+import type { SynthSettings } from '../../types';
 import { audioRegions, buildLiveSet, buildLiveSetXml, keyTracksXml, midiRegions, type AlsInput } from './liveSet';
 
 const input = (): AlsInput => ({
@@ -72,5 +74,26 @@ describe('live set', () => {
     expect(xml).toContain('<Ableton MajorVersion="5"');
     const dump = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.DUMP_ALS;
     if (dump) (jest.requireActual('fs') as { writeFileSync: (p: string, d: string) => void }).writeFileSync(dump, xml);
+  });
+
+  it('puts devices on tracks and the master with ids unique across the set', () => {
+    const chain = liveChain(['eq', 'comp', 'sat', 'echo', 'reverb', 'filter', 'utility'].map((type) => ({ id: type, type, on: true, params: {} })) as never, 150).xml;
+    const synth = { wave: 'sample', cutoff: 16000, resonance: 0.7, attack: 0.001, decay: 1, sustain: 1, release: 0.05 } as SynthSettings;
+    const simpler = simplerXml({ relPath: 'Samples/Sampler/Kick.wav', name: 'Kick.wav', bytes: 100, frames: 10, sampleRate: 44100, modDate: 0 }, synth, 0);
+    const base = input();
+    const xml = buildLiveSetXml({ ...base, tracks: [{ ...base.tracks[0], devices: chain }, { ...base.tracks[1], devices: simpler + liveChain([{ id: 'r', type: 'reverb', on: true, params: {} }], 150, 1).xml }], masterDevices: liveChain([{ id: 'u', type: 'utility', on: true, params: {} }], 150).xml });
+    expect(xml).toContain('<Eq8 Id="0">');
+    expect(xml).toContain('<OriginalSimpler Id="0">');
+    expect(xml).toContain('<Reverb Id="1">');
+    expect(xml).not.toMatch(/\{\{\w+\}\}/);
+    const ids = [...xml.matchAll(/<(?:\w*AutomationTarget|\w*ModulationTarget|Pointee) Id="(\d+)"/g)].map((m) => Number(m[1])).filter((id) => id >= 31576);
+    expect(new Set(ids).size).toBe(ids.length);
+    const next = Number(/<NextPointeeId Value="(\d+)"/.exec(xml)![1]);
+    expect(next).toBeGreaterThan(Math.max(...ids));
+    // the master's devices sit in the main track
+    const main = xml.slice(xml.indexOf('<MainTrack'), xml.indexOf('</MainTrack>'));
+    expect(main).toContain('<StereoGain Id="0">');
+    // without devices the master keeps its empty list
+    expect(buildLiveSetXml(input())).toContain('<Devices />');
   });
 });

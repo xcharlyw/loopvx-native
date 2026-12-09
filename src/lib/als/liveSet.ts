@@ -5,7 +5,7 @@ import { ALS_AUDIO_CLIP, ALS_AUDIO_TRACK, ALS_BASE_POINTEE, ALS_MIDI_CLIP, ALS_M
 // An Ableton Live 12 set (.als = gzipped XML) from a LOOPVX project: tracks with volume, pan and sends, arrangement clips
 // (audio as pieces of one dry WAV per track, MIDI with its notes), tempo and locators. Built by filling templates that were
 // taken from a real Live 12.3.7 set (`templates.ts`), so the structure is Live's own. Positions and lengths in bars (4/4),
-// Live counts beats. No devices yet: the audio is dry, the MIDI tracks have no instrument.
+// Live counts beats. Devices (`als/devices.ts`) come in as finished XML per track and for the master.
 
 const BEATS = 4;
 const MIN_SEND = 0.0003162277571; // Live's "-inf"
@@ -43,12 +43,16 @@ export interface AlsTrack {
   sends: [number, number];
   audio?: AlsAudio;
   midi?: { clips: AlsMidiClip[] };
+  /** The track's devices as Live XML (`als/devices.ts`), instrument first; ids inside are renumbered here. */
+  devices?: string;
 }
 export interface AlsInput {
   bpm: number;
   tracks: AlsTrack[];
   /** Locators; `bar` is 0-based. */
   markers: { bar: number; name: string }[];
+  /** Devices of Live's main (master) track as XML. */
+  masterDevices?: string;
 }
 
 const num = (x: number) => String(Number(x.toFixed(9)));
@@ -183,7 +187,7 @@ export function buildLiveSetXml(input: AlsInput): string {
         PAN: num(clamp(t.pan, -1, 1)),
         SEND0: num(clamp(t.sends[0], MIN_SEND, 1)),
         SEND1: num(clamp(t.sends[1], MIN_SEND, 1)),
-        DEVICES: '',
+        DEVICES: t.devices ?? '',
         CLIPS: clips,
       });
       return ids.renumber(xml).replace('@@TRACKID@@', String(ids.take()));
@@ -193,7 +197,9 @@ export function buildLiveSetXml(input: AlsInput): string {
     .sort((a, b) => a.bar - b.bar)
     .map((m, i) => `<Locator Id="${i}"><LomId Value="0" /><Time Value="${num(m.bar * BEATS)}" /><Name Value="${esc(m.name)}" /><Annotation Value="" /><IsSongStart Value="false" /></Locator>`)
     .join('');
+  const master = input.masterDevices ? `<Devices>${ids.renumber(input.masterDevices)}</Devices>` : '<Devices />';
   const xml = fill(ALS_SKELETON, {
+    MASTERDEVICES: master,
     NEXTPOINTEE: String(ids.nextFree),
     TRACKS: tracks,
     RETURNS: ALS_RETURNS,

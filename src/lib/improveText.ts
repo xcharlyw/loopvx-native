@@ -69,6 +69,23 @@ export function undoDrop(state: LyricUndo, next: string): LyricUndo {
   return { lyrics: next, snapshot: null };
 }
 
+/**
+ * "In AI Vocals" replaced the prompt-bar lyrics. The text that was in the field stays
+ * recoverable (one step), even when an older snapshot was already showing.
+ * The same letters keep the snapshot that was already there.
+ */
+export function undoAfterDraft(state: LyricUndo, next: string): LyricUndo {
+  if (next === state.lyrics) return state;
+  return { lyrics: next, snapshot: state.lyrics };
+}
+
+/** The Songtext panel and the prompt bar show at most three improve versions. */
+export const IMPROVE_SHOWN = 3;
+
+export function shownVersions<T>(versions: T[]): T[] {
+  return versions.slice(0, IMPROVE_SHOWN);
+}
+
 /** "Original": put the snapshot back and hide the chip. A hidden chip changes nothing. */
 export function undoRestore(state: LyricUndo): LyricUndo {
   if (state.snapshot === null) return state;

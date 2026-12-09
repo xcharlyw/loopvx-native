@@ -11,6 +11,13 @@ describe('vocal request building', () => {
     expect(p).toContain('upfront lead vocal');
   });
 
+  it('sings the lyric lines and not the song-part markers', () => {
+    const p = buildPrompt({ prompt: 'dark vocal', lyrics: '[Strophe]\nhold me tonight\n\n[Hook]\nstay', vocalsOnly: false });
+    expect(p).toContain('"hold me tonight\n\nstay"');
+    expect(p).not.toContain('[Strophe]');
+    expect(p).not.toContain('[Hook]');
+  });
+
   it('converts bars to milliseconds within API limits', () => {
     expect(lengthMs(8, 160)).toBe(12_000);
     expect(lengthMs(1, 160)).toBe(3_000);

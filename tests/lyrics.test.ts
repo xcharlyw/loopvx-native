@@ -1,4 +1,5 @@
-import { MAX_INSPIRATION, POST, SYSTEM, bestRhymed, buildUserText, parseIdeas, systemFor } from '../api/lyrics';
+import { MAX_INSPIRATION, POST, SYSTEM, bestRhymed, buildUserText, parseIdeas, parsePart, parseStructure, systemFor } from '../api/lyrics';
+import { lyricLines } from '../src/lib/songParts';
 
 describe('lyrics prompt', () => {
   it('asks for the language, the theme, the count and what to avoid', () => {
@@ -146,5 +147,117 @@ describe('POST /api/lyrics', () => {
     setup('{}');
     delete process.env.GEMINI_API_KEY;
     expect((await POST(request({}))).status).toBe(500);
+  });
+});
+
+const SONG_LINES = ['[Strophe]', 'Blitzlicht auf der nassen Haut,', 'Der Kick ist hart, die Halle laut,', 'Ich verlier mich in der Nacht,', 'Bis die Stadt den Morgen schluckt.', '[Hook]', 'Wir bleiben laut,', 'Wir bleiben wach,', 'Die Nacht ist laut,', 'Und keiner geht nach Haus.', '[Break]', 'Nur der Kick,', 'Nur der Raum,', 'Halt die Luft,', 'Dann der Knall.'];
+
+describe('Songaufbau', () => {
+  it('asks for [Strophe], [Hook] and [Break] instead of loose hooks', () => {
+    const t = buildUserText({ structure: true, language: 'de', lines: 8, count: 2, theme: 'Nacht', gender: 'female', style: 'rap' });
+    expect(t).toContain('2 complete songs');
+    expect(t).toContain('[Strophe]');
+    expect(t).toContain('[Hook]');
+    expect(t).toContain('[Break]');
+    expect(t).toContain('exactly 8 lines');
+    expect(t).toContain('in German');
+    expect(t).toContain('Nacht');
+    expect(t).not.toContain('new hook ideas');
+    expect(systemFor(false, 'structure')).toContain('[Strophe]');
+    expect(systemFor(true, 'structure')).toContain('ONLY the voice');
+    expect(systemFor(true, 'structure')).not.toContain('@@');
+    expect(systemFor(false)).toBe(SYSTEM);
+    expect(SYSTEM).not.toContain('[Strophe]');
+  });
+
+  it('asks to redo or extend one part and not the whole song', () => {
+    const again = buildUserText({ part: 'Hook', lines: 4, count: 1, language: 'de', partLines: ['Wir bleiben laut', 'Wir bleiben wach'] });
+    expect(again).toContain('new versions of a [Hook]');
+    expect(again).toContain('exactly 4 lines');
+    expect(again).toContain('Wir bleiben laut');
+    expect(again).toContain('No marker line');
+    const more = buildUserText({ part: 'Strophe', extend: true, lines: 4, partLines: ['[Strophe]', 'eine Zeile', 'zweite Zeile'] });
+    expect(more).toContain('continuations of a [Strophe]');
+    expect(more).toContain('CONTINUE');
+    expect(more).toContain('eine Zeile');
+    expect(more).not.toContain('[Strophe]\neine');
+  });
+
+  it('keeps a song with all three parts and drops a loose hook', () => {
+    const songs = parseStructure({
+      ideas: [
+        { title: 'BLITZLICHT', genre: 'Rave', lines: SONG_LINES, stylePrompt: 'dry vocal' },
+        { title: 'NUR HOOK', genre: 'Rave', lines: ['one', 'two', 'three', 'four'], stylePrompt: 'x' },
+        { title: 'OHNE BREAK', genre: 'Rave', lines: ['[Strophe]', 'a', 'b', 'c', 'd', '[Hook]', 'e', 'f', 'g', 'h'], stylePrompt: 'x' },
+      ],
+    });
+    expect(songs).toHaveLength(1);
+    expect(songs[0].title).toBe('BLITZLICHT');
+    expect(songs[0].lines[0]).toBe('[Strophe]');
+    expect(songs[0].lines).toContain('[Hook]');
+    expect(songs[0].lines).toContain('[Break]');
+    expect(songs[0].stylePrompt).toBe('dry vocal');
+    expect(parseStructure(null)).toEqual([]);
+  });
+
+  it('ranks songs by the lyric lines, not by the marker lines', () => {
+    const idea = (title: string, lines: string[]) => ({ title, genre: '', lines, stylePrompt: 'x' });
+    const rhymed = idea('REIM', ['[Strophe]', 'Die Boxen schallern', 'wir gehen ballern', 'erst mal sacken', 'alle am Hakken', '[Hook]', 'a', 'b', 'c', 'd', '[Break]', 'e', 'f', 'g', 'h']);
+    const flat = idea('FLACH', ['[Strophe]', 'Ich gehe heim', 'Der Kick ist hart', 'Wir sind wach', 'Hände hoch', '[Hook]', 'a', 'b', 'c', 'd', '[Break]', 'e', 'f', 'g', 'h']);
+    expect(bestRhymed([flat, rhymed], 1, (song) => lyricLines(song.lines)).map((i) => i.title)).toEqual(['REIM']);
+  });
+
+  it('returns only the new lines of one part', () => {
+    const parts = parsePart({ ideas: [{ title: 'H', genre: '', lines: ['[Hook]', 'neu eins', 'neu zwei', 'neu drei', 'neu vier', 'zu viel'], stylePrompt: 'x' }] }, 4);
+    expect(parts[0].lines).toEqual(['neu eins', 'neu zwei', 'neu drei', 'neu vier']);
+    expect(parsePart({ ideas: [{ title: 'H', genre: '', lines: ['nur eine'], stylePrompt: 'x' }] })).toEqual([]);
+  });
+});
+
+describe('POST /api/lyrics Songaufbau', () => {
+  const realFetch = globalThis.fetch;
+  const realEnv = { ...process.env };
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    process.env = { ...realEnv };
+  });
+  const request = (body: unknown) => new Request('http://x/api/lyrics', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok' }, body: JSON.stringify(body) });
+
+  function setup(answer: string) {
+    process.env.GEMINI_API_KEY = 'g-key';
+    process.env.SUPABASE_URL = 'https://sb.example';
+    process.env.SUPABASE_ANON_KEY = 'anon';
+    process.env.ALLOWED_EMAILS = 'karl@example.com';
+    const calls: { url: string; init?: RequestInit }[] = [];
+    globalThis.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({ email: 'karl@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' }));
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: answer }] } }] }));
+    }) as unknown as typeof fetch;
+    return calls;
+  }
+
+  it('returns a song with part markers and asks for the structure', async () => {
+    const calls = setup(JSON.stringify({ ideas: [{ title: 'BLITZLICHT', genre: 'Rave', lines: SONG_LINES, stylePrompt: 'dry vocal' }] }));
+    const res = await POST(request({ structure: true, language: 'de', lines: 4, count: 1 }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ideas: { lines: string[] }[] };
+    expect(body.ideas[0].lines).toContain('[Strophe]');
+    expect(body.ideas[0].lines).toContain('[Break]');
+    const sent = String(calls.find((c) => c.url.includes('generateContent'))!.init!.body);
+    expect(sent).toContain('[Strophe]');
+    expect(sent).toContain('complete songs');
+    expect(sent).not.toContain('new hook ideas');
+  });
+
+  it('redoes one part without the marker', async () => {
+    const calls = setup(JSON.stringify({ ideas: [{ title: 'H', genre: '', lines: ['[Hook]', 'neu eins', 'neu zwei'], stylePrompt: 'x' }] }));
+    const res = await POST(request({ part: 'Hook', extend: true, lines: 4, partLines: ['alt eins', 'alt zwei'] }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ideas: { lines: string[] }[] };
+    expect(body.ideas[0].lines).toEqual(['neu eins', 'neu zwei']);
+    const sent = String(calls.find((c) => c.url.includes('generateContent'))!.init!.body);
+    expect(sent).toContain('continuations of a [Hook]');
+    expect(sent).toContain('alt eins');
   });
 });

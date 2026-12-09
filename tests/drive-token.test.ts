@@ -59,7 +59,7 @@ describe('POST /api/drive-token', () => {
     setup({ status: 400, body: { error: 'invalid_grant' } });
     const res = await POST(request({ refreshToken: '1//old' }));
     expect(res.status).toBe(401);
-    expect(await res.text()).toMatch(/neu mit Google anmelden/);
+    expect(await res.text()).toMatch(/Google Drive neu verbinden/);
   });
 
   it('reports a missing server configuration', async () => {

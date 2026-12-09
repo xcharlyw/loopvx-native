@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { C, font } from '../constants/theme';
-import { driveLinked } from '../lib/drive';
+import { driveGrantedScope, driveLinked } from '../lib/drive';
+import { DRIVE_RECONNECT_HINT, googleHasOldScopes } from '../lib/googleScopes';
 import { errorText, setState, setUiScale, toast, useStore, type Panel } from '../lib/store';
 import { resetSync, syncNow } from '../lib/sync';
-import { signIn, signOut, useSession } from '../lib/supabase';
+import { connectDrive, signIn, signOut, useSession } from '../lib/supabase';
 import { UI_SCALES, UI_SCALE_LABEL } from '../lib/uiScale';
 import { Btn, Chip, Section, Txt } from './kit';
 import { Sheet } from './Sheet';
@@ -40,8 +41,8 @@ export function SettingsPanel() {
         ) : (
           <>
             <Txt style={[s.note, { marginBottom: 13 }]}>
-              Mit Google anmelden: Projekte und Samples landen in deinem Google Drive (Ordner „LOOPVX“) und sind auf Handy und PC
-              gleich. Außerdem für AI-Vocals.
+              Mit Google anmelden (nur das Konto). Projekte und Samples synchronisierst du danach über „Google Drive verbinden“: die App
+              sieht nur den Ordner LOOPVX, den sie selbst anlegt.
             </Txt>
             <View style={{ flexDirection: 'row' }}>
               <Btn kind="primary" onPress={() => void signIn().catch((e) => toast(errorText(e), 'error'))}>
@@ -85,25 +86,34 @@ export function SettingsPanel() {
 function DriveSync() {
   const sync = useStore((st) => st.sync);
   const [linked, setLinked] = useState<boolean | null>(null);
+  const [scope, setScope] = useState<string | null>(null);
   useEffect(() => {
-    void driveLinked().then(setLinked);
+    void driveLinked().then((ok) => {
+      setLinked(ok);
+      if (ok) void driveGrantedScope().then(setScope);
+    });
   }, [sync.state]);
+
+  const reconnect = () => void connectDrive().then(() => syncNow({ manual: true })).catch((e) => toast(errorText(e), 'error'));
 
   if (linked === null) return null;
   if (!linked || sync.needsSignIn) {
     return (
       <View style={{ marginTop: 12 }}>
         <Txt style={[s.note, { marginBottom: 10 }]}>
-          {sync.needsSignIn ? sync.error : 'Google Drive ist noch nicht verbunden. Einmal neu mit Google anmelden und den Drive-Zugriff erlauben.'}
+          {sync.needsSignIn
+            ? sync.error
+            : 'Google Drive ist noch nicht verbunden. Die App legt einen Ordner LOOPVX an und sieht nur Dateien darin, plus Dateien, die du selbst auswählst.'}
         </Txt>
         <View style={{ flexDirection: 'row' }}>
-          <Btn kind="primary" onPress={() => void signIn().then(() => syncNow({ manual: true })).catch((e) => toast(errorText(e), 'error'))}>
+          <Btn kind="primary" onPress={reconnect}>
             Google Drive verbinden
           </Btn>
         </View>
       </View>
     );
   }
+  const oldScopes = googleHasOldScopes(scope ?? undefined);
 
   const status =
     sync.state === 'syncing'
@@ -124,7 +134,17 @@ function DriveSync() {
         </Btn>
       </View>
       {sync.state !== 'error' && sync.warning ? <Txt style={[s.note, { color: C.danger }]}>{sync.warning}</Txt> : null}
-      <Txt style={s.note}>Ordner „LOOPVX“ in deinem Google Drive. Änderungen werden automatisch nach ein paar Sekunden abgeglichen.</Txt>
+      {oldScopes ? (
+        <View style={{ gap: 8 }}>
+          <Txt style={[s.note, { color: C.danger }]}>{DRIVE_RECONNECT_HINT}</Txt>
+          <View style={{ flexDirection: 'row' }}>
+            <Btn kind="primary" small onPress={reconnect}>
+              Google Drive neu verbinden
+            </Btn>
+          </View>
+        </View>
+      ) : null}
+      <Txt style={s.note}>Ordner „LOOPVX“ in deinem Google Drive. Die App sieht nur diesen Ordner und Dateien, die du selbst auswählst. Änderungen werden automatisch nach ein paar Sekunden abgeglichen.</Txt>
     </View>
   );
 }

@@ -1,7 +1,7 @@
 import { STEMS_ENDPOINT } from '../config';
 import type { Sample } from '../types';
 import { autoDetectTempos } from './actions';
-import { FOLDER_MIME, copyFile, createFile, download, driveAccessToken, driveLinked, folder, uploadLarge } from './drive';
+import { FOLDER_MIME, DriveAuthError, DriveRequestError, copyFile, createFile, download, driveAccessToken, driveLinked, folder, uploadLarge } from './drive';
 import { byStemOrder, stemSample, STEMS_ROOT, tuneName } from './stemNames';
 import { storeSampleAudio } from './samples';
 import { errorText, getState, setSamples, setState, toast, upsertSamples } from './store';
@@ -34,12 +34,28 @@ export async function separateTune(file: { name: string; data?: ArrayBuffer; dri
   onStep('upload');
   const tuneDir = await stemDir(tune);
   const meta = { name: file.name, parents: [tuneDir.id], appProperties: { loopvx: 'stem-source' } };
-  // A tune that is already in Drive is copied inside Drive (nothing goes through the phone); bytes are uploaded.
+  // A tune the app can see is copied inside Drive. Otherwise the bytes on this device are uploaded.
   let uploaded: { id: string } | null = null;
-  if (file.driveId) uploaded = await copyFile(file.driveId, meta).catch(() => null);
+  if (file.driveId) {
+    try {
+      uploaded = await copyFile(file.driveId, meta);
+    } catch (e) {
+      if (e instanceof DriveAuthError) throw e;
+      uploaded = null;
+    }
+  }
   if (!uploaded) {
-    const data = file.data ?? (file.driveId ? await download(file.driveId) : undefined);
-    if (!data) throw new Error('Kein Audio für den Tune gefunden.');
+    let data = file.data;
+    if (!data && file.driveId) {
+      try {
+        data = await download(file.driveId);
+      } catch (e) {
+        if (e instanceof DriveAuthError) throw e;
+        if (e instanceof DriveRequestError && e.missing) data = undefined;
+        else throw e;
+      }
+    }
+    if (!data) throw new Error('Kein Audio für den Tune gefunden. Die Datei liegt nicht auf diesem Gerät, und Drive gibt das Original nicht her.');
     uploaded = await uploadLarge(meta, new Uint8Array(data), mimeOf(file.name));
   }
 

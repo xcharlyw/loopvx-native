@@ -1,4 +1,4 @@
-import { driveErrorText, htmlSummary, serverErrorText } from './driveError';
+import { driveErrorText, driveFileMissing, htmlSummary, serverErrorText } from './driveError';
 
 describe('driveErrorText', () => {
   it('a proxy or web filter page (Karl at the office PC) gets a readable hint instead of raw HTML', () => {
@@ -29,6 +29,25 @@ describe('driveErrorText', () => {
   it('anything else is shown as it is, shortened', () => {
     expect(driveErrorText(500, 'backend error')).toBe('Google Drive 500: backend error');
     expect(driveErrorText(502, '')).toBe('Google Drive 502');
+  });
+});
+
+describe('driveFileMissing', () => {
+  const notFound = JSON.stringify({ error: { code: 404, message: 'File not found: x.', errors: [{ reason: 'notFound' }] } });
+  const noAccess = JSON.stringify({
+    error: { code: 403, message: 'The user does not have sufficient permissions for this file.', errors: [{ reason: 'insufficientFilePermissions' }] },
+  });
+
+  it('is a missing original when the file is gone or drive.file cannot see it', () => {
+    expect(driveFileMissing(404, notFound)).toBe(true);
+    expect(driveFileMissing(404, '')).toBe(true);
+    expect(driveFileMissing(403, noAccess)).toBe(true);
+  });
+
+  it('is not a missing file when a proxy page or another error comes back', () => {
+    expect(driveFileMissing(403, '<html><title>Zugriff verweigert</title></html>')).toBe(false);
+    expect(driveFileMissing(403, JSON.stringify({ error: { message: 'Rate Limit Exceeded' } }))).toBe(false);
+    expect(driveFileMissing(500, 'backend error')).toBe(false);
   });
 });
 

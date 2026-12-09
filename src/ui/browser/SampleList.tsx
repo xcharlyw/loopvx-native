@@ -201,7 +201,7 @@ export function SampleList({ words, sel, setSel, nav, scope = 'library', path, s
       {browsing && <FolderRows path={path} setPath={setPath} selected={sel?.startsWith('f:') ? sel.slice(2) : null} />}
 
       {list.length === 0 && !browsing && <Txt style={browserStyles.empty}>Keine Samples gefunden.</Txt>}
-      {list.length === 0 && browsing && !samples.length && <Txt style={browserStyles.empty}>Noch keine Samples. Lade welche vom Gerät hoch (Orte › Aufnahmen) oder hol sie aus Google Drive oder Splice.</Txt>}
+      {list.length === 0 && browsing && !samples.length && <Txt style={browserStyles.empty}>Noch keine Samples. Lade welche vom Gerät hoch (Orte › Aufnahmen) oder wähle Dateien (auf dem iPhone auch aus der Drive-App) oder Splice.</Txt>}
 
       {list.map((x) => {
         const id = `s:${x.id}`;

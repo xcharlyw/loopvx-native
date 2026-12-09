@@ -19,6 +19,17 @@ export function htmlSummary(body: string): { title: string; text: string } {
   return { title, text: text.slice(0, 160) };
 }
 
+/**
+ * The file is gone, or this token cannot see it (`drive.file` only covers files the app created or the user opened).
+ * An HTML body is a proxy page, not a missing file.
+ */
+export function driveFileMissing(status: number, body: string): boolean {
+  if (isHtml(body)) return false;
+  if (status === 404) return true;
+  if (status !== 403) return false;
+  return /insufficientFilePermissions|insufficientPermissions|"reason"\s*:\s*"notFound"/.test(body);
+}
+
 /** The German error message for a failed Drive request. */
 export function driveErrorText(status: number, body: string): string {
   if (isHtml(body)) {

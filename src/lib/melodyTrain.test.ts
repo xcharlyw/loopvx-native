@@ -4,7 +4,7 @@ const { writeMidiFile: mockWrite } = jest.requireActual('./midi');
 const mockKv = new Map<string, unknown>();
 jest.mock('../storage/db', () => ({ db: { getKv: async (k: string) => mockKv.get(k), setKv: async (k: string, v: unknown) => void mockKv.set(k, v) } }));
 jest.mock('./styleRun', () => ({ decode: jest.fn() }));
-jest.mock('./midiFiles', () => ({ listMidiFiles: async () => [] }));
+jest.mock('./midiFiles', () => ({ listMidiFiles: async () => [{ id: 'm1', name: 'Rave_Hook_F.mid', parents: ['p'] }] }));
 const mockRiff = [0, 1, 2, 3].flatMap((b) => [0, 2, 6, 8, 10].map((s, i) => ({ pitch: [65, 65, 68, 65, 72][i], start: b + s / 16, length: 1 / 16, velocity: 0.8 })));
 const mockFiles: Record<string, Uint8Array> = { m1: mockWrite(mockRiff, { bpm: 155, lengthBars: 4 }), m2: mockWrite([], { bpm: 155, lengthBars: 1 }) };
 jest.mock('./drive', () => ({
@@ -13,8 +13,6 @@ jest.mock('./drive', () => ({
     return mockFiles[id].buffer.slice(mockFiles[id].byteOffset, mockFiles[id].byteOffset + mockFiles[id].byteLength);
   },
   driveLinked: async () => true,
-  driveCanRead: async () => true,
-  listFiles: async () => [{ id: 'm1', name: 'Rave_Hook_F.mid', parents: ['p'] }],
   folderInfo: async () => ({ name: 'HBVC MIDI' }),
 }));
 

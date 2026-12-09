@@ -163,7 +163,7 @@ export function LibraryPanel() {
       case 'drive':
         return (
           <View style={s.place}>
-            <Txt style={s.note}>Samples direkt aus deinem Google Drive vorhören und einfügen, oder ganze Ordner importieren.</Txt>
+            <Txt style={s.note}>Dateien wählen und in die Library legen. Auf dem iPhone zeigt die Dateien-App auch Google Drive.</Txt>
             <DriveImport />
           </View>
         );

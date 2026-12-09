@@ -1,7 +1,7 @@
 import { AppState, Platform } from 'react-native';
 import { db, onDbChange } from '../storage/db';
 import type { Project, Sample, SampleCategory } from '../types';
-import { copyFile, createFile, uploadLarge, childrenOf, download, DriveAuthError, driveLinked, folder, forgetDriveToken, trash, updateFile, type DriveFile } from './drive';
+import { copyFile, createFile, uploadLarge, childrenOf, download, DriveAuthError, DriveRequestError, driveLinked, folder, forgetDriveToken, trash, updateFile, type DriveFile } from './drive';
 import { createProject } from './project';
 import { usedSampleIds } from './duplicates';
 import { planMissing } from './missingSamples';
@@ -157,11 +157,37 @@ async function syncSamples(dir: string, memory: StoredMemory): Promise<{ synced:
         await updateFile(fileId, { appProperties: sampleProps(sample) }); // audio never changes, only metadata
       } else {
         const meta = { name: sample.name, parents: [dir], appProperties: sampleProps(sample) };
-        // A sample imported from Drive is copied inside Drive (no upload from the phone); anything else, or a refused copy, is uploaded.
-        const copied = sample.driveId ? await copyFile(sample.driveId, meta).then(() => true, (e) => (e instanceof DriveAuthError ? Promise.reject(e) : false)) : false;
+        // copyFile only reaches a file this app created or the user opened. Otherwise the bytes on this device are uploaded.
+        let copied = false;
+        if (sample.driveId) {
+          try {
+            await copyFile(sample.driveId, meta);
+            copied = true;
+          } catch (e) {
+            if (e instanceof DriveAuthError) throw e;
+            copied = false;
+          }
+        }
         if (!copied) {
-          // Drive is the master copy, so the device may hold only the metadata: then take the bytes from the original Drive file.
-          const bytes = await readSampleData(sample).catch(() => (sample.driveId ? download(sample.driveId).catch(() => null) : null));
+          let bytes: ArrayBuffer | null = null;
+          try {
+            bytes = await readSampleData(sample);
+          } catch {
+            bytes = null;
+          }
+          if ((!bytes || !bytes.byteLength) && sample.driveId) {
+            try {
+              bytes = await download(sample.driveId);
+            } catch (e) {
+              if (e instanceof DriveAuthError) throw e;
+              // The original is gone or invisible under drive.file, and this device has no audio: not an error to retry.
+              if (e instanceof DriveRequestError && e.missing) {
+                missing.push(sample.name);
+                continue;
+              }
+              throw e;
+            }
+          }
           if (!bytes || !bytes.byteLength) {
             // Nothing this device can upload; trying again on every sync only repeated the error (issue #157).
             missing.push(sample.name);

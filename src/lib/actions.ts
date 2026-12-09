@@ -17,7 +17,7 @@ import { packProject, unpackProject, usedSampleIds, type PackedSample } from './
 import { detectTempo, snapTempo, toMono, type TempoGuess } from '../audio/tempo';
 import { withSamplerSample } from '../audio/presets';
 import { readMidiFile, writeMidiFile } from './midi';
-import { audioFileInfo, clipNotes, exportableTracks, hasEffects, liveColor, midiTrackNotes, projectInfoText, readmeText, samplerFileName, samplerSample, trackFileName, wavInfo, wetProject } from './abletonExport';
+import { clipNotes, exportableTracks, hasEffects, liveColor, midiTrackNotes, projectInfoText, readmeText, samplerAudioForLive, samplerFileName, samplerSample, trackFileName, wavInfo, wetProject, type ExportedDevices } from './abletonExport';
 import { saveExportToDrive, type ExportFile } from './abletonDrive';
 import { ZipParts, joinParts } from './zipParts';
 import { startProgress } from './exportProgressRun';
@@ -34,7 +34,7 @@ import { stopTrackRecording, takeBusy } from './trackRecording';
 import { warnMidiOutMissing } from './midiControl';
 import type { Slice } from '../audio/slicing';
 import { CATEGORY_COLORS, createTrack, thawProject, addClip, mapTrack, trackKind, createMidiClip, createMidiTrack, editClip, findClip, scaleClip, removeClip, removeTrack, setSlot, splitClip, toggleClipsMuted, duplicateTrack, groupTracks, ungroup, copyProject, trackForSample, uid, updateClip } from './project';
-import { deleteSample, pickFile, storeSampleAudio } from './samples';
+import { deleteSample, pickFile, previewSource, storeSampleAudio } from './samples';
 import { pinAudio, sampleData } from './sync';
 import { KICK_PARTS, KICK_PART_LABEL, KICK_PART_TYPE, kickLayerOf, withKickLayer } from '../audio/kickbuilder';
 import { errorText, getState, openProject, selectedClipIds, setClipSelection, recordHistory, removeSamples, setSamples, setState, toast, updateProject, upsertSample } from './store';
@@ -652,10 +652,14 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
     const listed: { track: (typeof tracks)[number]; file: string }[] = [];
     const alsTracks: AlsTrack[] = [];
     const now = Math.floor(Date.now() / 1000);
-    /** Each sampler sample once in Samples/Sampler, with what Live's Simpler needs to find it (null = its audio is missing). */
+    /** Each sampler sample once in Samples/Sampler, with what Live's Simpler needs to find it (null = its audio is missing or has no readable length). */
     const samplerFiles = new Map<string, SimplerFile | null>();
+    /** Sample id → file name actually written under Samples/Sampler. */
+    const samplerNames = new Map<string, string>();
     /** MIDI tracks whose sampler became a Simpler in the set (the info file says so). */
     const simplerTracks = new Set<string>();
+    /** Devices whose XML landed in the .als, per track. The info file is built from this, not from the device type. */
+    const placed = new Map<string, ExportedDevices>();
     /** The wet version sits in the set but is switched off, with no pan or sends of its own (the effects are in the audio). */
     const WET_TRACK = { muted: true, pan: 0, sends: [0, 0] as [number, number] };
     /** A dry render of one track (no fader, effects, devices, automation or master chain; clip gain, fades, looping, instrument stay). */
@@ -679,11 +683,33 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
           // the sample of a sampler goes along; a plain sampler (not a slicer) becomes Live's Simpler playing that file
           const sample = samplerSample(track, samples);
           if (sample && !samplerFiles.has(sample.id)) {
-            const relPath = `Samples/Sampler/${samplerFileName(sample)}`;
+            const ext = /\.([a-z0-9]{2,5})$/i.exec(sample.name)?.[1]?.toLowerCase() ?? 'wav';
             try {
               const data = new Uint8Array(await sampleData(sample));
-              sink.add(`${folder}/${relPath}`, data);
-              samplerFiles.set(sample.id, { relPath, name: samplerFileName(sample), bytes: data.byteLength, modDate: now, ...audioFileInfo(data, sample.duration) });
+              try {
+                // length comes from the audio that is written, never from Sample.duration
+                const audio = await samplerAudioForLive(data, async (bytes) => {
+                  const copy = new ArrayBuffer(bytes.byteLength);
+                  new Uint8Array(copy).set(bytes);
+                  const source = await previewSource(`${sample.id}-als`, copy, ext);
+                  const buffer = await engine.decodePreview(source);
+                  const channels: Float32Array[] = [];
+                  for (let c = 0; c < buffer.numberOfChannels; c++) channels.push(new Float32Array(buffer.getChannelData(c)));
+                  return { sampleRate: buffer.sampleRate, channels };
+                });
+                const name = samplerFileName(sample, audio.converted);
+                const relPath = `Samples/Sampler/${name}`;
+                sink.add(`${folder}/${relPath}`, audio.bytes);
+                samplerNames.set(sample.id, name);
+                samplerFiles.set(sample.id, { relPath, name, bytes: audio.bytes.byteLength, modDate: now, frames: audio.frames, sampleRate: audio.sampleRate });
+              } catch (e) {
+                const name = samplerFileName(sample);
+                const relPath = `Samples/Sampler/${name}`;
+                sink.add(`${folder}/${relPath}`, data);
+                samplerNames.set(sample.id, name);
+                samplerFiles.set(sample.id, null);
+                problems.push(`Sampler-Sample „${sample.name}“ (Spur „${track.name}“): keine lesbare Länge (${errorText(e)}). Die Datei liegt in Samples/Sampler; ziehe sie auf die MIDI-Spur.`);
+              }
             } catch {
               samplerFiles.set(sample.id, null);
               problems.push(`Sampler-Sample „${sample.name}“ (Spur „${track.name}“): Audio fehlt auf diesem Gerät. Datei → „Fehlende Samples laden“, dann noch einmal exportieren.`);
@@ -693,14 +719,21 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
           const simpler = simplerFile && track.synth ? simplerXml(simplerFile, track.synth, 0) : '';
           if (simpler) simplerTracks.add(track.id);
           // the effects sit where the sound is: behind the Simpler, else on the "(Audio)" track
-          const chain = liveChain(track.devices, project.bpm, simpler ? 1 : 0).xml;
-          alsTracks.push({ ...base, midi: { clips: track.clips.filter((c) => !c.muted && c.notes).map((c) => ({ start: c.start, length: c.length, notes: clipNotes(track, c) })) }, devices: simpler ? simpler + chain : undefined });
+          const chain = liveChain(track.devices, project.bpm, simpler ? 1 : 0);
+          const midiClips = { clips: track.clips.filter((c) => !c.muted && c.notes).map((c) => ({ start: c.start, length: c.length, notes: clipNotes(track, c) })) };
+          let devicesLanded = false;
+          if (simpler) {
+            alsTracks.push({ ...base, midi: midiClips, devices: simpler + chain.xml });
+            devicesLanded = true;
+          } else alsTracks.push({ ...base, midi: midiClips });
           // what the LOOPVX instrument sounds like, dry: an audio track right behind the MIDI track (switched off when the Simpler plays)
           try {
-            addAudio(trackFileName(i, `${track.name} Audio`, 'wav'), await renderDry(track), `${track.name} (Audio)`, [{ start: 0, length: bars }], simpler ? { muted: true } : { devices: chain });
+            addAudio(trackFileName(i, `${track.name} Audio`, 'wav'), await renderDry(track), `${track.name} (Audio)`, [{ start: 0, length: bars }], simpler ? { muted: true } : { devices: chain.xml });
+            if (!simpler) devicesLanded = true;
           } catch (e) {
             problems.push(`Spur „${track.name}“: Audio-Version nicht gerendert (${errorText(e)}).`);
           }
+          placed.set(track.id, devicesLanded ? { written: chain.translated, skipped: chain.skipped } : { written: [], skipped: [...chain.translated, ...chain.skipped] });
           if (hasEffects(track)) {
             await bar.step(`Spur ${i + 1} von ${tracks.length}: ${track.name} (wet)`);
             try {
@@ -713,8 +746,10 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
         } else {
           const file = trackFileName(i, track.name, 'wav');
           const pieces = track.clips.filter((c) => !c.muted).map((c) => ({ start: c.start, length: c.length }));
-          addAudio(file, await renderDry(track), track.name, pieces, { devices: liveChain(track.devices, project.bpm).xml });
+          const chain = liveChain(track.devices, project.bpm);
+          addAudio(file, await renderDry(track), track.name, pieces, { devices: chain.xml });
           listed.push({ track, file });
+          placed.set(track.id, { written: chain.translated, skipped: chain.skipped });
           // with LOOPVX effects on the track: the wet version too, switched off in the set (the dry one is the one to put plugins on)
           if (hasEffects(track)) {
             await bar.step(`Spur ${i + 1} von ${tracks.length}: ${track.name} (wet)`);
@@ -740,9 +775,10 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
     }
     bar.advance(Math.max(1, tracks.length * 0.6));
     await bar.step('Live-Set und ZIP schreiben');
-    const masterDevices = liveChain(project.master?.devices, project.bpm).xml || undefined;
+    const masterChain = liveChain(project.master?.devices, project.bpm);
+    const masterDevices = masterChain.xml || undefined;
     sink.add(`${folder}/${setName}`, buildLiveSet({ bpm: project.bpm, tracks: alsTracks, markers: (project.markers ?? []).map((m) => ({ bar: m.bar, name: m.name })), masterDevices }));
-    sink.add(`${folder}/Projekt-Info.txt`, strToU8(projectInfoText(project, samples, listed, problems, simplerTracks)));
+    sink.add(`${folder}/Projekt-Info.txt`, strToU8(projectInfoText(project, samples, listed, problems, simplerTracks, { tracks: placed, master: { written: masterChain.translated, skipped: masterChain.skipped }, samplerNames })));
     sink.add(`${folder}/LIES MICH.txt`, strToU8(readmeText(project, bars, folder)));
     const issues = problems.length ? `, aber ${problems.length} Problem${problems.length > 1 ? 'e' : ''} (siehe Projekt-Info.txt)` : '';
     if (target === 'drive') {

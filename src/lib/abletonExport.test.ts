@@ -1,6 +1,7 @@
 import { DEFAULT_SEQ } from '../audio/notefx';
-import type { Clip, Project, Track } from '../types';
-import { hasEffects, wetProject, noteName, samplerFileName, samplerSample, clipNotes, exportableTracks, instrumentText, liveColor, midiTrackNotes, projectInfoText, readmeText, trackEffectHints, trackFileName, wavInfo, audioFileInfo } from './abletonExport';
+import type { Clip, Project, SynthSettings, Track } from '../types';
+import { hasEffects, wetProject, noteName, samplerAudioForLive, samplerFileName, samplerSample, clipNotes, exportableTracks, instrumentText, liveColor, midiTrackNotes, projectInfoText, readmeText, trackEffectHints, trackFileName, wavInfo, audioFileInfo } from './abletonExport';
+import { liveChain, simplerXml } from './als/devices';
 import { encodeWav } from '../audio/wav';
 import { defaultNotes, setTask } from './sessionNotes';
 
@@ -54,13 +55,17 @@ describe('ableton export', () => {
   });
 
   it('describes what does not travel and the Live device for it', () => {
-    const t = track({ name: 'Bass', volume: 0.5, fx: { pan: -0.5, drive: 0.4, reverb: 0.2 }, devices: [{ id: 'd', type: 'comp', on: true, params: {} }, { id: 'e', type: 'kickstart', on: false, params: {} }] });
-    const hints = trackEffectHints(t);
+    const comp = { id: 'd', type: 'comp' as const, on: true, params: {} };
+    const kick = { id: 'e', type: 'kickstart' as const, on: false, params: {} };
+    const t = track({ name: 'Bass', volume: 0.5, fx: { pan: -0.5, drive: 0.4, reverb: 0.2 }, devices: [comp, kick] });
+    const chain = liveChain([comp, kick], 156);
+    const report = { written: chain.translated, skipped: chain.skipped };
+    const hints = trackEffectHints(t, report);
     expect(hints.join('\n')).toContain('Saturator');
     expect(hints.join('\n')).toContain('Compressor → im Set als Compressor, Regler übernommen');
-    expect(hints.join('\n')).toMatch(/Kickstart \(aus\) → nicht übersetzt, selbst einsetzen: Kickstart 2/);
+    expect(hints.join('\n')).toMatch(/Nicht ins Set übernommen:[\s\S]*Kickstart \(aus\) → nicht übersetzt, selbst einsetzen: Kickstart 2/);
     expect(hints.join('\n')).toMatch(/Kickstart.*\(aus\)/);
-    const info = projectInfoText(project([t]), [], [{ track: t, file: '01 Bass.wav' }], ['Spur „X“: Audio fehlt']);
+    const info = projectInfoText(project([t]), [], [{ track: t, file: '01 Bass.wav' }], ['Spur „X“: Audio fehlt'], new Set(), { tracks: new Map([[t.id, report]]) });
     expect(info).toContain('Spur „X“: Audio fehlt');
     expect(info).toContain('Tempo: 156 BPM');
     expect(info).toContain('Takt 17: Drop');
@@ -119,12 +124,76 @@ describe('ableton export', () => {
     expect(new Set([0, 1, 2, 3, 4].map(liveColor)).size).toBe(5);
   });
 
-  it('reads frames and rate of a WAV with extra chunks, and estimates other files', () => {
+  it('reads frames and rate of a WAV with extra chunks and does not invent a length for other files', () => {
     const fmt = [0x66, 0x6d, 0x74, 0x20, 16, 0, 0, 0, 1, 0, 2, 0, 0x80, 0xbb, 0, 0, 0, 0, 0, 0, 4, 0, 16, 0];
     const extra = [0x4c, 0x49, 0x53, 0x54, 3, 0, 0, 0, 1, 2, 3, 0]; // a LIST chunk of odd size, padded
     const data = [0x64, 0x61, 0x74, 0x61, 40, 0, 0, 0, ...new Array(40).fill(0)];
     const wav = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, ...fmt, ...extra, ...data]);
     expect(audioFileInfo(wav)).toEqual({ frames: 10, sampleRate: 48000 });
-    expect(audioFileInfo(new Uint8Array([0xff, 0xfb, 0, 0]), 2)).toEqual({ frames: 88200, sampleRate: 44100 });
+    expect(audioFileInfo(new Uint8Array([0xff, 0xfb, 0, 0]))).toBeNull();
+  });
+
+  it('converts a non-WAV sample to WAV and uses the decoded length and rate', async () => {
+    let decoded = false;
+    const out = await samplerAudioForLive(new Uint8Array([0xff, 0xfb, 0x90, 0xc4]), async () => {
+      decoded = true;
+      return { sampleRate: 48000, channels: [new Float32Array(100), new Float32Array(100)] };
+    });
+    expect(decoded).toBe(true);
+    expect(out.converted).toBe(true);
+    expect(String.fromCharCode(...out.bytes.subarray(0, 4))).toBe('RIFF');
+    expect(wavInfo(out.bytes)).toEqual({ frames: 100, sampleRate: 48000 });
+    expect(out.frames).toBe(100);
+    expect(samplerFileName({ name: 'Vocal Chop #3.mp3' }, true)).toBe('Vocal Chop 3.wav');
+    const synth = { wave: 'sample', sampleId: 's9', cutoff: 16000, resonance: 0.7, attack: 0.001, decay: 0.2, sustain: 1, release: 0.05, oneShot: true, sampleRoot: 60 } as SynthSettings;
+    const xml = simplerXml({ relPath: 'Samples/Sampler/Vocal Chop 3.wav', name: 'Vocal Chop 3.wav', bytes: out.bytes.byteLength, frames: out.frames, sampleRate: out.sampleRate, modDate: 0 }, synth, 0);
+    expect(xml).toContain('<SampleEnd Value="99" />');
+    expect(xml).toContain('<SustainLoop><Start Value="0" /><End Value="99" />');
+    const sampler = track({ id: 't', synth });
+    const info = projectInfoText(project([sampler]), [{ id: 's9', name: 'Vocal Chop #3.mp3' }], [{ track: sampler, file: '01 Vocal.mid' }], [], new Set(['t']), { samplerNames: new Map([['s9', 'Vocal Chop 3.wav']]) });
+    expect(info).toContain('Datei: Samples/Sampler/Vocal Chop 3.wav');
+    expect(info).not.toContain('Samples/Sampler/Vocal Chop 3.mp3');
+  });
+
+  it('takes the length from the audio when the sample has no saved duration', async () => {
+    // A WAV is measured from its data chunk. Missing Sample.duration used to become 1 frame (a silent Simpler).
+    const wav = new Uint8Array(encodeWav({ sampleRate: 48000, channels: [new Float32Array(2400)] }));
+    const kept = await samplerAudioForLive(wav, async () => {
+      throw new Error('a readable WAV is not decoded');
+    });
+    expect(kept.converted).toBe(false);
+    expect(kept.bytes).toBe(wav);
+    expect(kept.frames).toBe(2400);
+    expect(kept.sampleRate).toBe(48000);
+    // Not a WAV, and no duration to guess from: the decoded buffer is the length, not 1 frame at 44.1 kHz.
+    const decoded = await samplerAudioForLive(new Uint8Array([0xff, 0xfb, 1, 2]), async () => ({ sampleRate: 44100, channels: [new Float32Array(4800)] }));
+    expect(decoded.frames).toBe(4800);
+    expect(decoded.frames).not.toBe(1);
+    expect(wavInfo(decoded.bytes)).toEqual({ frames: 4800, sampleRate: 44100 });
+    const synth = { wave: 'sample', sampleId: 's', cutoff: 900, resonance: 0.7, attack: 0.001, decay: 0.2, sustain: 1, release: 0.05, oneShot: false, sampleRoot: 60 } as SynthSettings;
+    const xml = simplerXml({ relPath: 'Samples/Sampler/Loop.wav', name: 'Loop.wav', bytes: decoded.bytes.byteLength, frames: decoded.frames, sampleRate: decoded.sampleRate, modDate: 0 }, synth, 0);
+    expect(xml).toContain('<SampleEnd Value="4799" />');
+    expect(xml).toContain('<ReleaseLoop><Start Value="0" /><End Value="4799" />');
+    expect(xml).not.toContain('Value="0" /><SustainLoop><Start Value="0" /><End Value="0" />');
+  });
+
+  it('lists a skipped effect apart from devices that were written into the set', () => {
+    const eq = { id: 'eq1', type: 'eq' as const, on: true, params: {} };
+    const lim = { id: 'lim', type: 'limiter' as const, on: true, params: {} };
+    const t = track({ id: 't', name: 'Bass', devices: [eq, lim] });
+    const g = track({ id: 'g', name: 'Bus', kind: 'group', devices: [{ id: 'geq', type: 'eq', on: true, params: {} }] });
+    const chain = liveChain([eq, lim], 156);
+    expect(chain.translated.map((d) => d.type)).toEqual(['eq']);
+    expect(chain.skipped.map((d) => d.type)).toEqual(['limiter']);
+    const info = projectInfoText(project([g, t]), [], [{ track: t, file: '01 Bass.wav' }], [], new Set(), { tracks: new Map([[t.id, { written: chain.translated, skipped: chain.skipped }]]) });
+    expect(info).toContain('EQ → im Set als EQ Eight, Regler übernommen');
+    expect(info).not.toContain('Limiter → im Set');
+    expect(info).not.toContain('im Set als Limiter');
+    const trackSkipped = info.slice(info.indexOf('Nicht ins Set übernommen:'), info.indexOf('Gruppen ('));
+    expect(trackSkipped).toContain('Limiter → nicht übersetzt, selbst einsetzen: Limiter');
+    expect(trackSkipped).not.toContain('im Set als EQ Eight');
+    const groups = info.slice(info.indexOf('Gruppen ('));
+    expect(groups).not.toContain('im Set');
+    expect(groups).toContain('nicht ins Set geschrieben, selbst einsetzen: EQ Eight');
   });
 });

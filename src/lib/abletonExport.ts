@@ -1,5 +1,6 @@
 import { applyNoteFx } from '../audio/notefx';
 import { deviceDef } from '../audio/devices';
+import { encodeWav } from '../audio/wav';
 import type { Clip, Device, DeviceType, Note, Project, Sample, Track } from '../types';
 import { TRANSLATED } from './als/devices';
 import { groupMembers, groupOf, trackKind } from './project';
@@ -72,10 +73,10 @@ export function wavInfo(wav: Uint8Array): { frames: number; sampleRate: number }
 }
 
 /**
- * Frames and rate of an audio file for Live's sample reference: a WAV is read chunk by chunk (library files often carry extra
- * chunks before "data"), anything else (mp3, aif …) is estimated from the sample's duration at 44.1 kHz.
+ * Frames and rate of a WAV, read chunk by chunk (library files often carry extra chunks before "data").
+ * Null when the bytes are not a WAV or the length cannot be read from the file itself. Saved metadata is never used.
  */
-export function audioFileInfo(bytes: Uint8Array, duration = 0): { frames: number; sampleRate: number } {
+export function audioFileInfo(bytes: Uint8Array): { frames: number; sampleRate: number } | null {
   const tag = (at: number) => String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
   if (bytes.length >= 12 && tag(0) === 'RIFF' && tag(8) === 'WAVE') {
     const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -87,12 +88,37 @@ export function audioFileInfo(bytes: Uint8Array, duration = 0): { frames: number
         rate = v.getUint32(at + 12, true);
         frameBytes = v.getUint16(at + 20, true);
       } else if (tag(at) === 'data' && rate && frameBytes) {
-        return { frames: Math.floor(Math.min(size, bytes.length - at - 8) / frameBytes), sampleRate: rate };
+        const frames = Math.floor(Math.min(size, bytes.length - at - 8) / frameBytes);
+        return frames > 0 ? { frames, sampleRate: rate } : null;
       }
       at += 8 + size + (size % 2);
     }
   }
-  return { frames: Math.max(1, Math.round(duration * 44100)), sampleRate: 44100 };
+  return null;
+}
+
+/** PCM a decoder hands back for a sampler file that is not a readable WAV. */
+export interface SamplerPcm {
+  sampleRate: number;
+  channels: Float32Array[];
+}
+
+/**
+ * The file a Simpler gets, and the length its sample end and loop points must use.
+ * A readable WAV is kept and measured from its own data. Anything else (mp3, aif, a WAV whose length cannot be read)
+ * is decoded and written as 16-bit WAV. `Sample.duration` is not an input: a missing or wrong saved length cannot
+ * make the Simpler silent or cut the sample short.
+ */
+export async function samplerAudioForLive(bytes: Uint8Array, decode: (bytes: Uint8Array) => Promise<SamplerPcm>): Promise<{ bytes: Uint8Array; frames: number; sampleRate: number; converted: boolean }> {
+  const header = audioFileInfo(bytes);
+  if (header) return { bytes, frames: header.frames, sampleRate: header.sampleRate, converted: false };
+  const pcm = await decode(bytes);
+  const frames = pcm.channels[0]?.length ?? 0;
+  if (!pcm.sampleRate || frames < 1 || pcm.channels.some((c) => c.length < frames)) throw new Error('Sample ohne lesbare Länge');
+  const wav = new Uint8Array(encodeWav({ sampleRate: pcm.sampleRate, channels: pcm.channels }));
+  const info = wavInfo(wav);
+  if (info.frames < 1 || !info.sampleRate) throw new Error('Sample ohne lesbare Länge');
+  return { bytes: wav, frames: info.frames, sampleRate: info.sampleRate, converted: true };
 }
 
 /**
@@ -124,17 +150,17 @@ const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 
 /** Ableton's naming: 60 = C3. */
 export const noteName = (pitch: number): string => `${NOTE_NAMES[((Math.round(pitch) % 12) + 12) % 12]}${Math.floor(Math.round(pitch) / 12) - 2}`;
 
-/** The file name a sampler's sample gets in the export: a safe name with its own extension. */
-export function samplerFileName(sample: Pick<Sample, 'name'>): string {
-  const ext = /\.([a-z0-9]{2,5})$/i.exec(sample.name)?.[1]?.toLowerCase() ?? 'wav';
+/** The file name a sampler's sample gets in the export. `asWav` forces ".wav" after a non-WAV was decoded. */
+export function samplerFileName(sample: Pick<Sample, 'name'>, asWav = false): string {
+  const ext = asWav ? 'wav' : (/\.([a-z0-9]{2,5})$/i.exec(sample.name)?.[1]?.toLowerCase() ?? 'wav');
   return `${fileSafe(sample.name.replace(/\.[a-z0-9]{2,5}$/i, ''), 'Sample')}.${ext}`;
 }
 
 /** The sample a MIDI track's sampler plays, or undefined (other instruments, or the sample is gone). */
 export const samplerSample = <T extends Pick<Sample, 'id'>>(track: Track, samples: T[]): T | undefined => (track.synth?.wave === 'sample' ? samples.find((x) => x.id === track.synth?.sampleId) : undefined);
 
-/** The instrument of a MIDI track in a few words, for the info file. */
-export function instrumentText(track: Track, samples: Pick<Sample, 'id' | 'name'>[], simpler = false): string {
+/** The instrument of a MIDI track in a few words, for the info file. `fileName` is the file actually written under Samples/Sampler. */
+export function instrumentText(track: Track, samples: Pick<Sample, 'id' | 'name'>[], simpler = false, fileName?: string): string {
   const s = track.synth;
   if (!s) return 'kein Instrument gesetzt';
   if (s.wave === 'kit909') return '909-Drum-Maschine (Noten wie im Drum Rack: Kick C1 = 36, Snare D1, Clap D#1, Hats F#1/A#1)';
@@ -143,9 +169,10 @@ export function instrumentText(track: Track, samples: Pick<Sample, 'id' | 'name'
   if (s.wave === 'sample') {
     const sample = samples.find((x) => x.id === s.sampleId);
     if (!sample) return 'Sampler (das Sample ist nicht mehr in der Library)';
+    const file = fileName ?? samplerFileName(sample);
     const extra = [`Grundton ${noteName(s.sampleRoot ?? 60)}`, s.tune ? `${s.tune > 0 ? '+' : ''}${s.tune} Cent` : '', s.gainDb ? `${s.gainDb > 0 ? '+' : ''}${s.gainDb} dB` : '', s.oneShot ? 'One-Shot' : ''].filter(Boolean).join(', ');
-    if (simpler) return `Sampler mit „${sample.name}“ (${extra}): im Set als Simpler mit diesem Sample und diesen Einstellungen (Datei: Samples/Sampler/${samplerFileName(sample)}).`;
-    return `Sampler mit „${sample.name}“ (Datei: Samples/Sampler/${samplerFileName(sample)}; ${extra}). Zieh die Datei auf die MIDI-Spur, Live macht einen Simpler daraus: sein Grundton ist ebenfalls C3, bei One-Shot den Modus „One-Shot“ wählen.`;
+    if (simpler) return `Sampler mit „${sample.name}“ (${extra}): im Set als Simpler mit diesem Sample und diesen Einstellungen (Datei: Samples/Sampler/${file}).`;
+    return `Sampler mit „${sample.name}“ (Datei: Samples/Sampler/${file}; ${extra}). Zieh die Datei auf die MIDI-Spur, Live macht einen Simpler daraus: sein Grundton ist ebenfalls C3, bei One-Shot den Modus „One-Shot“ wählen.`;
   }
   const parts = [`Oszillator ${s.wave}`];
   if (s.tableA) parts.push(`Wavetable ${s.tableA}`);
@@ -154,17 +181,49 @@ export function instrumentText(track: Track, samples: Pick<Sample, 'id' | 'name'
   return `${parts.join(', ')} (in der Set-Spur „… (Audio)“ als Audio mitgeliefert)`;
 }
 
-/** One device in the info file: translated into the set, or the Live device to put there by hand. */
-export function deviceHint(d: Device): string {
+/** Devices the export put into the .als (`written`) and the ones it left out (`skipped`). */
+export interface ExportedDevices {
+  written: Device[];
+  skipped: Device[];
+}
+
+/** What the Ableton export actually wrote, so Projekt-Info.txt does not claim a device is in the set when it is not. */
+export interface InfoExport {
+  tracks?: ReadonlyMap<string, ExportedDevices>;
+  master?: ExportedDevices;
+  /** Sample id → file name actually written under Samples/Sampler. */
+  samplerNames?: ReadonlyMap<string, string>;
+}
+
+/** One device in the info file. "im Set" only when that device's XML was written into the .als. */
+export function deviceHint(d: Device, inSet = false): string {
   const name = `${deviceDef(d.type).label}${d.on ? '' : ' (aus)'}`;
   const live = TRANSLATED[d.type];
-  if (live) return `${name} → im Set als ${live}${d.on ? '' : ' (ausgeschaltet)'}, Regler übernommen`;
+  if (inSet && live) return `${name} → im Set als ${live}${d.on ? '' : ' (ausgeschaltet)'}, Regler übernommen`;
   if (d.type === 'meter' || d.type === 'splice') return `${name} → ${LIVE_DEVICE[d.type]}`;
+  if (live) return `${name} → nicht ins Set geschrieben, selbst einsetzen: ${live}`;
   return `${name} → nicht übersetzt, selbst einsetzen: ${LIVE_DEVICE[d.type]}`;
 }
 
-/** What the track's own effects and sends were, and what to put into Live for them. */
-export function trackEffectHints(track: Track): string[] {
+/** Device lines from the devices that were written and, separately, the ones that were not. Without `exported`, nothing is claimed as in the set. */
+export function deviceReportLines(devices: Device[] | undefined, exported?: ExportedDevices): string[] {
+  const written = exported?.written ?? [];
+  const writtenIds = new Set(written.map((d) => d.id));
+  const skipped = (exported ? exported.skipped : (devices ?? []).filter((d) => !writtenIds.has(d.id))).filter((d) => d.type !== 'meter' && d.type !== 'splice');
+  const out: string[] = [];
+  for (const d of written) out.push(deviceHint(d, true));
+  for (const d of devices ?? []) {
+    if ((d.type === 'meter' || d.type === 'splice') && !writtenIds.has(d.id)) out.push(deviceHint(d));
+  }
+  if (skipped.length) {
+    out.push('Nicht ins Set übernommen:');
+    for (const d of skipped) out.push(deviceHint(d));
+  }
+  return out;
+}
+
+/** What the track's own effects and sends were, and what to put into Live for them. Device lines come from `exported`. */
+export function trackEffectHints(track: Track, exported?: ExportedDevices): string[] {
   const out: string[] = [];
   const fx = track.fx;
   if (fx?.filter) out.push(`DJ-Filter ${fx.filter < 0 ? 'Tiefpass' : 'Hochpass'} ${Math.round(Math.abs(fx.filter) * 100)} % → Auto Filter`);
@@ -172,13 +231,13 @@ export function trackEffectHints(track: Track): string[] {
   if (fx?.reverb) out.push(`Hall-Send ${Math.round(fx.reverb * 100)} % → Send an eine Return-Spur mit Reverb`);
   if (fx?.delay) out.push(`Delay-Send ${Math.round(fx.delay * 100)} % → Send an eine Return-Spur mit Echo`);
   if (fx?.pump) out.push(`Pump ${Math.round(fx.pump * 100)} % (${fx.pumpFrom ? 'auf eine andere Spur' : 'auf jeden Beat'}) → ${LIVE_DEVICE.kickstart}`);
-  for (const d of track.devices ?? []) out.push(deviceHint(d));
+  out.push(...deviceReportLines(track.devices, exported));
   if (track.automation?.length) out.push(`Automation (${track.automation.map((a) => a.param).join(', ')}) wird nicht mit exportiert`);
   return out;
 }
 
 /** Everything that does not travel in the files, as plain German text. */
-export function projectInfoText(project: Project, samples: Pick<Sample, 'id' | 'name'>[], files: { track: Track; file: string }[], problems: string[] = [], simplerTracks: ReadonlySet<string> = new Set()): string {
+export function projectInfoText(project: Project, samples: Pick<Sample, 'id' | 'name'>[], files: { track: Track; file: string }[], problems: string[] = [], simplerTracks: ReadonlySet<string> = new Set(), facts: InfoExport = {}): string {
   const lines: string[] = [];
   lines.push(`${project.name}`, '', `Tempo: ${project.bpm} BPM, 4/4`, `Tonart: ${project.key}${project.scale ? `, Skala ${project.scale}` : ''}`, '');
   if (project.markers?.length) {
@@ -191,10 +250,10 @@ export function projectInfoText(project: Project, samples: Pick<Sample, 'id' | '
     const midi = trackKind(track) === 'midi';
     lines.push('', `${file}  (${midi ? 'MIDI' : 'Audio'})`);
     lines.push(`  Name in LOOPVX: ${track.name}`, `  Lautstärke: ${dbText(track.volume)}${track.fx?.pan ? `, Pan ${track.fx.pan < 0 ? 'L' : 'R'} ${Math.round(Math.abs(track.fx.pan) * 100)} %` : ''}`);
-    if (midi) lines.push(`  Instrument: ${instrumentText(track, samples, simplerTracks.has(track.id))}`);
+    if (midi) lines.push(`  Instrument: ${instrumentText(track, samples, simplerTracks.has(track.id), track.synth?.sampleId ? facts.samplerNames?.get(track.synth.sampleId) : undefined)}`);
     if (hasEffects(track)) lines.push(`  Wet-Version (mit den LOOPVX-Effekten, in Live stummgeschaltet): ${file.replace(/\.(wav|mid)$/, midi ? ' Audio wet.wav' : ' wet.wav')}`);
     if (midi && (track.seq?.on || track.arp?.on)) lines.push(`  ${track.seq?.on ? 'Sequencer' : 'Arpeggiator'} ist schon in die Noten eingerechnet: in Live keinen eigenen Arpeggiator davorsetzen.`);
-    for (const hint of trackEffectHints(track)) lines.push(`  - ${hint}`);
+    for (const hint of trackEffectHints(track, facts.tracks?.get(track.id))) lines.push(`  - ${hint}`);
     const group = groupOf(project, track);
     if (group) lines.push(`  Gehört zur Gruppe „${group.name}“ (siehe unten).`);
   }
@@ -203,6 +262,7 @@ export function projectInfoText(project: Project, samples: Pick<Sample, 'id' | '
     lines.push('', 'Gruppen (in Live selbst gruppieren: Spuren markieren, Cmd+G):');
     for (const g of groups) {
       lines.push(`  - „${g.name}“: ${groupMembers(project, g.id).map((m) => m.name).join(', ') || 'leer'}; Lautstärke ${dbText(g.volume)}`);
+      // A group is not a track in the set, so none of its devices were written.
       for (const hint of trackEffectHints(g)) lines.push(`      ${hint}`);
     }
     lines.push('  Die Effekte und der Fader einer Gruppe stecken nur im „Referenz Mixdown.wav“, nicht in den einzelnen Spurdateien.');
@@ -211,10 +271,10 @@ export function projectInfoText(project: Project, samples: Pick<Sample, 'id' | '
     lines.push('', 'NICHT EXPORTIERT / PROBLEME:');
     for (const p of problems) lines.push(`  - ${p}`);
   }
-  const master = project.master?.devices ?? [];
-  if (master.length) {
+  const masterLines = deviceReportLines(project.master?.devices, facts.master);
+  if (masterLines.length) {
     lines.push('', 'Master-Effekte:');
-    for (const d of master) lines.push(`  - ${deviceHint(d)}`);
+    for (const hint of masterLines) lines.push(`  - ${hint}`);
   }
   // the project's checklist (SESSION NOTES) travels with the export, so it is in front of you in Live
   if (project.notes) lines.push('', notesText(project.notes, project));

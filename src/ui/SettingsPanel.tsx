@@ -2,7 +2,12 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { C, font } from '../constants/theme';
 import { driveLinked } from '../lib/drive';
-import { errorText, setState, setUiScale, toast, useStore, type Panel } from '../lib/store';
+import { errorText, getState, removeSamples, setState, setUiScale, toast, useStore, type Panel } from '../lib/store';
+import { db } from '../storage/db';
+import { usedSampleIds } from '../lib/duplicates';
+import { deleteSample } from '../lib/samples';
+import { canRemoveProblem, problemKindText, withoutProblems, type SyncProblem } from '../lib/syncNotice';
+import { confirmDestructive } from './confirm';
 import { resetSync, syncNow } from '../lib/sync';
 import { signIn, signOut, useSession } from '../lib/supabase';
 import { UI_SCALES, UI_SCALE_LABEL } from '../lib/uiScale';
@@ -124,12 +129,83 @@ function DriveSync() {
         </Btn>
       </View>
       {sync.state !== 'error' && sync.warning ? <Txt style={[s.note, { color: C.danger }]}>{sync.warning}</Txt> : null}
+      {sync.state !== 'error' && sync.problems?.length ? <SyncProblems problems={sync.problems} /> : null}
       <Txt style={s.note}>Ordner „LOOPVX“ in deinem Google Drive. Änderungen werden automatisch nach ein paar Sekunden abgeglichen.</Txt>
     </View>
   );
 }
 
+const SHOWN = 8;
+
+/** The samples the last sync could not bring to Drive, with a way out (issue #157): remove the ones without audio, retry the rest. */
+function SyncProblems({ problems }: { problems: SyncProblem[] }) {
+  const [busy, setBusy] = useState(false);
+  const missing = problems.filter((p) => p.kind === 'missing');
+  const unchecked = problems.filter((p) => p.kind === 'unchecked');
+  const failed = problems.filter((p) => p.kind === 'failed');
+
+  const remove = async (ids: string[]) => {
+    const doomed = getState().samples.filter((x) => ids.includes(x.id));
+    if (!doomed.length) return;
+    const used = usedSampleIds([...(await db.getProjects()), getState().project]);
+    const inUse = doomed.filter((x) => used.has(x.id)).length;
+    const ok = await confirmDestructive(
+      doomed.length === 1 ? `„${doomed[0].name}“ entfernen?` : `${doomed.length} Samples ohne Audio entfernen?`,
+      `Ihr Audio ist weder auf diesem Gerät noch in Google Drive, sie spielen also nirgends.${inUse ? ` ${inUse} davon steht in einem Projekt: diese Clips bleiben stumm.` : ''} Liegen sie noch auf einem anderen Gerät, dort synchronisieren statt entfernen.`,
+      'Entfernen',
+    );
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await removeSamples(doomed, deleteSample);
+      const gone = new Set(doomed.map((x) => x.id));
+      setState((st) => {
+        const next = withoutProblems(st.sync.problems, gone);
+        return { sync: { ...st.sync, problems: next.problems, warning: next.warning } };
+      });
+      toast(`${doomed.length} Sample(s) entfernt`);
+    } catch (e) {
+      toast(errorText(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const rows = [...missing, ...unchecked, ...failed];
+  return (
+    <View style={{ gap: 2 }}>
+      {rows.slice(0, SHOWN).map((p) => (
+        <View key={p.id} style={s.problem}>
+          <Txt numberOfLines={1} style={[s.note, { flex: 1 }]}>
+            {p.name}
+          </Txt>
+          <Txt style={[s.note, { fontSize: 11, flexShrink: 1 }]}>{problemKindText(p.kind)}</Txt>
+          {canRemoveProblem(p.kind) ? (
+            <Btn small disabled={busy} onPress={() => void remove([p.id])}>
+              Entfernen
+            </Btn>
+          ) : null}
+        </View>
+      ))}
+      {rows.length > SHOWN ? <Txt style={s.note}>{`und ${rows.length - SHOWN} weitere`}</Txt> : null}
+      <View style={[s.row, { marginTop: 6 }]}>
+        {missing.length > 1 ? (
+          <Btn small disabled={busy} onPress={() => void remove(missing.map((p) => p.id))}>
+            {`Alle ${missing.length} ohne Audio entfernen`}
+          </Btn>
+        ) : null}
+        {failed.length || unchecked.length ? (
+          <Btn small disabled={busy} onPress={() => void syncNow({ manual: true })}>
+            Erneut versuchen
+          </Btn>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  problem: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: C.lineSoft },
   label: { color: C.muted, fontSize: 12, marginBottom: 2 },
   email: { flex: 1, ...font(700), fontSize: 16 },
   note: { color: C.muted, fontSize: 13 },

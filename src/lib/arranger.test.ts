@@ -1,5 +1,6 @@
 import type { Project, Sample, Track } from '../types';
-import { arrange, candidates, findFxSample, materialKey, offKeyLoops, ownMaterial, playRanges, roleOf, sectionsFor } from './arranger';
+import { arrange, candidates, energyPieces, findFxSample, materialKey, offKeyLoops, ownMaterial, playRanges, roleOf, sectionsFor } from './arranger';
+import { vocalPlacements, lyricParts } from './vocalArrange';
 import { planSections, withUserWords } from './arrangePlan';
 import { applyPreset, presetById } from '../audio/presets';
 import { createProject, createTrack, trackSynth } from './project';
@@ -440,6 +441,43 @@ describe('playRanges (pre-drop gap, vocal chops)', () => {
   it('a vocal in a drop plays as 4-bar chops every 8 bars', () => {
     expect(playRanges('vocal', secs, 2, 40, 16)).toEqual([{ start: 40, length: 4 }, { start: 48, length: 4 }]);
     expect(playRanges('vocal', secs, 3, 67, 9)).toEqual([{ start: 67, length: 9 }]); // the break keeps the whole phrase
+  });
+  it('a drop of 32 bars switches the drum kit at bar 16 and mutes the top loop there', () => {
+    const r = arrange(base(), [], { ...opts, addMissingTracks: true });
+    const drums = r.project.tracks.find((t) => t.name === 'Drums 909')!;
+    const drop = r.sections.find((s) => s.id === 'drop')!;
+    expect(drop.bars).toBeGreaterThanOrEqual(32);
+    const first = drums.clips.find((c) => c.start === drop.start)!;
+    const second = drums.clips.find((c) => c.start === drop.start + 16)!;
+    expect(first.length).toBe(16);
+    expect(second.length).toBe(16);
+    const hatAt0 = (c: { notes?: { pitch: number; start: number }[] }) => c.notes!.some((n) => n.pitch === 42 && n.start === 0);
+    expect(hatAt0(first)).toBe(false); // kit-techno: no closed hat on the downbeat
+    expect(hatAt0(second)).toBe(true); // kit-rolling: a closed hat on every downbeat that is not an open hat
+    const top = r.project.tracks.find((t) => roleOf(t) === 'topLoop');
+    if (top && top.clips.length) {
+      const covers = (bar: number) => top.clips.some((c) => c.start <= bar && c.start + c.length > bar + 1e-6);
+      expect(covers(drop.start + 16)).toBe(false);
+    }
+    expect(energyPieces('drums', drop, [{ start: drop.start, length: drop.bars }])).toEqual([
+      { start: drop.start, length: 16, alt: false },
+      { start: drop.start + 16, length: drop.bars - 16, alt: true },
+    ]);
+  });
+  it('lyric parts replace the fixed vocal spans', () => {
+    const sections = sectionsFor(128);
+    expect(lyricParts('Eins\nZwei\n\nDrei').map((p) => p.lines)).toEqual([2, 1]);
+    const places = vocalPlacements(sections, [{ lines: 4 }, { lines: 8 }]);
+    expect(places.map((p) => sections[p.index].id)).toEqual(['break', 'drop']);
+    expect(places.map((p) => p.bars)).toEqual([8, 16]);
+    const vocal = sample('v', 'vocal', { name: 'Hook.wav', bpm: 150, duration: 3.2 });
+    const laid = arrange(base(), [vocal], { seed: 3, length: 128, addMissingTracks: false, lyricParts: [{ lines: 4 }, { lines: 8 }] });
+    const track = laid.project.tracks.find((t) => roleOf(t) === 'vocal')!;
+    const where = new Set(track.clips.map((c) => laid.sections.find((s) => c.start >= s.start && c.start < s.start + s.bars)?.id));
+    expect([...where].sort()).toEqual(['break', 'drop']);
+    const plain = arrange(base(), [vocal], { seed: 3, length: 128, addMissingTracks: false });
+    const plainWhere = new Set(plain.project.tracks.find((t) => roleOf(t) === 'vocal')!.clips.map((c) => plain.sections.find((s) => c.start >= s.start && c.start < s.start + s.bars)?.id));
+    expect(plainWhere.has('drop2')).toBe(true);
   });
   it('in a whole arrangement the kick loop has a one-bar hole before each drop', () => {
     const kick = sample('k', 'kick', { name: 'Kick Loop 150.wav', bpm: 150 });

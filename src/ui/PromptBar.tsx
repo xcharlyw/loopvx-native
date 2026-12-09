@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { engine } from '../audio/engine';
 import { C, font, mono } from '../constants/theme';
 import { formatBarPosition } from '../audio/timing';
-import { uid } from '../lib/project';
-import { NATIVE_TABS } from '../lib/nativeTabs';
-import { errorText, setState, toast, useStore } from '../lib/store';
+import { stretchClipToBars } from '../lib/actions';
+import { findClip, uid } from '../lib/project';
+import { errorText, getState, setState, toast, useStore } from '../lib/store';
 import { db } from '../storage/db';
-import { GENRES, improveLengthWarning, improveLyrics, prepareTake, undoAfterEdit, undoAfterImprove, undoDrop, undoRestore, type Genre, type LyricUndo } from '../lib/lyrics';
+import { GENRES, improveLengthWarning, improveLyrics, prepareTake, shownVersions, undoAfterDraft, undoAfterEdit, undoAfterImprove, undoDrop, undoRestore, type Genre, type LyricUndo, type TextVersion } from '../lib/lyrics';
 import { getSession } from '../lib/supabase';
 import { MAX_CALM } from '../lib/vocalCalm';
-import { MAX_SPEAK_CHARS, generateVocal } from '../lib/vocals';
+import { VOCAL_BAR_KEY, cleanVocalBar } from '../lib/vocalBar';
+import { VOCAL, vocalPlaced } from '../lib/vocalCopy';
+import { fitBpm, vocalFit } from '../lib/vocalFit';
+import { spokenClip, takeAt } from '../lib/vocalTake';
+import { MAX_SPEAK_CHARS, generateVocal, isVocalAbort, openVocalFxChops } from '../lib/vocals';
 import { newVocalName, vocalTarget } from '../lib/vocalTarget';
 import { VocalFxChip } from './TrackPanel';
 import { SamplePicker } from './SamplePicker';
@@ -18,6 +23,7 @@ import { stockChoices } from '../lib/stockVoices';
 import { addStockVoice, cloneVoice, listStockVoices, loadVoices, removeVoice, type StockVoice, type Voice } from '../lib/voices';
 import { useAppDims, useBarInset, useSmall } from './hooks';
 import { ArrowUp, Close, Sparkle, Wave } from './icons';
+import { ImproveVersions } from './ImproveVersions';
 import { Btn, Chip, IconBtn, Spacer, Txt } from './kit';
 import { RecordButton } from './RecordButton';
 import { Knob, KnobRow } from './synth/Knob';
@@ -28,8 +34,20 @@ const LENGTHS = [4, 8, 16, 32];
 type Section = 'style' | 'voice';
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'style', label: 'Stil & Sprache' },
-  { id: 'voice', label: 'AI-Stimme' },
+  { id: 'voice', label: VOCAL.voice },
 ];
+
+function GeneratingStrip({ onCancel }: { onCancel: () => void }) {
+  return (
+    <View style={s.progress}>
+      <ActivityIndicator size="small" color={C.accent} />
+      <Txt style={s.progressText}>{VOCAL.generating}</Txt>
+      <Chip accessibilityLabel={VOCAL.cancel} onPress={onCancel}>
+        {VOCAL.cancel}
+      </Chip>
+    </View>
+  );
+}
 
 export function PromptBar() {
   const project = useStore((st) => st.project);
@@ -72,19 +90,23 @@ export function PromptBar() {
   const [bars, setBars] = useState(8);
   const [vocalsOnly, setVocalsOnly] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [madeOnce, setMadeOnce] = useState(false);
+  const [placed, setPlaced] = useState<{ sampleId: string; clipId: string; trackId: string; spoken: boolean } | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
   const samples = useStore((st) => st.samples);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voiceId, setVoiceId] = useState<string | null>(null);
   const [stock, setStock] = useState<StockVoice[] | null>(null);
   const [stockBusy, setStockBusy] = useState(false);
   const [gender, setGender] = useState<'male' | 'female' | null>(null);
-  const [style, setStyle] = useState<'rap' | 'spoken' | 'sing' | null>(null);
-  const [language, setLanguage] = useState<'de' | 'es' | 'en' | 'pt' | null>(null);
+  const [style, setStyle] = useState<'rap' | 'spoken' | 'sing' | null>('rap');
+  const [language, setLanguage] = useState<'de' | 'es' | 'en' | 'pt' | null>('de');
   const [genre, setGenre] = useState<Genre | null>(null);
   const [menu, setMenu] = useState(false);
-  const [speed, setSpeed] = useState(1);
-  const [expression, setExpression] = useState(0);
-  const [stability, setStability] = useState(0.5);
+  const [speed, setSpeed] = useState(1.1);
+  const [expression, setExpression] = useState(0.6);
+  const [stability, setStability] = useState(0.35);
   const [similarity, setSimilarity] = useState(0.9);
   const [seed, setSeed] = useState<number | null>(null);
   const [denoise, setDenoise] = useState(false);
@@ -150,20 +172,72 @@ export function PromptBar() {
     setVoiceId(id);
     void db.setKv('voiceId', id);
   };
-  // the AI Songtext tool sent a text ("In AI Vocals"): into the fields, the style prompt only for the AI voice
+  // The prompt, the lyrics and the chips survive a reload. A song text handed over in the same moment wins (the effect below).
+  useEffect(() => {
+    const incoming = getState().vocalDraft;
+    let live = true;
+    void db.getKv<unknown>(VOCAL_BAR_KEY).then((raw) => {
+      if (!live) return;
+      const saved = cleanVocalBar(raw);
+      if (saved && !incoming) {
+        setPrompt(saved.prompt);
+        lyricsRef.current = saved.lyrics;
+        beforeRef.current = null;
+        setLyrics(saved.lyrics);
+        setBeforeImprove(null);
+        setPendingShort(null);
+        setBars(saved.bars);
+        setVocalsOnly(saved.vocalsOnly);
+        setGender(saved.gender);
+        setStyle(saved.style);
+        setLanguage(saved.language);
+        setGenre(saved.genre);
+        if (saved.style === 'rap') {
+          setSpeed(1.1);
+          setExpression(0.6);
+          setStability(0.35);
+        } else if (saved.style === 'spoken') {
+          setSpeed(1);
+          setExpression(0);
+          setStability(0.5);
+        }
+      }
+      setHydrated(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!hydrated) return;
+    const t = setTimeout(() => {
+      void db.setKv(VOCAL_BAR_KEY, { prompt, lyrics, bars, vocalsOnly, gender, style, language, genre });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [hydrated, prompt, lyrics, bars, vocalsOnly, gender, style, language, genre]);
+  // Up to three "Text verbessern" versions. The field stays until one is taken.
+  const [offer, setOffer] = useState<TextVersion[]>([]);
+  const [offerArm, setOfferArm] = useState<number | null>(null);
+  // the AI Songtext tool sent a text ("In AI Vocals"): into the fields, the style prompt only for the AI voice.
+  // The lyrics that were here stay on "Original".
   const draft = useStore((st) => st.vocalDraft);
   useEffect(() => {
     if (!draft) return;
-    const state = undoDrop({ lyrics: lyricsRef.current, snapshot: beforeRef.current }, draft.lyrics);
+    const state = undoAfterDraft({ lyrics: lyricsRef.current, snapshot: beforeRef.current }, draft.lyrics);
     if (state.lyrics !== lyricsRef.current) improveGen.current += 1;
     lyricsRef.current = state.lyrics;
     beforeRef.current = state.snapshot;
     setLyrics(state.lyrics);
     setBeforeImprove(state.snapshot);
     setPendingShort(null);
+    setOffer([]);
+    setOfferArm(null);
     if (draft.prompt && voiceId === null) setPrompt(draft.prompt);
     if (draft.language) setLanguage(draft.language);
     if (draft.genre) setGenre(draft.genre);
+    if (draft.gender) setGender(draft.gender);
+    if (draft.style) setStyle(draft.style);
+    if (draft.bars && draft.bars > 0) setBars(draft.bars);
     setState({ vocalDraft: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft]);
@@ -179,22 +253,28 @@ export function PromptBar() {
     setPendingShort(null);
     setImproveBusy(true);
     try {
-      const [best] = await improveLyrics(source, { ...(language ? { language } : {}), ...(style ? { style } : {}), genre });
+      const versions = shownVersions(await improveLyrics(source, { ...(language ? { language } : {}), ...(style ? { style } : {}), genre }));
       // Edited or a draft loaded while Gemini worked: keep that text, and do not touch a newer snapshot.
       if (ticket !== improveGen.current || lyricsRef.current !== source) return;
-      const take = prepareTake(source, best.lines);
-      if (!take.ok) {
-        if (take.confirm) setPendingShort({ source, lines: best.lines, warning: take.warning, note: best.note });
-        else toast(take.warning, 'error');
-        return;
-      }
-      writeLyrics(undoAfterImprove({ lyrics: source, snapshot: beforeRef.current }, take.text));
-      toast(best.note ? `Verbessert: ${best.note}` : 'Text verbessert.');
+      setOfferArm(null);
+      setOffer(versions);
     } catch (e) {
       toast(errorText(e), 'error');
     } finally {
       setImproveBusy(false);
     }
+  };
+  const takeOffer = (v: TextVersion, confirmed: boolean) => {
+    const source = lyricsRef.current;
+    const take = prepareTake(source, v.lines, confirmed);
+    if (!take.ok) {
+      if (!take.confirm) toast(take.warning, 'error');
+      return;
+    }
+    writeLyrics(undoAfterImprove({ lyrics: source, snapshot: beforeRef.current }, take.text));
+    setOffer((list) => list.filter((x) => x !== v));
+    setOfferArm(null);
+    toast(v.note ? `Verbessert: ${v.note}` : 'Text verbessert.');
   };
   const acceptPending = () => {
     const pending = pendingShort;
@@ -211,41 +291,7 @@ export function PromptBar() {
     toast(pending.note ? `Verbessert: ${pending.note}` : 'Text verbessert.');
   };
   const openSongtext = () => setState({ panel: 'songtext', ...(small ? { vocalsOpen: false } : {}) });
-
-  if (!open) {
-    // A phone with a panel open (e.g. the docked mixer) keeps its small arrangement free of floating buttons.
-    if (small && panelOpen) return null;
-    // On a phone the buttons stay round and small: wide pills covered the tracks and the session rows.
-    return small ? (
-      <View style={[s.fab, s.fabSm, { bottom: 10 + inset }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })} style={s.fabRound}>
-          <Sparkle size={18} />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="AI Songtext" onPress={openSongtext} style={s.fabRound}>
-          <Txt style={[font(700), { color: C.text, fontSize: 16 }]}>✎</Txt>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="AI Vocals" onPress={() => setOpen(true)} style={[s.fabRound, s.fabMain]}>
-          <Sparkle size={16} color={C.accentInk} />
-          <Txt style={[font(700), { color: C.accentInk, fontSize: 13 }]}>Vocals</Txt>
-        </Pressable>
-      </View>
-    ) : (
-      <View style={[s.fab, { flexDirection: 'row', gap: 8 }]}>
-        <Btn accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })}>
-          <Sparkle size={16} />
-          AI Arranger
-        </Btn>
-        <Btn accessibilityLabel="AI Songtext" onPress={openSongtext}>
-          ✎ AI Songtext
-        </Btn>
-        <Btn kind="primary" accessibilityLabel="AI Vocals" onPress={() => setOpen(true)}>
-          <Sparkle size={16} color={C.accentInk} />
-          AI Vocals
-        </Btn>
-      </View>
-    );
-  }
-
+  const cancel = () => abortRef.current?.abort();
   const submit = async () => {
     if (busy || (!prompt.trim() && !lyrics.trim())) return;
     if (!(await getSession())) {
@@ -253,27 +299,98 @@ export function PromptBar() {
       setState({ panel: 'projects' });
       return;
     }
+    const ac = new AbortController();
+    abortRef.current = ac;
     setBusy(true);
-    toast('Vocal wird generiert, das kann bis zu einer Minute dauern …');
     try {
-      const made = await generateVocal({
-        prompt,
-        lyrics,
-        bars,
-        vocalsOnly,
-        ...(language ? { language } : {}),
-        ...(genre ? { genre } : {}),
-        ...(voiceId
-          ? { voiceId, voiceName: voices.find((v) => v.id === voiceId)?.name, ...(style && style !== 'sing' ? { style } : {}), speed, expression, stability, similarity, ...(seed !== null ? { seed } : {}) }
-          : { ...(gender ? { gender } : {}), ...(style ? { style } : {}) }),
+      const made = await generateVocal(
+        {
+          prompt,
+          lyrics,
+          bars,
+          vocalsOnly,
+          ...(language ? { language } : {}),
+          ...(genre ? { genre } : {}),
+          ...(voiceId
+            ? { voiceId, voiceName: voices.find((v) => v.id === voiceId)?.name, ...(style && style !== 'sing' ? { style } : {}), speed, expression, stability, similarity, ...(seed !== null ? { seed } : {}) }
+            : { ...(gender ? { gender } : {}), ...(style ? { style } : {}) }),
+        },
+        { signal: ac.signal },
+      );
+      if (ac.signal.aborted) return;
+      setMadeOnce(true);
+      setPlaced({ sampleId: made.sample.id, clipId: made.clipId, trackId: made.trackId, spoken: made.spoken });
+      const voiceName = voiceId ? voices.find((v) => v.id === voiceId)?.name : undefined;
+      toast(vocalPlaced(made.sample.name, made.trackName, made.bar, voiceName), 'info', {
+        label: VOCAL.fxChops,
+        run: () => openVocalFxChops(made.trackId, made.clipId),
       });
-      toast(`${voiceId ? `In der Stimme „${voices.find((v) => v.id === voiceId)?.name}“ gesprochen: ` : ''}„${made.sample.name}“ liegt auf der Spur „${made.trackName}“ bei Takt ${made.bar}`);
     } catch (e) {
+      if (isVocalAbort(e)) return;
       toast(errorText(e), 'error');
     } finally {
+      if (abortRef.current === ac) abortRef.current = null;
       setBusy(false);
     }
   };
+  const fitSpoken = async (sampleId: string, clipId: string) => {
+    const sample = getState().samples.find((x) => x.id === sampleId);
+    const found = findClip(getState().project, clipId);
+    if (!sample || !found) return;
+    const duration = sample.duration ?? engine.getBuffer(sample.id)?.duration;
+    if (!duration) {
+      toast('Die Länge des Takes ist noch nicht bekannt.');
+      return;
+    }
+    try {
+      await stretchClipToBars({ ...sample, warp: 'stretch' }, clipId, bars, fitBpm(bars, duration), found.clip.length);
+      toast(`Auf ${bars} ${bars === 1 ? 'Takt' : 'Takte'} eingepasst (${VOCAL.undo}).`);
+    } catch (e) {
+      toast(errorText(e), 'error');
+    }
+  };
+
+  if (!open) {
+    // A phone with a panel open (e.g. the docked mixer) keeps its small arrangement free of floating buttons.
+    if (small && panelOpen && !busy) return null;
+    // On a phone the buttons stay round and small: wide pills covered the tracks and the session rows.
+    return small ? (
+      <View style={[s.fab, { bottom: 10 + inset, alignItems: 'flex-end' }]}>
+        {busy && <GeneratingStrip onCancel={cancel} />}
+        {!panelOpen && (
+          <View style={s.fabSm}>
+            <Pressable accessibilityRole="button" accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })} style={s.fabRound}>
+              <Sparkle size={18} />
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="AI Songtext" onPress={openSongtext} style={s.fabRound}>
+              <Txt style={[font(700), { color: C.text, fontSize: 16 }]}>✎</Txt>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={VOCAL.title} onPress={() => setOpen(true)} style={[s.fabRound, s.fabMain]}>
+              <Sparkle size={16} color={C.accentInk} />
+              <Txt style={[font(700), { color: C.accentInk, fontSize: 13 }]}>Vocals</Txt>
+            </Pressable>
+          </View>
+        )}
+      </View>
+    ) : (
+      <View style={[s.fab, { alignItems: 'flex-end', gap: 8 }]}>
+        {busy && <GeneratingStrip onCancel={cancel} />}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Btn accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })}>
+            <Sparkle size={16} />
+            AI Arranger
+          </Btn>
+          <Btn accessibilityLabel="AI Songtext" onPress={openSongtext}>
+            ✎ AI Songtext
+          </Btn>
+          <Btn kind="primary" accessibilityLabel={VOCAL.title} onPress={() => setOpen(true)}>
+            <Sparkle size={16} color={C.accentInk} />
+            {VOCAL.title}
+          </Btn>
+        </View>
+      </View>
+    );
+  }
 
   const clone = async () => {
     if (!cloneFrom || cloneBusy) return;
@@ -323,8 +440,12 @@ export function PromptBar() {
     }
   };
 
-  const styleCount = [genre, voiceId === null ? gender : null, style, language].filter(Boolean).length;
+  const styleCount = voiceId === null && gender ? 1 : 0;
   const boxW = Math.min(600, width - 24);
+  const atBar = Math.floor(cursor);
+  const existingTake = target ? takeAt(project, samples, target.id, atBar) : null;
+  const spokenHere = voiceId && target ? (placed?.spoken && placed.trackId === target.id ? placed : spokenClip(project, samples, target.id, atBar)) : null;
+  const fit = vocalFit(lyrics, bars, project.bpm);
 
   return (
     <View style={[s.wrap, { width: boxW, left: (width - boxW) / 2, bottom: (small ? 8 : 12) + inset }]}>
@@ -344,6 +465,7 @@ export function PromptBar() {
             <Close size={16} />
           </IconBtn>
         </View>
+        {busy && <GeneratingStrip onCancel={cancel} />}
         <ScrollView style={{ maxHeight: Math.round(Math.min(height * 0.66, height - inset - 200)) }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
         <View style={s.promptRow}>
           <TextInput
@@ -354,7 +476,12 @@ export function PromptBar() {
             value={prompt}
             onChangeText={setPrompt}
           />
-          <Pressable style={[s.send, busy && { opacity: 0.4 }]} onPress={() => void submit()} disabled={busy} accessibilityLabel="Generieren">
+          {(madeOnce || existingTake) && !busy && (
+            <Chip variant="solid" accessibilityLabel={VOCAL.again} onPress={() => void submit()}>
+              {VOCAL.again}
+            </Chip>
+          )}
+          <Pressable accessibilityRole="button" style={[s.send, busy && { opacity: 0.4 }]} onPress={() => void submit()} disabled={busy} accessibilityLabel={VOCAL.generate}>
             {busy ? <ActivityIndicator size="small" color={C.accentInk} /> : <ArrowUp size={18} color={C.accentInk} />}
           </Pressable>
         </View>
@@ -392,12 +519,22 @@ export function PromptBar() {
           </View>
           {improveLengthWarning(lyrics) && <Txt style={[s.small, { color: C.danger }]}>{improveLengthWarning(lyrics)}</Txt>}
           {pendingShort && pendingShort.source === lyrics && <Txt style={[s.small, { color: C.danger }]}>{pendingShort.warning}</Txt>}
+          <ImproveVersions source={lyrics} versions={offer} arm={offerArm} onArm={setOfferArm} onTake={takeOffer} onDismiss={(v) => { setOfferArm(null); setOffer((list) => list.filter((x) => x !== v)); }} />
           {voiceId !== null && (lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS * 0.8 && (
             <Txt style={[s.small, (lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS && { color: C.danger }]}>
               {(lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS
                 ? `Zu lang: ${(lyrics.trim() || prompt.trim()).length} von höchstens ${MAX_SPEAK_CHARS} Zeichen. Teile den Text in zwei Teile (die Stimme bleibt dieselbe).`
                 : `${(lyrics.trim() || prompt.trim()).length} von ${MAX_SPEAK_CHARS} Zeichen`}
             </Txt>
+          )}
+          <Txt style={[s.small, { marginTop: 6 }, fit.tooLong && { color: C.danger }]}>{fit.hint}</Txt>
+          {fit.warning && <Txt style={[s.small, { color: C.danger }]}>{fit.warning}</Txt>}
+          {spokenHere && (
+            <View style={s.row}>
+              <Chip variant="solid" accessibilityLabel={VOCAL.fitIn} onPress={() => void fitSpoken(spokenHere.sampleId, spokenHere.clipId)}>
+                {VOCAL.fitIn}
+              </Chip>
+            </View>
           )}
         </View>
         <View style={s.row}>
@@ -409,6 +546,51 @@ export function PromptBar() {
           <Chip variant={vocalsOnly ? 'on' : 'ghost'} onPress={() => setVocalsOnly(!vocalsOnly)}>
             Nur Vocals
           </Chip>
+        </View>
+        <View style={s.row}>
+          <Txt style={s.small}>Sprache:</Txt>
+          <Chip variant={language === 'de' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'de' ? null : 'de')}>
+            Deutsch
+          </Chip>
+          <Chip variant={language === 'es' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'es' ? null : 'es')}>
+            Spanisch
+          </Chip>
+          <Chip variant={language === 'en' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'en' ? null : 'en')}>
+            Englisch
+          </Chip>
+          <Chip variant={language === 'pt' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'pt' ? null : 'pt')}>
+            Portugiesisch
+          </Chip>
+          <Chip variant={style === 'rap' ? 'on' : 'ghost'} onPress={() => pickStyle('rap')}>
+            Rap
+          </Chip>
+          <Chip variant={style === 'spoken' ? 'on' : 'ghost'} onPress={() => pickStyle('spoken')}>
+            Sprechen
+          </Chip>
+          {voiceId === null && (
+            <Chip variant={style === 'sing' ? 'on' : 'ghost'} onPress={() => setStyle(style === 'sing' ? null : 'sing')}>
+              Gesang
+            </Chip>
+          )}
+        </View>
+        <View style={s.row}>
+          <Txt style={s.small}>Genre:</Txt>
+          {GENRES.map((g) => (
+            <Chip key={g.id} variant={genre === g.id ? 'on' : 'ghost'} onPress={() => setGenre(genre === g.id ? null : g.id)}>
+              {g.label}
+            </Chip>
+          ))}
+        </View>
+        <View style={s.row}>
+          <Txt style={s.small}>{`${VOCAL.voice}:`}</Txt>
+          <Chip variant={voiceId === null ? 'on' : 'ghost'} onPress={() => pickVoice(null)}>
+            {VOCAL.voiceAi}
+          </Chip>
+          {voices.map((v) => (
+            <Chip key={v.id} variant={voiceId === v.id ? 'on' : 'ghost'} onPress={() => pickVoice(v.id)}>
+              {v.name}
+            </Chip>
+          ))}
         </View>
         <View style={s.row}>
           <Txt style={s.small}>Preset:</Txt>
@@ -490,72 +672,29 @@ export function PromptBar() {
             </Pressable>
           ))}
         </View>
-        {section === 'style' && (
-          <>
-            <View style={s.row}>
-              <Txt style={s.small}>Genre:</Txt>
-              {GENRES.map((g) => (
-                <Chip key={g.id} variant={genre === g.id ? 'on' : 'ghost'} onPress={() => setGenre(genre === g.id ? null : g.id)}>
-                  {g.label}
-                </Chip>
-              ))}
-            </View>
-            <View style={s.row}>
-              <Txt style={s.small}>Schnellwahl:</Txt>
-              {voiceId === null && (
-                <>
-                  <Chip variant={gender === 'male' ? 'on' : 'ghost'} onPress={() => setGender(gender === 'male' ? null : 'male')}>
-                    Männlich
-                  </Chip>
-                  <Chip variant={gender === 'female' ? 'on' : 'ghost'} onPress={() => setGender(gender === 'female' ? null : 'female')}>
-                    Weiblich
-                  </Chip>
-                </>
-              )}
-              <Chip variant={style === 'rap' ? 'on' : 'ghost'} onPress={() => pickStyle('rap')}>
-                Rap
-              </Chip>
-              <Chip variant={style === 'spoken' ? 'on' : 'ghost'} onPress={() => pickStyle('spoken')}>
-                Sprechen
-              </Chip>
-              {voiceId === null && (
-                <Chip variant={style === 'sing' ? 'on' : 'ghost'} onPress={() => setStyle(style === 'sing' ? null : 'sing')}>
-                  Gesang
-                </Chip>
-              )}
-              <Chip variant={language === 'de' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'de' ? null : 'de')}>
-                Deutsch
-              </Chip>
-              <Chip variant={language === 'es' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'es' ? null : 'es')}>
-                Spanisch
-              </Chip>
-              <Chip variant={language === 'en' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'en' ? null : 'en')}>
-                Englisch
-              </Chip>
-              <Chip variant={language === 'pt' ? 'on' : 'ghost'} onPress={() => setLanguage(language === 'pt' ? null : 'pt')}>
-                Portugiesisch
-              </Chip>
-            </View>
-          </>
+        {section === 'style' && voiceId === null && (
+          <View style={s.row}>
+            <Txt style={s.small}>Art:</Txt>
+            <Chip variant={gender === 'male' ? 'on' : 'ghost'} onPress={() => setGender(gender === 'male' ? null : 'male')}>
+              Männlich
+            </Chip>
+            <Chip variant={gender === 'female' ? 'on' : 'ghost'} onPress={() => setGender(gender === 'female' ? null : 'female')}>
+              Weiblich
+            </Chip>
+          </View>
         )}
         {section === 'voice' && (
           <>
             <View style={s.row}>
-              <Txt style={s.small}>Stimme:</Txt>
-              <Chip variant={voiceId === null ? 'on' : 'ghost'} onPress={() => pickVoice(null)}>
-                AI-Stimme
-              </Chip>
-              {voices.map((v) => (
-                <Chip key={v.id} variant={voiceId === v.id ? 'on' : 'ghost'} onPress={() => pickVoice(v.id)}>
-                  {v.name}
-                </Chip>
-              ))}
               <Chip variant={cloning ? 'on' : 'ghost'} onPress={() => setCloning(!cloning)}>
                 ＋ Stimme klonen
               </Chip>
               <Chip variant={stock ? 'on' : 'ghost'} onPress={() => (stock ? setStock(null) : void loadStock())}>
                 {stockBusy ? 'lädt …' : 'ElevenLabs-Stimmen'}
               </Chip>
+              {voiceId !== null && (
+                <Chip onPress={() => void dropVoice(voices.find((v) => v.id === voiceId)!)}>{voices.find((v) => v.id === voiceId)?.kind === 'stock' ? 'Stimme entfernen' : 'Stimme löschen'}</Chip>
+              )}
             </View>
             {stock && (
               <View style={s.row}>
@@ -569,8 +708,7 @@ export function PromptBar() {
             )}
             {voiceId !== null && (
               <View style={s.row}>
-                <Txt style={s.small}>Die Stimme spricht den Text (sie singt nicht): schreib ihn unten in der gewünschten Sprache. Die Regler stellen Tempo, Ausdruck und Ruhe der Stimme ein. Ruhe über 100 % macht die Stimme noch ruhiger: sie spricht langsamer (200 % = 0,88x, 300 % = 0,76x, kein gedehnter Take) und macht nach jeder Zeile (ohne Zeilenumbrüche nach jedem Satz) eine Pause: 200 % = 2 Schläge, 300 % = 4 Schläge; nach einer Leerzeile doppelt so lang.</Txt>
-                <Chip onPress={() => void dropVoice(voices.find((v) => v.id === voiceId)!)}>{voices.find((v) => v.id === voiceId)?.kind === 'stock' ? 'Stimme entfernen' : 'Stimme löschen'}</Chip>
+                <Txt style={s.small}>{VOCAL.voiceHint}</Txt>
               </View>
             )}
             {voiceId !== null && (
@@ -696,4 +834,18 @@ const s = StyleSheet.create({
   tabCount: { color: C.accent, fontSize: 11, ...font(700) },
   small: { color: C.muted, fontSize: 11, lineHeight: 15 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 10 },
+  progress: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: '#1d1d22',
+    borderWidth: 1,
+    borderColor: C.accent,
+    minWidth: 260,
+  },
+  progressText: { color: C.text, flex: 1, fontSize: 13, ...font(600) },
 });

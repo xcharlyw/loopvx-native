@@ -2,10 +2,11 @@ import { LYRICS_ENDPOINT } from '../config';
 import { getSession } from './supabase';
 import { serverErrorText } from './driveError';
 import { improveLengthWarning } from './improveText';
+import type { PartName } from './songParts';
 import { vocalStyleText } from './styleProfile';
 import { activeProfile } from './styleRun';
 
-export { commitImproved, improveLengthWarning, prepareTake, shorterVersionWarning, undoAfterEdit, undoAfterImprove, undoDrop, undoRestore } from './improveText';
+export { commitImproved, improveLengthWarning, prepareTake, shorterVersionWarning, shownVersions, undoAfterDraft, undoAfterEdit, undoAfterImprove, undoDrop, undoRestore } from './improveText';
 export type { CommitResult, LyricUndo, TakeResult } from './improveText';
 
 export type Genre = 'techno' | 'hard-techno' | 'schranz' | 'melodic-techno' | 'tech-house' | 'house' | 'trance';
@@ -40,6 +41,13 @@ export interface LyricRequest {
   lines?: number;
   /** Titles shown so far: new ideas must differ. */
   avoid?: string[];
+  /** Songaufbau: a whole song in [Strophe] / [Hook] / [Break] instead of loose hooks. */
+  structure?: boolean;
+  /** Redo ("Nochmal") or extend ("Verlängern") this one part. */
+  part?: PartName;
+  extend?: boolean;
+  /** The part as it is now, so a redo can leave it and an extension can continue it. */
+  partLines?: string[];
 }
 
 /** Asks Gemini (through api/lyrics) for new hook ideas; each has a title, the lyric lines and a matching style prompt. */

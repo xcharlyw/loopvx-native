@@ -1,8 +1,16 @@
-import { copyFile, driveGrantedScope, forgetDriveToken, multipartBody } from './drive';
+import { DriveAuthError, copyFile, driveGrantedScope, forgetDriveToken, multipartBody } from './drive';
 import { googleHasOldScopes } from './googleScopes';
 import * as supabase from './supabase';
 
 jest.mock('./supabase', () => ({ getGoogleRefreshToken: jest.fn(), getSession: jest.fn() }));
+
+describe('DriveAuthError', () => {
+  it('sets its name, so a custom server message is still a sign-in error', () => {
+    const error = new DriveAuthError('token exchange failed');
+    expect(error.name).toBe('DriveAuthError');
+    expect(error.message).toBe('token exchange failed');
+  });
+});
 
 describe('multipartBody', () => {
   it('frames metadata and content as multipart/related', () => {

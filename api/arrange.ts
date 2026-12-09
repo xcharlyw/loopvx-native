@@ -25,6 +25,8 @@ interface Body {
   references?: { name?: string; bpm?: number; bars?: number; structure?: string }[];
   /** The style the app learned from the user's favourite tunes (src/lib/styleProfile.ts `profileText`). */
   style?: string;
+  /** The user's song text, split into parts: how many, and how many lines each part has. */
+  lyrics?: { parts?: number; lengths?: number[] };
 }
 
 /** Synth presets the model may pick for a built tune's melody (mirrors BUILD_SOUNDS in src/lib/trackBuild.ts). */
@@ -40,7 +42,7 @@ export const GENRE_TEXT: Record<string, string> = {
   'tech-house': 'tech house: groovy percussion, chord stabs, bouncy offbeat bass',
 };
 
-export const SYSTEM = `You arrange hard techno tracks (usually 135-165 BPM) in a small mobile DAW.
+export const SYSTEM = `You arrange hard techno and schranz tracks (usually 150-160 BPM) in a small mobile DAW.
 Answer ONLY with one JSON object, no prose, of this shape:
 {
   "scope": "full" | "fx_only" | "track",  // "fx_only" = the request only asks for single additions (an effect/sound at a bar): then ONLY "summary", "fx" and "notes" matter, "sections" stays []
@@ -58,7 +60,7 @@ Answer ONLY with one JSON object, no prose, of this shape:
   "summary": string,            // 1-2 sentences in German (Austrian user): what you planned and why
   "bpm": number | null,         // only if the user asks for a tempo, else null
   "key": string | null,         // e.g. "F minor", only if the user asks for a key, else null
-  "sections": [                 // in order; 6 to 12 sections; each "bars" a multiple of 4 (4..64); total 64..256 bars
+  "sections": [                 // in order; 6 to 12 sections; each "bars" a multiple of 8 (8..64); total 64..256 bars
     { "type": "intro" | "build" | "drop" | "break" | "outro", "bars": number, "name": string, "mute": string[] }
   ],
   "styles": {
@@ -80,7 +82,10 @@ Answer ONLY with one JSON object, no prose, of this shape:
 }
 Roles for "mute": "drums","bass","lead","pad","kickLoop","topLoop","synthLoop","vocal". Use mute to keep a role out of a
 section (e.g. no bass in a break). "name" is a short German or English label shown as a marker (max 24 chars).
-Classic hard techno: intro 16, build 16, drop 32, break 16, build 8, drop 32, outro 16. Every arrangement needs a drop.
+Classic hard techno: intro 16, build 16, drop 32, break 16, build 8, drop 32, outro 16. The outro is drums only (mute "lead" and "vocal") and 16 bars long, so a DJ can mix out. Every arrangement needs a drop.
+Schranz is a different structure: intro 8, build 8, drop 32, break 16, build 8, drop 32, outro 8. Short intro, the first drop early (it starts at bar 16, not at bar 32), and a hard short outro that KEEPS the riff (do not mute "lead"; it is not the long drums-only mix-out of hard techno).
+Every section is a multiple of 8 bars. A drop of 32 bars or more stays ONE section: the app changes the drum kit at bar 16 of that drop and leaves a one-bar kick gap before the drop. Do not split that drop into two sections, and do not write automation.
+When LYRICS are given (a part count and the line counts), place the vocal in that many sections — the break, then the drops — and do not mute "vocal" there. A part of N lines wants about 2N bars, snapped to a multiple of 8.
 The user brings his OWN loops: a track marked "own loop" or "own MIDI pattern" keeps exactly that material, the app repeats it in the
 sections where its role plays. So the arrangement is about WHEN each loop plays: use "mute" per section to build tension (e.g. intro: only
 kickLoop and topLoop; build: add synthLoop; break: mute kickLoop, drums and bass, keep synthLoop/pad/vocal; drop: everything; outro: drop the
@@ -89,7 +94,7 @@ already cover (a kickLoop with an own loop covers the kick and the bass, so no "
 Name the sections like a DJ would read them ("Intro", "Build 1", "Drop 1", "Break", "Build 2", "Drop 2", "Outro").
 For "track" plan a club tune a DJ can mix (Beatport style): intro of drums only to mix in (kick, hat, top loop; mute "lead", "vocal"),
 a build that adds the synth, drop 1 with everything, a break without kick (mute "kickLoop"; synth and vocal carry it),
-a short build, drop 2 (styles may change), an outro of drums only to mix out. Roles of the built tracks for "mute": kick = "kickLoop", offbeat hat and top loop = "topLoop", synth = "lead", vocal = "vocal". The section bars roughly fill the minutes (bars = minutes * BPM / 4);
+a short build, drop 2 (styles may change), an outro of drums only to mix out. Schranz does NOT use that outro: use the short hard Schranz structure above. Roles of the built tracks for "mute": kick = "kickLoop", offbeat hat and top loop = "topLoop", synth = "lead", vocal = "vocal". The section bars roughly fill the minutes (bars = minutes * BPM / 4);
 the app fits them exactly. "addRoles" may only contain "pad". The melody plays styles.lead: "hook" (default, a hammering rave hook that comes back in every drop), "rollarp" (rolling 16th arp), "screech" (ONE long note for screech sounds), "rave" (chord stabs), "hypnotic" (dark, minimal), "trance" (uplifting), "schranz" (a hammering one-bar Schranz riff on the off-16ths; the break then plays a big rework anthem), "rework" (a big slow anthem melody over fast drums).
 When REFERENCE TUNES are given (measured from finished tracks the user picked as inspiration), the "sections" follow them: the same
 order of section types and the same shape (where the kick drops out, how long intro, breaks and drops are relative to the tune, which
@@ -128,9 +133,18 @@ export function buildUserText(b: Body): string {
     ...(b.build ? [buildText(b.build, Number(b.bpm) || 150)] : []),
     ...referencesText(b.references),
     ...(typeof b.style === 'string' && b.style.trim() ? [b.style.replace(/[\u0000-\u0008]/g, '').slice(0, 1800)] : []),
+    ...lyricLine(b.lyrics),
     `Request: ${String(b.prompt ?? '').trim().slice(0, 1500) || (b.build ? 'Build a peak-time hard techno tune.' : 'A classic peak-time hard techno arrangement.')}`,
     'Answer "summary" and "notes" in German.',
   ].join('\n');
+}
+
+/** The user's song text as the planner should see it: how many parts, and how many lines each one has. */
+export function lyricLine(lyrics: Body['lyrics']): string[] {
+  const n = Number(lyrics?.parts);
+  const lengths = (lyrics?.lengths ?? []).map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0).slice(0, 16);
+  if (!Number.isFinite(n) || n < 1 || !lengths.length) return [];
+  return [`Lyrics: ${Math.min(16, Math.round(n))} parts, line counts ${lengths.join(', ')}. Place the vocal in that many sections.`];
 }
 
 /** The measured structures of the user's reference tunes, one line each (at most 3). */

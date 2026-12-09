@@ -1,4 +1,4 @@
-import { POST, SYSTEM, buildUserText, extractJson, referencesText } from '../api/arrange';
+import { POST, SYSTEM, buildUserText, extractJson, lyricLine, referencesText } from '../api/arrange';
 
 describe('arrange prompt', () => {
   it('puts project, tracks, library and the request into the text', () => {
@@ -37,6 +37,25 @@ describe('arrange prompt', () => {
     expect(t).toContain('genre melodic-techno (melodic techno: emotional chord progressions');
     expect(buildUserText({ build: { genre: 'polka' } })).toContain('chose: nothing');
     expect(SYSTEM).toContain('"loop"');
+  });
+
+  it('names one tempo range, 8-bar sections, and a Schranz structure that is not the hard-techno outro', () => {
+    expect(SYSTEM).toContain('150-160');
+    expect(SYSTEM).not.toContain('135-165');
+    expect(SYSTEM).not.toContain('135-160');
+    expect(SYSTEM).toContain('multiple of 8');
+    expect(SYSTEM).toMatch(/short intro/i);
+    expect(SYSTEM).toContain('bar 16');
+    expect(SYSTEM).toMatch(/hard short outro/i);
+    expect(SYSTEM).not.toContain('multiple of 4');
+  });
+
+  it('sends the lyric part count and the length of each part', () => {
+    const t = buildUserText({ prompt: 'x', lyrics: { parts: 3, lengths: [4, 8, 4] } });
+    expect(t).toContain('3 parts');
+    expect(t).toContain('4, 8, 4');
+    expect(lyricLine({ parts: 0, lengths: [4] })).toEqual([]);
+    expect(SYSTEM).toContain('LYRICS');
   });
 
   it('puts the measured reference structures into the text (at most three)', () => {

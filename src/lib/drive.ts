@@ -31,7 +31,13 @@ export interface DriveMeta {
 }
 
 /** Drive access is missing or was revoked: the fix is connecting Google Drive again. */
-export class DriveAuthError extends Error {}
+export class DriveAuthError extends Error {
+  constructor(message = '') {
+    super(message);
+    // `Error` does not set `name` from the subclass, so `error.name === 'DriveAuthError'` would otherwise stay `'Error'`.
+    this.name = 'DriveAuthError';
+  }
+}
 
 /** A Drive request failed. `missing` means the file is gone or this token cannot see it. */
 export class DriveRequestError extends Error {

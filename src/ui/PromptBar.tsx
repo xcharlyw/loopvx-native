@@ -6,7 +6,7 @@ import { uid } from '../lib/project';
 import { NATIVE_TABS } from '../lib/nativeTabs';
 import { errorText, setState, toast, useStore } from '../lib/store';
 import { db } from '../storage/db';
-import { GENRES, improveLengthWarning, improveLyrics, prepareTake, undoAfterEdit, undoAfterImprove, undoDrop, undoRestore, type Genre, type LyricUndo } from '../lib/lyrics';
+import { GENRES, improveLengthWarning, improveLyrics, prepareTake, shownVersions, undoAfterDraft, undoAfterEdit, undoAfterImprove, undoDrop, undoRestore, type Genre, type LyricUndo, type TextVersion } from '../lib/lyrics';
 import { getSession } from '../lib/supabase';
 import { MAX_CALM } from '../lib/vocalCalm';
 import { MAX_SPEAK_CHARS, generateVocal } from '../lib/vocals';
@@ -18,6 +18,7 @@ import { stockChoices } from '../lib/stockVoices';
 import { addStockVoice, cloneVoice, listStockVoices, loadVoices, removeVoice, type StockVoice, type Voice } from '../lib/voices';
 import { useAppDims, useBarInset, useSmall } from './hooks';
 import { ArrowUp, Close, Sparkle, Wave } from './icons';
+import { ImproveVersions } from './ImproveVersions';
 import { Btn, Chip, IconBtn, Spacer, Txt } from './kit';
 import { RecordButton } from './RecordButton';
 import { Knob, KnobRow } from './synth/Knob';
@@ -150,20 +151,29 @@ export function PromptBar() {
     setVoiceId(id);
     void db.setKv('voiceId', id);
   };
-  // the AI Songtext tool sent a text ("In AI Vocals"): into the fields, the style prompt only for the AI voice
+  // Up to three "Text verbessern" versions. The field stays until one is taken.
+  const [offer, setOffer] = useState<TextVersion[]>([]);
+  const [offerArm, setOfferArm] = useState<number | null>(null);
+  // the AI Songtext tool sent a text ("In AI Vocals"): into the fields, the style prompt only for the AI voice.
+  // The lyrics that were here stay on "Original".
   const draft = useStore((st) => st.vocalDraft);
   useEffect(() => {
     if (!draft) return;
-    const state = undoDrop({ lyrics: lyricsRef.current, snapshot: beforeRef.current }, draft.lyrics);
+    const state = undoAfterDraft({ lyrics: lyricsRef.current, snapshot: beforeRef.current }, draft.lyrics);
     if (state.lyrics !== lyricsRef.current) improveGen.current += 1;
     lyricsRef.current = state.lyrics;
     beforeRef.current = state.snapshot;
     setLyrics(state.lyrics);
     setBeforeImprove(state.snapshot);
     setPendingShort(null);
+    setOffer([]);
+    setOfferArm(null);
     if (draft.prompt && voiceId === null) setPrompt(draft.prompt);
     if (draft.language) setLanguage(draft.language);
     if (draft.genre) setGenre(draft.genre);
+    if (draft.gender) setGender(draft.gender);
+    if (draft.style) setStyle(draft.style);
+    if (draft.bars && draft.bars > 0) setBars(draft.bars);
     setState({ vocalDraft: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft]);
@@ -179,22 +189,28 @@ export function PromptBar() {
     setPendingShort(null);
     setImproveBusy(true);
     try {
-      const [best] = await improveLyrics(source, { ...(language ? { language } : {}), ...(style ? { style } : {}), genre });
+      const versions = shownVersions(await improveLyrics(source, { ...(language ? { language } : {}), ...(style ? { style } : {}), genre }));
       // Edited or a draft loaded while Gemini worked: keep that text, and do not touch a newer snapshot.
       if (ticket !== improveGen.current || lyricsRef.current !== source) return;
-      const take = prepareTake(source, best.lines);
-      if (!take.ok) {
-        if (take.confirm) setPendingShort({ source, lines: best.lines, warning: take.warning, note: best.note });
-        else toast(take.warning, 'error');
-        return;
-      }
-      writeLyrics(undoAfterImprove({ lyrics: source, snapshot: beforeRef.current }, take.text));
-      toast(best.note ? `Verbessert: ${best.note}` : 'Text verbessert.');
+      setOfferArm(null);
+      setOffer(versions);
     } catch (e) {
       toast(errorText(e), 'error');
     } finally {
       setImproveBusy(false);
     }
+  };
+  const takeOffer = (v: TextVersion, confirmed: boolean) => {
+    const source = lyricsRef.current;
+    const take = prepareTake(source, v.lines, confirmed);
+    if (!take.ok) {
+      if (!take.confirm) toast(take.warning, 'error');
+      return;
+    }
+    writeLyrics(undoAfterImprove({ lyrics: source, snapshot: beforeRef.current }, take.text));
+    setOffer((list) => list.filter((x) => x !== v));
+    setOfferArm(null);
+    toast(v.note ? `Verbessert: ${v.note}` : 'Text verbessert.');
   };
   const acceptPending = () => {
     const pending = pendingShort;
@@ -392,6 +408,7 @@ export function PromptBar() {
           </View>
           {improveLengthWarning(lyrics) && <Txt style={[s.small, { color: C.danger }]}>{improveLengthWarning(lyrics)}</Txt>}
           {pendingShort && pendingShort.source === lyrics && <Txt style={[s.small, { color: C.danger }]}>{pendingShort.warning}</Txt>}
+          <ImproveVersions source={lyrics} versions={offer} arm={offerArm} onArm={setOfferArm} onTake={takeOffer} onDismiss={(v) => { setOfferArm(null); setOffer((list) => list.filter((x) => x !== v)); }} />
           {voiceId !== null && (lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS * 0.8 && (
             <Txt style={[s.small, (lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS && { color: C.danger }]}>
               {(lyrics.trim() || prompt.trim()).length > MAX_SPEAK_CHARS

@@ -1,5 +1,5 @@
 import { zipSync } from 'fflate';
-import { MAX_SPEAK_CHARS, POST, buildPrompt, lengthMs, speakableText, speechSeed, speechSettings, traitsText, withPauses } from '../api/vocals';
+import { MAX_SPEAK_CHARS, POST, buildPlan, buildPrompt, lengthMs, speakableText, speechSeed, speechSettings, traitsText, withPauses } from '../api/vocals';
 
 describe('vocal request building', () => {
   it('puts tempo, key and lyrics into the prompt', () => {
@@ -16,6 +16,20 @@ describe('vocal request building', () => {
     expect(p).toContain('"hold me tonight\n\nstay"');
     expect(p).not.toContain('[Strophe]');
     expect(p).not.toContain('[Hook]');
+  });
+
+  it('sends the typed lyrics verbatim in a composition plan (issue #166)', () => {
+    const plan = buildPlan({ prompt: 'dark vocal', bpm: 150, bars: 16, lyrics: '[Strophe]\nhold me tonight\nstay close\n\n[Hook]\nnever let go' });
+    expect(plan?.sections.map((s) => s.lines)).toEqual([['hold me tonight', 'stay close'], ['never let go']]);
+    expect(plan?.sections.reduce((n, s) => n + s.duration_ms, 0)).toBe(lengthMs(16, 150));
+    expect(plan?.positive_global_styles).toContain('dark vocal');
+    expect(buildPlan({ prompt: 'dark vocal' })).toBeNull();
+  });
+
+  it('merges parts when the clip is too short for one section each', () => {
+    const plan = buildPlan({ bars: 1, bpm: 160, lyrics: 'a\n\nb\n\nc' });
+    expect(plan?.sections).toHaveLength(1);
+    expect(plan?.sections[0].lines).toEqual(['a', 'b', 'c']);
   });
 
   it('converts bars to milliseconds within API limits', () => {
@@ -77,9 +91,11 @@ describe('POST /api/vocals', () => {
     const music = calls.find((c) => c.url.endsWith('/v1/music'))!;
     expect((music.init!.headers as Record<string, string>)['xi-api-key']).toBe('el-key');
     const body = JSON.parse(music.init!.body as string);
-    expect(body.music_length_ms).toBe(12_000);
+    // typed lyrics go in a composition plan (verbatim), not into a free prompt
+    expect(body.prompt).toBeUndefined();
+    expect(body.composition_plan.sections[0].lines).toEqual(['hold me']);
+    expect(body.composition_plan.sections[0].duration_ms).toBe(12_000);
     expect(body.model_id).toBe('music_v2_5');
-    expect(body.prompt).toContain('"hold me"');
   });
 
   it('returns the full song when vocalsOnly is off', async () => {

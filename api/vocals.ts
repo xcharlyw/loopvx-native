@@ -132,6 +132,34 @@ export function buildPrompt(b: Body): string {
   return parts.join(' ').slice(0, 4000);
 }
 
+const MIN_SECTION_MS = 3_000;
+const MAX_SECTION_MS = 120_000;
+const MAX_LINE_CHARS = 200;
+
+/**
+ * With lyrics the music request must not be a free text prompt: the model then sings words of its own.
+ * A composition plan carries the user's lines per section verbatim (blank line = new section), the style goes
+ * into the styles. Returns null without lyrics (plain prompt as before).
+ */
+export function buildPlan(b: Body): { positive_global_styles: string[]; negative_global_styles: string[]; sections: { section_name: string; positive_local_styles: string[]; negative_local_styles: string[]; duration_ms: number; lines: string[] }[] } | null {
+  const sung = b.lyrics ? stripPartMarkers(b.lyrics) : '';
+  if (!sung.trim()) return null;
+  const total = lengthMs(b.bars, b.bpm);
+  let blocks = sung.split(/\n\s*\n/).map((blk) => blk.split('\n').map((l) => l.trim().slice(0, MAX_LINE_CHARS)).filter(Boolean)).filter((l) => l.length);
+  // merge the shortest neighbours until every section gets at least the minimum length
+  const maxSections = Math.max(1, Math.floor(total / MIN_SECTION_MS));
+  while (blocks.length > maxSections) blocks = [[...blocks[0], ...blocks[1]], ...blocks.slice(2)];
+  const per = Math.min(MAX_SECTION_MS, Math.max(MIN_SECTION_MS, Math.round(total / blocks.length)));
+  const styles = [b.prompt?.trim() || 'powerful vocal hook', traitsText(b).replace(/\.$/, ''), b.bpm ? `${b.bpm} BPM` : '', b.key ? `key ${b.key}` : '', b.vocalsOnly ? 'clear upfront lead vocal, minimal backing' : '']
+    .map((s) => s.trim().slice(0, 300))
+    .filter(Boolean);
+  return {
+    positive_global_styles: styles,
+    negative_global_styles: [],
+    sections: blocks.map((lines, i) => ({ section_name: `Part ${i + 1}`, positive_local_styles: [], negative_local_styles: [], duration_ms: per, lines })),
+  };
+}
+
 export function lengthMs(bars: number | undefined, bpm: number | undefined): number {
   const ms = ((bars ?? 8) * 4 * 60 * 1000) / (bpm || 150);
   return Math.round(Math.min(600_000, Math.max(3_000, ms)));
@@ -183,15 +211,21 @@ export async function POST(req: Request): Promise<Response> {
     });
   }
 
+  const plan = buildPlan(body);
   const music = await fetch(`${ELEVEN}/music`, {
     method: 'POST',
     headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      prompt: buildPrompt(body),
-      music_length_ms: lengthMs(body.bars, body.bpm),
-      model_id: process.env.ELEVENLABS_MUSIC_MODEL ?? 'music_v2_5',
-      force_instrumental: false,
-    }),
+    body: JSON.stringify(
+      plan
+        ? // exact lyrics: a plan and a prompt cannot be sent together
+          { composition_plan: plan, model_id: process.env.ELEVENLABS_MUSIC_MODEL ?? 'music_v2_5' }
+        : {
+            prompt: buildPrompt(body),
+            music_length_ms: lengthMs(body.bars, body.bpm),
+            model_id: process.env.ELEVENLABS_MUSIC_MODEL ?? 'music_v2_5',
+            force_instrumental: false,
+          },
+    ),
   });
   if (!music.ok) return text(music.status, `ElevenLabs: ${await music.text()}`);
   let audio: Uint8Array = new Uint8Array(await music.arrayBuffer());

@@ -101,15 +101,19 @@ interface ProfileRow {
   handle: string;
   display_name: string;
   avatar_url?: string | null;
+  genre?: string | null;
+  bio?: string | null;
 }
 
-const PROFILE_COLUMNS = 'user_id, handle, display_name, avatar_url';
+const PROFILE_COLUMNS = 'user_id, handle, display_name, avatar_url, genre, bio';
 
 const toProfile = (r: ProfileRow): Profile => ({
   userId: r.user_id,
   handle: r.handle,
   displayName: r.display_name,
   avatarUrl: r.avatar_url ?? undefined,
+  genre: r.genre || undefined,
+  bio: r.bio || undefined,
 });
 
 function cacheProfiles(list: Profile[]) {
@@ -132,10 +136,10 @@ export function nameOf(id: string): string {
   return id === state.me ? 'Du' : profileName(state.profiles.get(id));
 }
 
-export async function saveProfile(handle: string, displayName: string): Promise<void> {
+export async function saveProfile(handle: string, displayName: string, genre = '', bio = ''): Promise<void> {
   const { data, error } = await client()
     .from('profiles')
-    .upsert({ user_id: me(), handle, display_name: displayName.trim() })
+    .upsert({ user_id: me(), handle, display_name: displayName.trim(), genre: genre.trim().slice(0, 40) || null, bio: bio.trim().slice(0, 200) || null })
     .select(PROFILE_COLUMNS)
     .single();
   if (error) fail(error);

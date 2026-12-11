@@ -18,6 +18,8 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="apple-mobile-web-app-title" content="SAMPLEVX" />
         <link rel="apple-touch-icon" href="/icons/icon-180.png" />
         <ScrollViewStyleReset />
+        {/* Visible keyboard focus (react-native-web removes the outline). */}
+        <style dangerouslySetInnerHTML={{ __html: '[tabindex]:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #c6ff3d !important;outline-offset:2px}' }} />
       </head>
       <body>{children}</body>
     </html>

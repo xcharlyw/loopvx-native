@@ -921,7 +921,7 @@ const s = StyleSheet.create({
   insertLine: { position: 'absolute', left: 0, right: 0, height: 2, marginTop: -1, backgroundColor: C.accent, zIndex: 6 },
   dot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
   trackName: { ...font(600), fontSize: 13, flexShrink: 1 },
-  fxBtn: { minWidth: 22, height: 24, paddingHorizontal: 2, borderRadius: 7, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  fxBtn: { minWidth: 32, height: 32, paddingHorizontal: 2, borderRadius: 7, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   fxBtnOn: { backgroundColor: C.accent, borderColor: C.accent },
   fxText: { ...mono(), fontSize: 9, color: C.muted },
   autoChip: { flexShrink: 1, minWidth: 0, height: 20, paddingHorizontal: 6, borderRadius: 4, borderWidth: 1, borderColor: C.accent, justifyContent: 'center' },

@@ -812,7 +812,7 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
     if (target === 'drive') {
       const where = await saveExportToDrive(driveFiles, (done, total, name) => bar.step(`In Google Drive: ${done + 1} von ${total}: ${name}`));
       bar.finish(`Fertig${issues || ': in Google Drive'}`);
-      toast(`In Google Drive gespeichert: ${where}${issues}. Mit Google Drive für Desktop liegt es auf dem Mac: in der LOOPVX Bridge (Seite „Projekte“) öffnen.`, problems.length ? 'error' : undefined);
+      toast(`In Google Drive gespeichert: ${where}${issues}. Mit Google Drive für Desktop liegt es auf dem Mac: in der SAMPLEVX Bridge (Seite „Projekte“) öffnen.`, problems.length ? 'error' : undefined);
       return;
     }
     await saveParts(zip.finish(), `${fileSafe(project.name, 'samplevx')} ${project.bpm}bpm Ableton.zip`, 'application/zip', 'public.zip-archive');

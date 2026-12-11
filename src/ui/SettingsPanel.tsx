@@ -10,6 +10,7 @@ import { canRemoveProblem, problemKindText, withoutProblems, type SyncProblem } 
 import { db } from '../storage/db';
 import { confirmDestructive } from './confirm';
 import { resetSync, syncNow } from '../lib/sync';
+import { isEmailOnlyUser } from '../lib/emailAuth';
 import { connectDrive, signIn, signOut, useSession } from '../lib/supabase';
 import { UI_SCALES, UI_SCALE_LABEL } from '../lib/uiScale';
 import { Btn, Chip, Section, Txt } from './kit';
@@ -41,7 +42,13 @@ export function SettingsPanel() {
                 Abmelden
               </Btn>
             </View>
-            <DriveSync />
+            {isEmailOnlyUser(session.user) ? (
+              <Txt style={[s.note, { marginTop: 12 }]}>
+                Google Drive ist für dieses E-Mail-Konto nicht verbunden. Projekte und Samples bleiben auf diesem Gerät; für die Drive-Synchronisierung melde dich mit Google an.
+              </Txt>
+            ) : (
+              <DriveSync />
+            )}
           </>
         ) : (
           <>

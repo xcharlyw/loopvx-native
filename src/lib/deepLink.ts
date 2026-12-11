@@ -1,7 +1,7 @@
 // Links that open a tool of the app directly ("?open=songtext"), e.g. from the Ableton Bridge: "Stil trainieren in der SAMPLEVX-App".
 
-export type LinkTarget = 'songtext' | 'vocals' | 'arranger' | 'notes';
-const TARGETS: LinkTarget[] = ['songtext', 'vocals', 'arranger', 'notes'];
+export type LinkTarget = 'songtext' | 'vocals' | 'arranger' | 'notes' | 'packs';
+const TARGETS: LinkTarget[] = ['songtext', 'vocals', 'arranger', 'notes', 'packs'];
 
 /** The tool a link asks for (`?open=songtext`), or null. */
 export function targetFromSearch(search: string): LinkTarget | null {

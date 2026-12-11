@@ -22,6 +22,8 @@ export const VOICE_ENDPOINT = `${API_BASE}/voice`;
 export const STEMS_ENDPOINT = `${API_BASE}/stems`;
 /** Web Push for the community chats (POST after a message; GET = the VAPID public key). */
 export const PUSH_ENDPOINT = `${API_BASE}/push`;
+/** The pack shop: Stripe checkout, owner-only file URLs, webhook (api/packs.ts). */
+export const PACKS_ENDPOINT = `${API_BASE}/packs`;
 /** Gemini arrangement planner (the key stays on the server). */
 export const ARRANGE_ENDPOINT = `${API_BASE}/arrange`;
 /** Splice connection (OAuth + MCP proxy; the user's Splice tokens stay on the device). */

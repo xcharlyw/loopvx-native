@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, G, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { C, font } from '../constants/theme';
 import { errorText } from '../lib/store';
-import { signIn } from '../lib/supabase';
+import { signIn, signInWithEmail } from '../lib/supabase';
 import { Txt } from './kit';
 
 /** The classic four-colour Google "G". */
@@ -45,6 +45,21 @@ const POINTS = ['Anmeldung nur für dein SAMPLEVX-Konto, ohne Zugriff auf dein g
 export function SignInGate({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  // The session arrives through onAuthStateChange and swaps the gate for the app; no Drive step for e-mail users.
+  const goEmail = async () => {
+    setEmailBusy(true);
+    setError(undefined);
+    try {
+      await signInWithEmail(email, password);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : errorText(e));
+    } finally {
+      setEmailBusy(false);
+    }
+  };
   const go = async () => {
     setBusy(true);
     setError(undefined);
@@ -77,6 +92,36 @@ export function SignInGate({ onDone }: { onDone: () => void }) {
           <GoogleG />
           <Txt style={s.googleText}>{busy ? 'Anmelden …' : 'Mit Google anmelden'}</Txt>
         </Pressable>
+        <View style={s.divider} />
+        <TextInput
+          accessibilityLabel="E-Mail"
+          value={email}
+          onChangeText={setEmail}
+          placeholder="E-Mail"
+          placeholderTextColor={C.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          textContentType="username"
+          autoComplete="email"
+          style={s.input}
+        />
+        <TextInput
+          accessibilityLabel="Passwort"
+          value={password}
+          onChangeText={setPassword}
+          placeholder="Passwort"
+          placeholderTextColor={C.muted}
+          secureTextEntry
+          autoCapitalize="none"
+          textContentType="password"
+          autoComplete="current-password"
+          onSubmitEditing={goEmail}
+          style={s.input}
+        />
+        <Pressable accessibilityRole="button" accessibilityLabel="Mit E-Mail anmelden" disabled={emailBusy || busy} onPress={goEmail} style={({ pressed }) => [s.mail, pressed && { opacity: 0.85 }, (emailBusy || busy) && { opacity: 0.6 }]}>
+          <Txt style={s.mailText}>{emailBusy ? 'Anmelden …' : 'Mit E-Mail anmelden'}</Txt>
+        </Pressable>
         {error ? <Txt style={s.error}>{error}</Txt> : null}
         <View style={s.divider} />
         {POINTS.map((p) => (
@@ -102,6 +147,9 @@ const s = StyleSheet.create({
   card: { width: '100%', maxWidth: 420, backgroundColor: C.panel, borderRadius: 22, borderWidth: 1, borderColor: C.line, padding: 18, gap: 12 },
   google: { height: 52, borderRadius: 26, backgroundColor: '#ffffff', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 },
   googleText: { ...font(600), color: '#1f1f1f', fontSize: 16 },
+  input: { height: 46, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.bg, color: C.text, paddingHorizontal: 14, fontSize: 15 },
+  mail: { height: 48, borderRadius: 24, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+  mailText: { ...font(600), color: '#0b0b0d', fontSize: 15 },
   divider: { height: 1, backgroundColor: C.line, marginVertical: 4 },
   point: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.accent, marginTop: 7 },

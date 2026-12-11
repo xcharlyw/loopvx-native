@@ -8,6 +8,7 @@ import { Platform } from 'react-native';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../config';
 import { DRIVE_CONNECT_PARAMS, LOGIN_SCOPES, driveConnectScopes } from './googleScopes';
 import { revokeGoogleToken } from './googleRevoke';
+import { emailFormProblem, emailSignInError } from './emailAuth';
 
 const isWeb = Platform.OS === 'web';
 
@@ -75,6 +76,19 @@ async function googleOAuth(scopes: string, offline: boolean): Promise<void> {
 /** Account only: openid, email, profile. No Drive scope and no refresh token. */
 export function signIn(): Promise<void> {
   return googleOAuth(LOGIN_SCOPES, false);
+}
+
+/** E-mail + password (test / review account). Throws a German message; no Google, no Drive. */
+export async function signInWithEmail(email: string, password: string): Promise<void> {
+  const problem = emailFormProblem(email, password);
+  if (problem) throw new Error(problem);
+  let error: { message: string } | null;
+  try {
+    ({ error } = await supabase().auth.signInWithPassword({ email: email.trim(), password }));
+  } catch (e) {
+    throw new Error(emailSignInError(e instanceof Error ? e.message : undefined));
+  }
+  if (error) throw new Error(emailSignInError(error.message));
 }
 
 /**

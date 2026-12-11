@@ -15,6 +15,7 @@ import { driveGrantedScope, driveLinked } from '../lib/drive';
 import { DRIVE_RECONNECT_HINT, googleHasOldScopes } from '../lib/googleScopes';
 import { fetchSampleAudio, noteAudioUsed, startSync, syncNow } from '../lib/sync';
 import { SignInGate } from './SignInGate';
+import { isEmailOnlyUser } from '../lib/emailAuth';
 import { ArrangeView } from './ArrangeView';
 import { BottomBar } from './BottomBar';
 import { ClipPanel } from './ClipPanel';
@@ -373,7 +374,10 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
     void Promise.all([boot(), getSession()]).then(async ([, s]) => {
       startSync();
       // Signed in without a Drive grant: the connect step is the next thing to do. A deep link below still wins.
-      if (s && !(await driveLinked())) setState({ panel: 'settings' });
+      // an e-mail account has no Google, so no Drive step
+      if (s && isEmailOnlyUser(s.user)) {
+        /* nothing to connect */
+      } else if (s && !(await driveLinked())) setState({ panel: 'settings' });
       else if (s) hintOldDriveScopes();
       // "?open=songtext" (the Ableton Bridge's "Stil trainieren in der SAMPLEVX-App") opens that tool once
       if (Platform.OS === 'web' && typeof window !== 'undefined') {

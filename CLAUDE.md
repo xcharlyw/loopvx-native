@@ -1062,6 +1062,10 @@ credentials are his): an Expo account, the Apple Developer Program (99 $/year), 
 first build registers) and its number is the `asc_app_id`. Before the first sign-in works in the
 app: add `loopvxnative://auth-callback` to the Supabase project's Auth → URL Configuration → Redirect URLs (`signIn` in supabase.ts uses it natively). Web-only parts stay off natively: video calls, push, Splice, the live scope.
 
+## Five main buttons (issue #181)
+
+Studio (arrangement, mixer, session grid), Library, **Create** (+, centre, larger, lime), Packs, Community: `TABS` in `lib/nativeTabs.ts`, the same on the iPhone system bar, the phone's in-app glass bar and the desktop bottom bar (`DeskNavItem`, 44 px). Create = panel `create` (`CreatePanel.tsx`: new project, MIDI clip, AI Vocals, import sample, tracks, arranger, songtext, projects), Packs = panel `packs` (`PacksPanel.tsx`, `lib/packs.ts`): the shop is a **marked placeholder** (DRKNSS pack announced, preview/buy only toast that payment is not active), "Meine Packs" = the library's top-level folders. Library, Packs and Community are full pages on a phone (`PAGE_TABS`); the mixer is a docked panel over Studio (Mixer tool in the phone tool row). Settings = the avatar top right (`AccountButton`, also on the phone TopBar and over the pages). The system tab bar cannot draw a bigger centre button: there Create is the `plus.circle.fill` tab. Not seen on a device.
+
 ## iPhone: the system tab bar (NativeTabs)
 
 Karl: "the original iOS menu". On an iPhone (`NATIVE_TABS` in `lib/nativeTabs.ts`: iOS and not iPad) the root layout (`src/app/_layout.tsx`) renders expo-router's `NativeTabs` (UITabBarController, liquid glass on iOS 26)

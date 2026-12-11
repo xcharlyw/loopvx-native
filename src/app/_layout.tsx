@@ -5,19 +5,17 @@ import * as SystemUI from 'expo-system-ui';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { C } from '../constants/theme';
-import { FEATURES } from '../lib/features';
 import { NATIVE_TABS } from '../lib/nativeTabs';
 import { totalUnread, useSocial } from '../lib/social';
 import { App } from '../ui/App';
 
 const TABS = [
-  { name: 'index', label: 'Arrange', sf: 'text.alignleft' },
-  { name: 'session', label: 'Session', sf: 'square.grid.2x2' },
-  { name: 'mixer', label: 'Mixer', sf: 'slider.vertical.3' },
+  { name: 'index', label: 'Studio', sf: 'slider.vertical.3' },
   { name: 'library', label: 'Library', sf: 'folder' },
-  { name: 'community', label: 'Chat', sf: 'bubble.left.and.bubble.right' },
+  { name: 'create', label: 'Erstellen', sf: 'plus.circle.fill' },
+  { name: 'packs', label: 'Packs', sf: 'shippingbox' },
+  { name: 'community', label: 'Community', sf: 'bubble.left.and.bubble.right' },
 ] as const;
-const VISIBLE_TABS = TABS.filter((t) => t.name !== 'session' || FEATURES.session);
 
 export default function RootLayout() {
   const unread = useSocial((st) => totalUnread(st));
@@ -31,14 +29,15 @@ export default function RootLayout() {
       <App
         signedIn={
           <NativeTabs tintColor={C.accent} minimizeBehavior="never">
-            {VISIBLE_TABS.map((t) => (
+            {TABS.map((t) => (
               <NativeTabs.Trigger key={t.name} name={t.name}>
                 <NativeTabs.Trigger.Icon sf={t.sf} />
                 <NativeTabs.Trigger.Label>{t.label}</NativeTabs.Trigger.Label>
                 {t.name === 'community' && unread > 0 ? <NativeTabs.Trigger.Badge>{unread > 9 ? '9+' : String(unread)}</NativeTabs.Trigger.Badge> : null}
               </NativeTabs.Trigger>
             ))}
-            {!FEATURES.session && <NativeTabs.Trigger name="session" hidden />}
+            <NativeTabs.Trigger name="session" hidden />
+            <NativeTabs.Trigger name="mixer" hidden />
             <NativeTabs.Trigger name="splice-callback" hidden />
           </NativeTabs>
         }

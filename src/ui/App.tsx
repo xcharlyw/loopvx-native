@@ -33,7 +33,7 @@ import { ProjectsPanel } from './ProjectsPanel';
 import { PromptBar } from './PromptBar';
 import { SessionView } from './SessionView';
 import { TrackPanel } from './TrackPanel';
-import { TopBar } from './TopBar';
+import { AccountButton, TopBar } from './TopBar';
 import { COMMANDS } from './commands';
 import { SampleDragGhost } from './dnd';
 import { ContextMenuHost } from './ContextMenu';
@@ -46,7 +46,7 @@ import { PluginPanel } from './PluginPanel';
 import { MidiPanel } from './MidiPanel';
 import { bootMidi, setRemoteRunner } from '../lib/midiControl';
 import type { Panel } from '../lib/store';
-import { NATIVE_TABS, TAB_BAR_EXTRA, type Tab } from '../lib/nativeTabs';
+import { NATIVE_TABS, PAGE_TABS, TAB_BAR_EXTRA, type Tab } from '../lib/nativeTabs';
 import { BarInsetContext, useAppDims, useSmall } from './hooks';
 import { browserWidth, clampScale, fullHeight, placementFor } from './sheetLayout';
 import { useDrag, web } from './drag';
@@ -64,6 +64,8 @@ import { initSocial, openChatWith, watchSocialAuth } from '../lib/social';
 import { CallDock } from './CallDock';
 import { IncomingCall } from './IncomingCall';
 import { CommunityPanel } from './CommunityPanel';
+import { CreatePanel } from './CreatePanel';
+import { PacksPanel } from './PacksPanel';
 import { SongtextPanel } from './SongtextPanel';
 import { NotesPanel } from './NotesPanel';
 import { SettingsPanel } from './SettingsPanel';
@@ -106,6 +108,8 @@ function panelBody(panel: Panel) {
       {panel === 'eleven' && <ElevenPanel />}
       {panel === 'plugins' && <PluginPanel />}
       {panel === 'community' && <CommunityPanel />}
+      {panel === 'create' && <CreatePanel />}
+      {panel === 'packs' && <PacksPanel />}
     </>
   );
 }
@@ -121,11 +125,11 @@ export function Shell({ page }: { page?: Tab } = {}) {
   const small = useSmall();
   const menuBar = Platform.OS === 'web' && !small;
   const [bottomH, setBottomH] = useState(0);
-  const floatBar = useSmall() && !NATIVE_TABS && !(panel === 'mixer' || panel === 'library' || panel === 'community');
-  // iPhone system tab bar: Mixer, Library and Chat are pages of their own (nothing behind them), not sheets over the arrangement.
+  const floatBar = useSmall() && !NATIVE_TABS && !(PAGE_TABS as string[]).includes(panel);
+  // Library, Packs and Community are pages of their own on a phone (nothing behind them), not sheets over the arrangement; Studio and Create show the arrangement.
   // Without the system bar the phone gets the same layout from the in-app bar: the page follows the state.
   const inAppTabs = small && !NATIVE_TABS;
-  const pagePanel = page === 'mixer' || page === 'library' || page === 'community' ? page : inAppTabs && (panel === 'mixer' || panel === 'library' || panel === 'community') ? panel : null;
+  const pagePanel: Tab | null = page && PAGE_TABS.includes(page) ? page : inAppTabs && (PAGE_TABS as string[]).includes(panel) ? (panel as Tab) : null;
   const close = () => setState({ panel: 'none' });
   const windows = useStore((st) => st.windows);
   // Wide screens: the plugin panels float as windows instead of opening as a sheet (see the effect below).
@@ -186,7 +190,7 @@ export function Shell({ page }: { page?: Tab } = {}) {
   return (
     <View style={[s.app, { paddingTop: insets.top }]}>
       {menuBar && <MenuBar />}
-      {(!pagePanel || pagePanel === 'mixer') && <TopBar />}
+      {!pagePanel && <TopBar />}
       {/* A docked panel takes its height from the arrangement, so the tracks above stay visible and scrollable. */}
       <View style={s.row}>
         {browser && (
@@ -199,7 +203,11 @@ export function Shell({ page }: { page?: Tab } = {}) {
         )}
         {pagePanel ? (
           <View style={[s.main, { backgroundColor: C.bg2, paddingBottom: insets.bottom + TAB_BAR_EXTRA }]}>
-            <SheetPlace.Provider value={PAGE_PLACE}>{panelBody(pagePanel)}</SheetPlace.Provider>
+            <SheetPlace.Provider value={PAGE_PLACE}>{panelBody(pagePanel as Panel)}</SheetPlace.Provider>
+            {/* The pages have no top bar: Settings / profile stays reachable at the top right. */}
+            <View style={s.pageAccount}>
+              <AccountButton />
+            </View>
           </View>
         ) : (
           <View style={[s.main, docked && { marginBottom: (layout.height ?? 0) + (floatBar ? bottomH : 0) }]}>
@@ -424,6 +432,7 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
 const s = StyleSheet.create({
   app: { flex: 1, backgroundColor: C.bg, overflow: 'hidden' },
   main: { flex: 1, minHeight: 0, minWidth: 0 },
+  pageAccount: { position: 'absolute', top: 10, right: 12, zIndex: 6 },
   row: { flex: 1, flexDirection: 'row', minHeight: 0 },
   browser: { backgroundColor: C.bg2, borderRightWidth: 1, borderRightColor: C.line },
   edge: { position: 'absolute', top: 0, bottom: 0, right: -4, width: 8, zIndex: 25 },

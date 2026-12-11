@@ -11,11 +11,11 @@ import { deleteSelectedClip, deleteSelectedTrack, duplicateSelectedClip, duplica
 import { shortcutText } from '../lib/keymap';
 import { redo, selectedClipIds, setClipSelection, setState, undo, useStore } from '../lib/store';
 import { MAX_ZOOM, MIN_ZOOM } from './ArrangeView';
-import { commandById, isMac } from './commands';
+import { commandById, isMac, toggleBrowser } from './commands';
 import { confirmDestructive } from './confirm';
-import { AutoIcon, Check, DrawIcon, LibraryIcon, LoopIcon, Metronome, MuteIcon, Copy, GridIcon, Mixer, More, Pencil, Redo, Scissors, Sparkle, TimelineIcon, Trash, Undo, Users, ZoomIn, ZoomOut } from './icons';
+import { AutoIcon, Check, DrawIcon, LibraryIcon, PackIcon, Plus, LoopIcon, Metronome, MuteIcon, Copy, GridIcon, Mixer, More, Pencil, Redo, Scissors, Sparkle, TimelineIcon, Trash, Undo, Users, ZoomIn, ZoomOut } from './icons';
 import { FEATURES } from '../lib/features';
-import { NATIVE_TABS, TAB_BAR_EXTRA, tabOfState, type Tab } from '../lib/nativeTabs';
+import { NATIVE_TABS, TABS, TAB_BAR_EXTRA, TAB_CAPTION, TAB_LABEL, tabOfState, type Tab } from '../lib/nativeTabs';
 import { applyTab } from '../lib/tabActions';
 import { totalUnread, useSocial } from '../lib/social';
 import { updateProject, setMetronome, getState } from '../lib/store';
@@ -115,7 +115,18 @@ function Glass({ children, style, radius = 28, handlers }: { children: ReactNode
 }
 
 /** One icon of the glass tab bar: the open one sits in a lit pill, like iOS' tab bar. */
-function NavItem({ label, caption, icon, on, disabled, badge, onPress }: { label: string; caption: string; badge?: number; icon: (color: string, size: number) => ReactNode; on?: boolean; disabled?: boolean; onPress: () => void }) {
+function NavItem({ label, caption, icon, on, disabled, badge, center, onPress }: { label: string; caption: string; badge?: number; center?: boolean; icon: (color: string, size: number) => ReactNode; on?: boolean; disabled?: boolean; onPress: () => void }) {
+  if (center) {
+    // Create: the centre button, bigger and lime.
+    return (
+      <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!on, disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.nav, s.navCenter, pressed && { opacity: 0.7 }]}>
+        <View style={[s.createBtn, on && s.createOn]}>{icon(C.accentInk, 28)}</View>
+        <Txt numberOfLines={1} style={[s.navCap, { color: C.accent }]}>
+          {caption}
+        </Txt>
+      </Pressable>
+    );
+  }
   const color = on ? C.accent : C.text;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!on, disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.nav, on && s.navOn, pressed && { opacity: 0.7 }, disabled && s.off]}>
@@ -130,6 +141,34 @@ function NavItem({ label, caption, icon, on, disabled, badge, onPress }: { label
       <Txt numberOfLines={1} style={[s.navCap, { color: on ? C.accent : C.muted }]}>
         {caption}
       </Txt>
+    </Pressable>
+  );
+}
+
+/** Desktop: one of the five main buttons, 44 px high, the lit one filled lime; Create is the lime one in the middle. */
+function DeskNavItem({ item, wide }: { item: { tab: Tab; label: string; caption: string; on: boolean; badge: number; icon: (c: string, z: number) => ReactNode; press: () => void }; wide: boolean }) {
+  const hint = useContext(HintCtx);
+  const create = item.tab === 'create';
+  const color = create || item.on ? C.accentInk : C.text;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={item.label}
+      accessibilityState={{ selected: item.on }}
+      onPress={item.press}
+      onHoverIn={() => hint(item.label)}
+      onHoverOut={() => hint(null)}
+      style={(st) => [s.dNavItem, create && s.dNavCreate, item.on && !create && s.dOn, create && item.on && s.dNavCreateOn, (st as { hovered?: boolean }).hovered && !item.on && !create && s.dHover, st.pressed && s.dPressed]}
+    >
+      <View>
+        {item.icon(color, create ? 22 : 19)}
+        {item.badge > 0 && (
+          <View style={s.navBadge}>
+            <Txt style={s.navBadgeText}>{item.badge > 9 ? '9+' : item.badge}</Txt>
+          </View>
+        )}
+      </View>
+      {wide && <Txt style={[s.dCap, { color }]}>{item.caption}</Txt>}
     </Pressable>
   );
 }
@@ -223,6 +262,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const loopOn = useStore((st) => st.project.loop.enabled);
   const metroOn = useStore((st) => st.metronome);
   const general = [
+    t({ label: 'Mixer', cmd: 'mixer', on: mixerOpen, icon: (c, z) => <Mixer size={z} color={c} />, onPress: () => setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' })) }),
     t({ label: 'Rückgängig', caption: 'Rückgängig', width: 86, disabled: !canUndo, icon: (c, z) => <Undo size={z} color={c} />, onPress: undo }),
     t({ label: 'Wiederholen', caption: 'Vor', disabled: !canRedo, icon: (c, z) => <Redo size={z} color={c} />, onPress: redo }),
     t({ label: 'Loop an / aus', caption: 'Loop', cmd: 'loop', on: loopOn, icon: (c, z) => <LoopIcon size={z} color={c} />, onPress: () => updateProject((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } })) }),
@@ -246,20 +286,38 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
       ]
     : [];
 
-  // The same five tabs as the iPhone's system bar: Arrange, Session, Mixer, Library, Chat (Mixer, Library and Chat are pages of their own).
-  const activeTab: Tab = useStore((st) => tabOfState(st) ?? (st.view === 'session' ? 'session' : 'arrange'));
+  // The five main buttons (issue #181), the same on the iPhone's system bar: Studio, Library, Create (+), Packs, Community.
+  const activeTab: Tab = useStore((st) => tabOfState(st) ?? 'arrange');
+  const browserOpen = useStore((st) => st.browserOpen);
   const choose = (tab: Tab) => {
-    // The open page's own tab again goes back to the arrangement or the session grid.
-    if (tab === activeTab && (tab === 'mixer' || tab === 'library' || tab === 'community')) applyTab(getState().view === 'session' ? 'session' : 'arrange');
+    // The open page's own tab again goes back to Studio (Create closes its sheet).
+    if (tab === activeTab && tab !== 'arrange') applyTab('arrange');
     else applyTab(tab);
   };
-  const navItems = [
-    { label: 'Arrangement', caption: 'Arrange', on: activeTab === 'arrange', badge: 0, icon: (c: string, z: number) => <TimelineIcon size={z} color={c} />, press: () => choose('arrange') },
-    ...(FEATURES.session ? [{ label: 'Session-Grid', caption: 'Session', on: activeTab === 'session', badge: 0, icon: (c: string, z: number) => <GridIcon size={z} color={c} />, press: () => choose('session') }] : []),
-    { label: 'Mixer', caption: 'Mixer', on: activeTab === 'mixer', badge: 0, icon: (c: string, z: number) => <Mixer size={z} color={c} />, press: () => choose('mixer') },
-    { label: 'Sample-Library', caption: 'Library', on: activeTab === 'library', badge: 0, icon: (c: string, z: number) => <LibraryIcon size={z} color={c} />, press: () => choose('library') },
-    { label: 'Community', caption: 'Chat', on: activeTab === 'community', badge: unread, icon: (c: string, z: number) => <Users size={z} color={c} />, press: () => choose('community') },
-  ];
+  const tabIcon = (tab: Tab) => (c: string, z: number) => {
+    switch (tab) {
+      case 'arrange':
+        return <TimelineIcon size={z} color={c} />;
+      case 'library':
+        return <LibraryIcon size={z} color={c} />;
+      case 'create':
+        return <Plus size={z} color={c} />;
+      case 'packs':
+        return <PackIcon size={z} color={c} />;
+      case 'community':
+        return <Users size={z} color={c} />;
+    }
+  };
+  const navItems = TABS.map((tab) => ({
+    tab,
+    label: TAB_LABEL[tab],
+    caption: TAB_CAPTION[tab],
+    // On a wide screen the Library is the browser column, not a panel: it is lit while the column is open.
+    on: tab === 'library' && !small ? browserOpen || activeTab === 'library' : activeTab === tab,
+    badge: tab === 'community' ? unread : 0,
+    icon: tabIcon(tab),
+    press: () => (tab === 'library' && !small ? toggleBrowser() : choose(tab)),
+  }));
   // Swipe across the bar like on iOS' tab bar: the item under the finger lights up, lifting the finger opens it.
   const pillRef = useRef<View>(null);
   const pillBox = useRef({ left: 0, width: 1 });
@@ -321,7 +379,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
         <View ref={pillRef} collapsable={false}>
           <Glass style={s.pNavGlass} handlers={swipe.panHandlers}>
             {navItems.map((it, i) => (
-              <NavItem key={it.label} label={it.label} caption={it.caption} on={drag === null ? it.on : drag === i} badge={it.badge} icon={it.icon} onPress={it.press} />
+              <NavItem key={it.tab} center={it.tab === 'create'} label={it.label} caption={it.caption} on={drag === null ? it.on : drag === i} badge={it.badge} icon={it.icon} onPress={it.press} />
             ))}
           </Glass>
         </View>
@@ -333,6 +391,11 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   return (
     <HintCtx.Provider value={setHint}>
       <View style={[s.desk, { paddingBottom: 7 + insets.bottom }]}>
+        <View style={s.dNav} accessibilityRole="tablist">
+          {navItems.map((it) => (
+            <DeskNavItem key={it.tab} item={it} wide={wide} />
+          ))}
+        </View>
         <Seg>{mixer}</Seg>
         <Seg>
           {arrBtn}
@@ -371,7 +434,10 @@ const s = StyleSheet.create({
   glass: { overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)', backgroundColor: 'rgba(40,40,46,0.55)' },
   glassSheen: { backgroundColor: 'rgba(255,255,255,0.04)', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.12)' },
   pNavGlass: { flexDirection: 'row', alignItems: 'center', padding: 6, gap: 2 },
-  nav: { flex: 1, minWidth: 0, height: 56, borderRadius: 24, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  nav: { flex: 1, minWidth: 0, minHeight: 56, height: 56, borderRadius: 24, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  navCenter: { flex: 1.15, height: 64, marginTop: -8 },
+  createBtn: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accent },
+  createOn: { borderWidth: 2, borderColor: '#fff' },
   navOn: { backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
   navBadge: { position: 'absolute', top: -5, right: -9, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
   navBadgeText: { ...font(700), fontSize: 10, color: C.accentInk },
@@ -396,6 +462,10 @@ const s = StyleSheet.create({
     backgroundColor: '#141417',
     zIndex: 5,
   },
+  dNav: { flexDirection: 'row', alignItems: 'center', gap: 4, padding: 1, borderRadius: 8, backgroundColor: '#0a0a0c', borderWidth: 1, borderColor: C.line },
+  dNavItem: { minWidth: 44, height: 44, paddingHorizontal: 10, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', borderRadius: 6, backgroundColor: '#232328' },
+  dNavCreate: { minWidth: 56, height: 44, backgroundColor: C.accent },
+  dNavCreateOn: { borderWidth: 2, borderColor: '#fff' },
   seg: { flexDirection: 'row', gap: 1, padding: 1, borderRadius: 6, backgroundColor: '#0a0a0c', borderWidth: 1, borderColor: C.line },
   dTool: { minWidth: 40, height: 34, paddingHorizontal: 10, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', borderRadius: 4, backgroundColor: '#232328' },
   dText: { paddingHorizontal: 12 },

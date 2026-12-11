@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { APP_NAME } from '../config';
 import { C, font, mono } from '../constants/theme';
@@ -30,10 +30,17 @@ function Position({ small }: { small: boolean }) {
 function KeyPicker({ small }: { small: boolean }) {
   const key = useStore((s) => s.project.key);
   const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
+  const box = useRef<View>(null);
+  const show = () => {
+    // The list opens right under the button, not in the middle of the screen.
+    if (box.current?.measureInWindow) box.current.measureInWindow((x, y, _w, h) => (setAnchor({ x, y: y + h + 4 }), setOpen(true)));
+    else setOpen(true);
+  };
   return (
     <>
-      <Pill style={small && sm.pill} onPress={() => setOpen(true)}>
-        <View style={s.select}>
+      <Pill style={small && sm.pill} onPress={show}>
+        <View ref={box} style={s.select}>
           <Mono numberOfLines={1} style={{ paddingLeft: 4, maxWidth: (small ? 78 : 96) - 14 }}>
             {key}
           </Mono>
@@ -41,8 +48,8 @@ function KeyPicker({ small }: { small: boolean }) {
         </View>
       </Pill>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={s.menuBackdrop} onPress={() => setOpen(false)}>
-          <View style={s.menu}>
+        <Pressable style={[s.menuBackdrop, anchor && { alignItems: 'flex-start', justifyContent: 'flex-start' }]} onPress={() => setOpen(false)}>
+          <View style={[s.menu, anchor && { marginLeft: Math.max(8, anchor.x), marginTop: anchor.y }]}>
             <ScrollView>
               {KEYS.map((k) => (
                 <Pressable

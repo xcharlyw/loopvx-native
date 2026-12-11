@@ -10,8 +10,8 @@ import { createMidiClipOnTrack, loadSampleIntoSampler, loopSelection, placeSampl
 import { applyGroupEdit, clipsInRange, groupEdit } from '../lib/clipgroup';
 import { addMarker } from '../lib/markers';
 import { insertionY, reorderTarget } from '../lib/trackReorder';
-import { createMidiTrack, createTrack, groupOf, mapTrack, moveTrackTo, trackKind, type ClipEdit } from '../lib/project';
-import { getState, selectedClipIds, setClipSelection, setState, updateProject, useStore } from '../lib/store';
+import { addClip, createMidiClip, createMidiTrack, createTrack, groupOf, mapTrack, moveTrackTo, trackKind, type ClipEdit } from '../lib/project';
+import { getState, selectedClipIds, setClipSelection, setState, toast, updateProject, useStore } from '../lib/store';
 import type { Clip, Note, Project, Track } from '../types';
 import { AUTO_ORDER, deviceAutoParams, laneOf, paramDef } from '../lib/automation';
 import type { AutoParam } from '../types';
@@ -208,7 +208,8 @@ export function ArrangeView() {
     }
   };
 
-  const grid = zoom >= 32 ? 0.25 : 1;
+  const snap = useStore((st) => st.snap);
+  const grid = snap === 'off' ? 1 / 64 : snap === 'beat' ? 0.25 : 1;
   const [drag, setDrag] = useState<Drag | null>(null);
   // The release of a drag also arrives as a press: it must not shrink a multi-selection to the dragged clip.
   const dragEndedAt = useRef(0);
@@ -353,9 +354,23 @@ export function ArrangeView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const laneTapAt = useRef({ id: '', at: 0 });
   const onLaneTap = (track: Track, e: GestureResponderEvent) => {
     const bar = Math.max(0, tapX(e) / zoom);
     setState({ selectedTrackId: track.id, selectedClipId: null });
+    // A double click / tap on an empty lane makes a clip there: a 4-bar MIDI clip on a MIDI track.
+    const now = Date.now();
+    const dbl = laneTapAt.current.id === track.id && now - laneTapAt.current.at < 320;
+    laneTapAt.current = { id: track.id, at: dbl ? 0 : now };
+    if (dbl && !armedSampleId) {
+      if (trackKind(track) === 'midi') {
+        const at = Math.max(0, snapBars(bar, grid));
+        const clip = createMidiClip(Math.floor(at), 4);
+        updateProject((p) => addClip(p, track.id, clip));
+        setState({ selectedClipId: clip.id });
+      } else toast('Auf einer Audio-Spur legst du Clips mit einem Sample aus der Library an. Doppelklick legt MIDI-Clips an.');
+      return;
+    }
     const armed = armedSampleId ? sampleById.get(armedSampleId) : undefined;
     if (armed) {
       void placeSample(armed, { trackId: track.id, bar: Math.floor(bar) });
@@ -390,7 +405,13 @@ export function ArrangeView() {
   return (
     <View style={[s.arrange, web({ userSelect: 'none' })]}>
       <View style={s.rulerRow}>
-        <View style={[s.corner, { width: headerW }]} />
+        <View style={[s.corner, { width: headerW, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 }]}>
+          {(['bar', 'beat', 'off'] as const).map((m) => (
+            <Pressable key={m} accessibilityLabel={`Raster ${m === 'bar' ? 'Takt' : m === 'beat' ? 'Beat' : 'Aus'}`} accessibilityState={{ selected: snap === m }} onPress={() => setState({ snap: m })} style={[s.snapChip, snap === m && s.snapChipOn]}>
+              <Mono style={{ fontSize: 10, color: snap === m ? C.accentInk : C.muted }}>{m === 'bar' ? 'Takt' : m === 'beat' ? 'Beat' : 'Aus'}</Mono>
+            </Pressable>
+          ))}
+        </View>
         <View style={s.rulerClip}>
           <Animated.View style={{ width, height: RULER_H, transform: [{ translateX: Animated.multiply(scrollX, -1) }] }}>
             <Pressable style={StyleSheet.absoluteFill} onPress={(e) => setCursor(Math.max(0, snapBars(tapX(e) / zoom, cursorGrid(zoom))))} />
@@ -883,6 +904,8 @@ const s = StyleSheet.create({
   marker: { position: 'absolute', top: 2, height: MARKER_H - 4, maxWidth: 140, paddingHorizontal: 5, borderLeftWidth: 2, borderLeftColor: C.accent, backgroundColor: 'rgba(198,255,61,0.12)', borderTopRightRadius: 4, borderBottomRightRadius: 4, justifyContent: 'center' },
   markerText: { ...font(600), fontSize: 10, color: C.accent },
   rulerRow: { flexDirection: 'row', height: RULER_H, zIndex: 5 },
+  snapChip: { paddingHorizontal: 6, height: 20, borderRadius: 5, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  snapChipOn: { backgroundColor: C.accent, borderColor: C.accent },
   corner: { backgroundColor: C.bg, borderRightWidth: 1, borderBottomWidth: 1, borderColor: C.lineSoft },
   rulerClip: { flex: 1, overflow: 'hidden', backgroundColor: C.bg, borderBottomWidth: 1, borderBottomColor: C.lineSoft },
   rulerLabel: { position: 'absolute', top: 6, height: 22, paddingLeft: 4, borderLeftWidth: 1, borderLeftColor: C.line },

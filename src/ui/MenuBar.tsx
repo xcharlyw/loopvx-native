@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { C, font, mono } from '../constants/theme';
 import { shortcutText } from '../lib/keymap';
@@ -39,6 +39,15 @@ export function MenuItem({ cmd, onDone }: { cmd: Command; onDone: () => void }) 
  */
 export function MenuBar() {
   const [open, setOpen] = useState<MenuGroup | null>(null);
+  // Escape closes the open menu (web).
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(null);
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [open]);
   return (
     <View style={s.bar}>
       {open && <Pressable style={s.catcher} onPress={() => setOpen(null)} accessibilityLabel="Menü schließen" />}
@@ -46,8 +55,9 @@ export function MenuBar() {
         <View key={g} style={{ zIndex: open ? (open === g ? 60 : 45) : 1 }}>
           <Pressable
             accessibilityLabel={`Menü ${g}`}
-            onPress={() => setOpen(open === g ? null : g)}
-            onHoverIn={() => open && setOpen(g)}
+            // While one menu is open a press on another title switches to it; only a press on the open title closes it.
+            onPress={() => setOpen((cur) => (cur === g ? null : g))}
+            onHoverIn={() => setOpen((cur) => (cur ? g : cur))}
             style={[s.title, open === g && s.titleOn]}
           >
             <Txt style={[s.titleText, open === g && { color: C.accentInk }]}>{g}</Txt>

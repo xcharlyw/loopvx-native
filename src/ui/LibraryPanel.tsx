@@ -146,7 +146,7 @@ export function LibraryPanel() {
   const words = SEARCHABLE.has(cat) ? searchWords(query) : [];
   const sidebar = width >= SIDEBAR_FROM;
   const label = BROWSER_CATS.find((c) => c.id === cat)?.label ?? '';
-  const common = { words, sel, setSel, nav, autoPreview };
+  const common = { words, sel, setSel, nav, autoPreview, clearSearch: () => setQuery('') };
 
   const content = (() => {
     switch (cat) {
@@ -223,13 +223,13 @@ export function LibraryPanel() {
               ))}
             </ScrollView>
           ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabsScroll} contentContainerStyle={s.tabs}>
+            <View style={s.tabs}>
               {BROWSER_CATS.map((c) => (
                 <Pressable key={c.id} accessibilityRole="tab" accessibilityLabel={c.label} accessibilityState={{ selected: cat === c.id }} onPress={() => setCat(c.id)} style={[s.tab, cat === c.id && s.tabOn]}>
                   <Txt style={[s.tabText, cat === c.id && { color: C.accentInk }]}>{`${c.icon} ${c.label}`}</Txt>
                 </Pressable>
               ))}
-            </ScrollView>
+            </View>
           )}
           <ScrollView style={s.content} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 12 }}>
             {content}
@@ -350,8 +350,7 @@ const s = StyleSheet.create({
   sideOn: { backgroundColor: C.panel2 },
   sideIcon: { width: 12, textAlign: 'center', fontSize: 11, color: C.dim },
   sideText: { ...font(500), fontSize: 12, color: C.muted, flex: 1 },
-  tabsScroll: { flexGrow: 0, borderBottomWidth: 1, borderBottomColor: C.line },
-  tabs: { gap: 5, paddingHorizontal: 8, paddingVertical: 6 },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, paddingHorizontal: 8, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line },
   tab: { height: 26, paddingHorizontal: 10, borderRadius: 13, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   tabOn: { backgroundColor: C.accent, borderColor: C.accent },
   tabText: { ...font(600), fontSize: 11.5, color: C.text },

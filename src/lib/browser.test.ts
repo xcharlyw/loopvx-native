@@ -105,3 +105,13 @@ describe('key column', () => {
     expect(shortKey('weird')).toBe('weird');
   });
 });
+
+describe('search synonyms', () => {
+  it('finds German and English names of the same thing', () => {
+    expect(matchesAll(['Closed Hihat 150'], searchWords('hat zu'))).toBe(true);
+    expect(matchesAll(['Hat zu'], searchWords('closed hat'))).toBe(true);
+    expect(matchesAll(['Zuckerl Loop'], searchWords('zu'))).toBe(true); // plain substring still works
+    expect(matchesAll(['Zuckerl Hihat'], searchWords('closed hat'))).toBe(false);
+    expect(matchesAll(['Open Hihat'], searchWords('hat zu'))).toBe(false);
+  });
+});

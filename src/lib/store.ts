@@ -93,6 +93,8 @@ export interface AppState {
   autoMode: boolean;
   /** Ableton's draw mode (B): a drag over an automation curve draws the line freehand instead of moving points. */
   drawMode: boolean;
+  /** Arrangement snap: whole bars, beats (1/4 bar) or off (fine). */
+  snap: 'bar' | 'beat' | 'off';
   /** Wide screens: the plugin windows (Sound, Geräte, MIDI-Effekte) floating above the arrangement; the last one is in front. */
   windows: WinRect[];
   /** Where each plugin window was when it was closed, so it opens there again. */
@@ -170,6 +172,7 @@ let state: AppState = {
   vocalDraft: null,
   autoMode: false,
   drawMode: false,
+  snap: 'bar',
   windows: [],
   winMemory: {},
   devicesFor: 'track',

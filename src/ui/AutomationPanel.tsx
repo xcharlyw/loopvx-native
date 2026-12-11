@@ -143,7 +143,7 @@ export function AutomationPanel() {
           ▶
         </Btn>
         <Txt style={s.range}>{`Takt ${Math.floor(start) + 1}–${Math.ceil(to)}`}</Txt>
-        <Chip variant={drawMode ? 'on' : 'ghost'} accessibilityLabel="Zeichenmodus" textStyle={{ fontSize: 12 }} onPress={() => setState({ drawMode: !drawMode })}>
+        <Chip variant={drawMode ? 'on' : 'ghost'} accessibilityLabel="Automation zeichnen" textStyle={{ fontSize: 12 }} onPress={() => setState({ drawMode: !drawMode })}>
           ✎ Zeichnen
         </Chip>
       </View>
@@ -176,7 +176,7 @@ export function AutomationPanel() {
             </View>
           </>
         ) : (
-          <Txt style={s.note}>{drawMode ? 'Zeichenmodus: ziehe im Graph, um die Linie frei zu zeichnen (B schaltet um).' : 'Tippe einen Punkt an, um ihn zu verschieben, Doppeltipp löscht ihn. Mit ✎ Zeichnen (B) malst du die Linie frei.'}</Txt>
+          <Txt style={s.note}>{drawMode ? 'Automation zeichnen: ziehe im Graph, um die Linie frei zu zeichnen (B schaltet um).' : 'Tippe einen Punkt an, um ihn zu verschieben, Doppeltipp löscht ihn. Mit ✎ Zeichnen (B) malst du die Linie frei.'}</Txt>
         )}
       </Section>
 

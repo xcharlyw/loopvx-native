@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { C } from '../constants/theme';
-import { canShareFiles, exportForAbleton, exportRegion, exportStems, exportWav, renderMixdown, shareMixdown } from '../lib/actions';
+import { canShareFiles, exportForAbleton, exportRegion, exportStems, exportWav, getExportRange, mixdownName, renderMixdown, setExportRange, shareMixdown, sizeText, stemsName, type ExportRange } from '../lib/actions';
 import { useStore } from '../lib/store';
 import { Export } from './icons';
 import { Btn, Section, Txt } from './kit';
@@ -14,8 +14,13 @@ export function ExportPanel() {
   // A rendered mixdown waiting for the "Jetzt teilen" tap (the share sheet needs a fresh gesture), with the project it was made of.
   const [ready, setReady] = useState<{ data: Uint8Array; name: string; of: typeof project } | null>(null);
   const shared = ready && ready.of === project ? ready : null;
+  const [range, setRange] = useState<ExportRange>(getExportRange());
+  const pick = (r: ExportRange) => {
+    setExportRange(r);
+    setRange(r);
+  };
   const native = Platform.OS !== 'web';
-  const region = exportRegion(project);
+  const region = exportRegion(project, range);
   const tracks = project.tracks.filter((t) => t.clips.some((c) => c.start < region.to && c.start + c.length > region.from));
   const bars = `Takt ${region.from + 1}–${Math.ceil(region.to)}`;
 
@@ -31,12 +36,21 @@ export function ExportPanel() {
   return (
     <Sheet title="Export">
       <Section title="Bereich">
-        <Txt>{project.loop.enabled ? `Loop · ${bars}` : `Ganzes Arrangement · ${bars}`}</Txt>
-        <Txt style={s.note}>Ändern: Loop oben im Takt-Lineal verschieben oder ausschalten.</Txt>
+        <View style={s.row}>
+          <Btn kind={range === 'content' ? 'primary' : undefined} accessibilityLabel="Export: Clip-Inhalt" onPress={() => pick('content')}>
+            Clip-Inhalt
+          </Btn>
+          <Btn kind={range === 'loop' ? 'primary' : undefined} disabled={!project.loop.enabled} accessibilityLabel="Export: Loop" onPress={() => pick('loop')}>
+            Loop
+          </Btn>
+        </View>
+        <Txt style={s.note}>{range === 'loop' && project.loop.enabled ? `Loop · ${bars}` : `Clip-Inhalt · ${bars}`}</Txt>
+        {!project.loop.enabled && <Txt style={s.note}>Loop ist aus. Zum Exportieren eines Ausschnitts den Loop im Takt-Lineal einschalten.</Txt>}
       </Section>
 
       <Section title="Mixdown">
         <Txt style={[s.note, { marginTop: 0, marginBottom: 10 }]}>Alle Spuren zusammen als eine WAV (44,1 kHz, Stereo), mit Mixer, Mute und Solo.</Txt>
+        <Txt style={[s.note, { marginTop: 0, marginBottom: 10 }]}>Dateiname: {mixdownName(project)}</Txt>
         <View style={s.row}>
           <Btn kind="primary" disabled={busy} onPress={() => void run(exportWav)}>
             <Export size={16} color={C.accentInk} />
@@ -66,7 +80,7 @@ export function ExportPanel() {
         </View>
         <Txt style={s.note}>
           {shared
-            ? `${shared.name} ist fertig – tippe auf „Jetzt teilen“.`
+            ? `${shared.name} (${sizeText(shared.data.byteLength)}) ist fertig – tippe auf „Jetzt teilen“.`
             : native || canShareFiles()
               ? 'Teilen: WhatsApp, AirDrop, Mail … direkt vom Handy.'
               : 'Teilen: dieser Browser kann keine Dateien teilen, die WAV wird stattdessen geladen.'}
@@ -76,7 +90,7 @@ export function ExportPanel() {
       <Section title="Stems">
         <Txt style={[s.note, { marginTop: 0, marginBottom: 10 }]}>
           {tracks.length
-            ? `Jede Spur einzeln als WAV in einer ZIP-Datei (${tracks.length} ${tracks.length === 1 ? 'Spur' : 'Spuren'}), mit Spur-Lautstärke, ohne Mute/Solo. Alle gleich lang – direkt in Ableton ziehen.`
+            ? `Jede Spur einzeln als WAV in einer ZIP-Datei (${tracks.length} ${tracks.length === 1 ? 'Spur' : 'Spuren'}) „${stemsName(project)}“, mit Spur-Lautstärke, ohne Mute/Solo. Alle gleich lang – direkt in Ableton ziehen.`
             : 'Im Exportbereich liegen keine Clips.'}
         </Txt>
         <View style={s.row}>

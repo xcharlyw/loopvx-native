@@ -247,7 +247,7 @@ export function Shell({ page }: { page?: Tab } = {}) {
           </FloatingWindow>
         ))}
 
-      <View pointerEvents="box-none" style={[s.toasts, { top: 12 + insets.top, width: Math.min(440, width - 24), left: (width - Math.min(440, width - 24)) / 2 }]}>
+      <View pointerEvents="box-none" style={[s.toasts, { bottom: 150 + insets.bottom + TAB_BAR_EXTRA, width: Math.min(440, width - 24), left: (width - Math.min(440, width - 24)) / 2 }]}>
         {toasts.map((t) => (
           <View key={t.id} pointerEvents={t.action ? 'auto' : 'none'} style={[s.toast, t.action && s.toastAction, t.kind === 'error' && { borderColor: C.danger }]}>
             <Txt>{t.text}</Txt>

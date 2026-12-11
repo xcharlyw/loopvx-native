@@ -52,7 +52,7 @@ describe('OAuth against Splice', () => {
     const { authUrl, clientId } = await startLogin({ redirectUri: 'https://app.example/splice-callback', codeChallenge: 'CH', state: 'ST' }, m.fetch);
     expect(clientId).toBe('client-1');
     const reg = m.calls.find((c) => c.url === AUTH.registration_endpoint)!.body;
-    expect(reg).toMatchObject({ client_name: 'LOOPVX', redirect_uris: ['https://app.example/splice-callback'], token_endpoint_auth_method: 'none' });
+    expect(reg).toMatchObject({ client_name: 'SAMPLEVX', redirect_uris: ['https://app.example/splice-callback'], token_endpoint_auth_method: 'none' });
     const u = new URL(authUrl);
     expect(u.origin + u.pathname).toBe(AUTH.authorization_endpoint);
     expect(Object.fromEntries(u.searchParams)).toEqual({

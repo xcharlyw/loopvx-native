@@ -1,4 +1,4 @@
-// Links that open a tool of the app directly ("?open=songtext"), e.g. from the Ableton Bridge: "Stil trainieren in der LOOPVX-App".
+// Links that open a tool of the app directly ("?open=songtext"), e.g. from the Ableton Bridge: "Stil trainieren in der SAMPLEVX-App".
 
 export type LinkTarget = 'songtext' | 'vocals' | 'arranger' | 'notes';
 const TARGETS: LinkTarget[] = ['songtext', 'vocals', 'arranger', 'notes'];

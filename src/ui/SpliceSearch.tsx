@@ -16,7 +16,7 @@ type Kind = 'loop' | 'oneshot' | undefined;
 
 /**
  * Search Splice's catalog and load sounds into the library. Needs a one-time login to Splice (the connection goes
- * through LOOPVX's server; the Splice login stays on this device). The first download of a sound costs one Splice
+ * through SAMPLEVX's server; the Splice login stays on this device). The first download of a sound costs one Splice
  * credit, so every download asks first.
  */
 export function SpliceSearch({ track }: { track?: Track } = {}) {

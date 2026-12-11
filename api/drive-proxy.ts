@@ -1,6 +1,6 @@
 // Vercel Function: relays one Google Drive request. For devices whose network (a company proxy or web filter) blocks googleapis.com but lets
 // this app's own domain through: the app sends the request here and Google is called from the server. Only Drive v3 on www.googleapis.com is
-// reachable, the caller must be a signed-in LOOPVX user, and the Google token travels along in X-Drive-Token (nothing is stored here).
+// reachable, the caller must be a signed-in SAMPLEVX user, and the Google token travels along in X-Drive-Token (nothing is stored here).
 // The answer is always HTTP 200 with Google's status in X-Drive-Status, so a 308 (resumable upload) or a 4xx reaches the app unchanged.
 // Vercel limits a request and an answer to 4.5 MB: the app sends and fetches big files in chunks.
 import { authorize, deniedStatus, text } from './_lib/auth';

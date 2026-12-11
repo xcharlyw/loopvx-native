@@ -88,7 +88,7 @@ export function ExportPanel() {
 
       <Section title="Für Ableton Live">
         <Txt style={[s.note, { marginTop: 0, marginBottom: 10 }]}>
-          Das ganze Arrangement (unabhängig vom Loop) als Live-12-Projektordner in einer ZIP: ein fertiges Live-Set (.als) mit Spuren, Clips, MIDI-Noten, Tempo, Markern, Lautstärken, Pan und Sends. Die Audiospuren kommen ohne LOOPVX-Effekte, damit du deine Ableton-Plugins davorsetzt; die MIDI-Spuren (Sequencer und Arpeggiator schon eingerechnet) haben noch keinen Synth. Dazu ein Referenz-Mixdown und „Projekt-Info.txt“ mit dem passenden Live-Gerät für jeden Effekt. „In Google Drive“ legt den Projektordner unter LOOPVX/Ableton ab: mit Google Drive für Desktop ist er gleich auf dem Mac, und die LOOPVX Bridge öffnet ihn in Live (Seite „Projekte“).
+          Das ganze Arrangement (unabhängig vom Loop) als Live-12-Projektordner in einer ZIP: ein fertiges Live-Set (.als) mit Spuren, Clips, MIDI-Noten, Tempo, Markern, Lautstärken, Pan und Sends. Die Audiospuren kommen ohne SAMPLEVX-Effekte, damit du deine Ableton-Plugins davorsetzt; die MIDI-Spuren (Sequencer und Arpeggiator schon eingerechnet) haben noch keinen Synth. Dazu ein Referenz-Mixdown und „Projekt-Info.txt“ mit dem passenden Live-Gerät für jeden Effekt. „In Google Drive“ legt den Projektordner unter LOOPVX/Ableton ab: mit Google Drive für Desktop ist er gleich auf dem Mac, und die LOOPVX Bridge öffnet ihn in Live (Seite „Projekte“).
         </Txt>
         <View style={s.row}>
           <Btn disabled={busy || !project.tracks.some((t) => t.clips.length)} onPress={() => void run(exportForAbleton)}>

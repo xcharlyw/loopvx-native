@@ -39,9 +39,9 @@ function Rings() {
   );
 }
 
-const POINTS = ['Anmeldung nur für dein LOOPVX-Konto, ohne Zugriff auf dein ganzes Drive', 'Danach „Google Drive verbinden“: nur der Ordner LOOPVX', 'Projekte und Samples sind dann auf Handy und PC gleich'];
+const POINTS = ['Anmeldung nur für dein SAMPLEVX-Konto, ohne Zugriff auf dein ganzes Drive', 'Danach „Google Drive verbinden“: nur der Ordner LOOPVX', 'Projekte und Samples sind dann auf Handy und PC gleich'];
 
-/** The app opens once the Google account is signed in. Drive is a second step and only sees the LOOPVX folder. */
+/** The app opens once the Google account is signed in. Drive is a second step and only sees the SAMPLEVX folder. */
 export function SignInGate({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -63,11 +63,11 @@ export function SignInGate({ onDone }: { onDone: () => void }) {
         <Rings />
         <View style={s.mark}>
           <Txt style={s.markText}>
-            L<Txt style={[s.markText, { color: C.accent }]}>X</Txt>
+            S<Txt style={[s.markText, { color: C.accent }]}>X</Txt>
           </Txt>
         </View>
         <Txt style={s.logo}>
-          LOOP<Txt style={[s.logo, { color: C.accent }]}>VX</Txt>
+          SAMPLE<Txt style={[s.logo, { color: C.accent }]}>VX</Txt>
         </Txt>
         <Txt style={s.tag}>Dein Studio für hartes Techno, klein genug für die Hosentasche.</Txt>
       </View>

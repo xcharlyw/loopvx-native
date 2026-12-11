@@ -44,7 +44,7 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
-          xcodebuild -workspace LOOPVX.xcworkspace -scheme LOOPVX -configuration Debug \
+          xcodebuild -workspace SAMPLEVX.xcworkspace -scheme SAMPLEVX -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee build.log | grep -E "error:|warning: .*LoopvxMidi|BUILD (SUCCEEDED|FAILED)|\*\* " || true
           grep -q "BUILD SUCCEEDED" build.log

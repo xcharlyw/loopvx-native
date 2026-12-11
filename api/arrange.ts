@@ -1,5 +1,5 @@
 // Vercel Function: turns a text ("dark 160 BPM banger, long break, no pad") into an arrangement plan with Gemini.
-// The key (GEMINI_API_KEY) stays on the server; callers must be signed-in LOOPVX users (see _lib/auth.ts).
+// The key (GEMINI_API_KEY) stays on the server; callers must be signed-in SAMPLEVX users (see _lib/auth.ts).
 // The model only answers JSON; the app checks every field (src/lib/arrangePlan.ts) and builds the clips itself.
 import { authorize, deniedStatus, text } from './_lib/auth';
 

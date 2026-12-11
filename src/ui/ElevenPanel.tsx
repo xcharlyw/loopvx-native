@@ -49,7 +49,7 @@ export function ElevenPanel() {
     <Sheet title="ElevenLabs-Account">
       <Section title="Dein Key">
         <Txt style={s.note}>
-          AI Vocals und Stimmen klonen laufen über dein eigenes ElevenLabs-Konto (Stems trennen nur, wenn LOOPVX dafür nicht Demucs nutzt): Die Credits werden bei dir abgebucht, nicht bei jemand anderem.
+          AI Vocals und Stimmen klonen laufen über dein eigenes ElevenLabs-Konto (Stems trennen nur, wenn SAMPLEVX dafür nicht Demucs nutzt): Die Credits werden bei dir abgebucht, nicht bei jemand anderem.
         </Txt>
         {stored ? (
           <>

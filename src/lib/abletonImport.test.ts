@@ -3,7 +3,7 @@ import { clipNotes, liveHex, projectFromAbleton } from './abletonImport';
 
 const sample = (id: string, name: string): Sample => ({ id, name, category: 'kick', addedAt: 0 });
 
-describe('Live arrangement → LOOPVX project', () => {
+describe('Live arrangement → SAMPLEVX project', () => {
   const set = {
     name: 'Afterglow',
     tempo: 155,

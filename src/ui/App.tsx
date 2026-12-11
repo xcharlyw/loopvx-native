@@ -375,7 +375,7 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
       // Signed in without a Drive grant: the connect step is the next thing to do. A deep link below still wins.
       if (s && !(await driveLinked())) setState({ panel: 'settings' });
       else if (s) hintOldDriveScopes();
-      // "?open=songtext" (the Ableton Bridge's "Stil trainieren in der LOOPVX-App") opens that tool once
+      // "?open=songtext" (the Ableton Bridge's "Stil trainieren in der SAMPLEVX-App") opens that tool once
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         const target = targetFromSearch(window.location.search);
         if (target) {

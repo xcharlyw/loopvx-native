@@ -30,4 +30,4 @@ export function googleHasOldScopes(scopes: string | undefined): boolean {
 
 /** Shown in Einstellungen (and once as a toast) while the stored token still has an old scope. */
 export const DRIVE_RECONNECT_HINT =
-  'Dein Google-Konto ist noch mit dem alten Lesezugriff auf das ganze Drive verbunden. „Google Drive neu verbinden“ hebt diesen Zugriff auf und fragt danach nur noch den Ordner LOOPVX ab. Bleibt der alte Eintrag in den Google-Einstellungen stehen, entferne LOOPVX unter https://myaccount.google.com/permissions und verbinde danach noch einmal.';
+  'Dein Google-Konto ist noch mit dem alten Lesezugriff auf das ganze Drive verbunden. „Google Drive neu verbinden“ hebt diesen Zugriff auf und fragt danach nur noch den Ordner LOOPVX ab. Bleibt der alte Eintrag in den Google-Einstellungen stehen, entferne SAMPLEVX unter https://myaccount.google.com/permissions und verbinde danach noch einmal.';

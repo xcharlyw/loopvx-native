@@ -1,7 +1,7 @@
 // Vercel Function: the app's "brain" listens to one of the user's own favourite tunes (an excerpt as a small mono WAV, multipart
 // field "file", see src/lib/styleRun.ts) and describes its style with Gemini's audio understanding: genre, tempo, key, kick, the lead's
 // rhythm and contour, groove, vocal delivery, structure. Only a description comes back (checked in src/lib/styleProfile.ts); nothing is
-// stored on the server. Callers must be signed-in LOOPVX users.
+// stored on the server. Callers must be signed-in SAMPLEVX users.
 import { DEFAULT_MODEL, FALLBACK_MODEL, extractJson, googleMessage } from './arrange';
 import { authorize, deniedStatus, text } from './_lib/auth';
 

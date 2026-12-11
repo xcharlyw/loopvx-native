@@ -51,7 +51,7 @@ export default function RootLayout() {
       {/* Web only: on a phone Head shows a "handoff origin" alert. */}
       {Platform.OS === 'web' ? (
         <Head>
-          <title>LOOPVX</title>
+          <title>SAMPLEVX</title>
         </Head>
       ) : null}
       <Stack screenOptions={{ headerShown: false }} />

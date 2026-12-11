@@ -31,11 +31,11 @@ export interface HeaderTab {
 }
 
 /**
- * The plugin's top bar, after Serum 2: the LOOPVX mark with the instrument's name, the page tabs (an LED lights over the open one), the
+ * The plugin's top bar, after Serum 2: the SAMPLEVX mark with the instrument's name, the page tabs (an LED lights over the open one), the
  * preset display (‹ › step, the name opens the browser, the live oscilloscope behind it), a play button to hear the sound, and the main level.
  */
 export function Header({ track, synth, name, sub, onStep, browsable, onLevel, onTitle, onPlay, tabs, tab, onTab }: { track: Track; synth: SynthSettings; name: string; sub: string; onStep?: (dir: 1 | -1) => void; browsable?: ReactNode; onLevel: (db: number) => void; onTitle?: () => void; onPlay?: () => void; tabs?: HeaderTab[]; tab?: string; onTab?: (id: string) => void }) {
-  // Narrow (a phone): no LOOPVX mark, the preset display, play and level share one line, the tabs go under it.
+  // Narrow (a phone): no SAMPLEVX mark, the preset display, play and level share one line, the tabs go under it.
   const [width, setWidth] = useState(600);
   const [lcd, setLcd] = useState({ w: 0, h: 46 });
   const narrow = width < 620;
@@ -88,7 +88,7 @@ export function Header({ track, synth, name, sub, onStep, browsable, onLevel, on
                 <Path d="M6,18 C10,6 14,6 18,18 S26,30 30,18" fill="none" stroke={C.accent} strokeWidth={2.8} strokeLinecap="round" />
               </Svg>
               <View>
-                <Txt style={h.logo}>LOOPVX</Txt>
+                <Txt style={h.logo}>SAMPLEVX</Txt>
                 <Txt style={h.kind}>{INSTRUMENT_KINDS.find((k) => k.kind === instrumentKind(synth.wave))?.title.toUpperCase()}</Txt>
               </View>
             </View>

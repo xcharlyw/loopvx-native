@@ -76,7 +76,7 @@ function InfoField({ label, field, value, placeholder, readOnly }: { label: stri
 }
 
 /**
- * SESSION NOTES (Karl: "a note taking feature in LOOPVX, and an extra Max for Live plugin"): a production checklist, five categories
+ * SESSION NOTES (Karl: "a note taking feature in SAMPLEVX, and an extra Max for Live plugin"): a production checklist, five categories
  * (DRUMS, BASS, SYNTHS, VOCALS, FX) of eight rows, saved with the project. Wide screens show the five columns side by side, a phone one
  * category at a time. The Max for Live device "LOOPVX Session Notes" has the same layout inside Live.
  */

@@ -1,20 +1,20 @@
 {
   "expo": {
-    "name": "LOOPVX",
-    "slug": "loopvx-native",
+    "name": "SAMPLEVX",
+    "slug": "samplevx-native",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "loopvxnative",
+    "scheme": "samplevxnative",
     "userInterfaceStyle": "dark",
     "ios": {
       "icon": "./assets/images/icon.png",
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "LOOPVX nimmt mit dem Mikrofon auf, wenn du auf „Aufnehmen“ tippst, und überträgt deine Stimme in Video-Calls.",
-        "NSBluetoothAlwaysUsageDescription": "LOOPVX verbindet sich per Bluetooth mit MIDI-Geräten (z. B. einem Synthesizer), wenn du unter MIDI „Bluetooth-Gerät verbinden“ wählst.",
+        "NSMicrophoneUsageDescription": "SAMPLEVX nimmt mit dem Mikrofon auf, wenn du auf „Aufnehmen“ tippst, und überträgt deine Stimme in Video-Calls.",
+        "NSBluetoothAlwaysUsageDescription": "SAMPLEVX verbindet sich per Bluetooth mit MIDI-Geräten (z. B. einem Synthesizer), wenn du unter MIDI „Bluetooth-Gerät verbinden“ wählst.",
         "ITSAppUsesNonExemptEncryption": false
       },
-      "bundleIdentifier": "com.loopvx.app",
+      "bundleIdentifier": "com.samplevx.app",
       "supportsTablet": true
     },
     "android": {
@@ -28,7 +28,7 @@
       "permissions": [
         "android.permission.RECORD_AUDIO"
       ],
-      "package": "com.loopvx.app"
+      "package": "com.samplevx.app"
     },
     "web": {
       "output": "static",
@@ -48,7 +48,7 @@
         "react-native-audio-api",
         {
           "iosBackgroundMode": true,
-          "iosMicrophonePermission": "LOOPVX nimmt mit dem Mikrofon auf, wenn du auf „Aufnehmen“ tippst, und überträgt deine Stimme in Video-Calls.",
+          "iosMicrophonePermission": "SAMPLEVX nimmt mit dem Mikrofon auf, wenn du auf „Aufnehmen“ tippst, und überträgt deine Stimme in Video-Calls.",
           "androidPermissions": [
             "android.permission.RECORD_AUDIO",
             "android.permission.MODIFY_AUDIO_SETTINGS",
@@ -64,8 +64,8 @@
       [
         "@config-plugins/react-native-webrtc",
         {
-          "cameraPermission": "LOOPVX nutzt die Kamera für Video-Calls mit deinen Freunden im Chat.",
-          "microphonePermission": "LOOPVX nimmt mit dem Mikrofon auf, wenn du auf „Aufnehmen“ tippst, und überträgt deine Stimme in Video-Calls."
+          "cameraPermission": "SAMPLEVX nutzt die Kamera für Video-Calls mit deinen Freunden im Chat.",
+          "microphonePermission": "SAMPLEVX nimmt mit dem Mikrofon auf, wenn du auf „Aufnehmen“ tippst, und überträgt deine Stimme in Video-Calls."
         }
       ]
     ],

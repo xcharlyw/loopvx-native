@@ -2,13 +2,13 @@ import { deviceParams, ECHO_BEATS } from '../../audio/devices';
 import type { Device, DeviceType, SynthSettings } from '../../types';
 import { ALS_DEVICE_AUTOFILTER, ALS_DEVICE_COMPRESSOR, ALS_DEVICE_ECHO, ALS_DEVICE_EQ8, ALS_DEVICE_REVERB, ALS_DEVICE_SATURATOR, ALS_DEVICE_SIMPLER, ALS_DEVICE_UTILITY } from './deviceTemplates';
 
-// LOOPVX devices as real Live 12 devices for the Ableton export (#14). Every device is a template cut from a real Live 12.3.7
-// set (`deviceTemplates.ts`), so Live gets its own XML; here only the knobs are set (`setParam`) from the LOOPVX values
+// SAMPLEVX devices as real Live 12 devices for the Ableton export (#14). Every device is a template cut from a real Live 12.3.7
+// set (`deviceTemplates.ts`), so Live gets its own XML; here only the knobs are set (`setParam`) from the SAMPLEVX values
 // (`deviceParams` fills defaults and clamps). Values are clamped to the ranges Live's own file gives each parameter.
 // What has no Live device here (Transient, Kickstart, ShaperBox, Chorus, Limiter, Meter, Splice) is not written: `liveChain`
 // returns it as "skipped" and the info file names it.
 
-/** The Live device each LOOPVX device becomes in the set (the others only appear in Projekt-Info.txt). */
+/** The Live device each SAMPLEVX device becomes in the set (the others only appear in Projekt-Info.txt). */
 export const TRANSLATED: Partial<Record<DeviceType, string>> = {
   eq: 'EQ Eight',
   comp: 'Compressor',
@@ -139,7 +139,7 @@ function echoXml(p: Record<string, number>, id: number, on: boolean, bpm: number
 }
 
 function reverbXml(p: Record<string, number>, id: number, on: boolean): string {
-  // LOOPVX filters the reverb between a low cut and a high cut; Live's input filter is a band (centre and width in octaves)
+  // SAMPLEVX filters the reverb between a low cut and a high cut; Live's input filter is a band (centre and width in octaves)
   const lo = clamp(p.lowcut, 20, 18000);
   const hi = clamp(Math.max(p.damp, lo * 1.5), 50, 20000);
   return setAll(fillDevice(ALS_DEVICE_REVERB, id, on), [
@@ -155,7 +155,7 @@ function reverbXml(p: Record<string, number>, id: number, on: boolean): string {
 
 function filterXml(p: Record<string, number>, id: number, on: boolean): string {
   return setAll(fillDevice(ALS_DEVICE_AUTOFILTER, id, on), [
-    // Auto Filter's types begin Lowpass, Highpass, Bandpass, like LOOPVX's
+    // Auto Filter's types begin Lowpass, Highpass, Bandpass, like SAMPLEVX's
     [['Filter_Type'], clamp(Math.round(p.type), 0, 2)],
     [['Filter_Frequency'], clamp(p.cutoff, 20, 19999)],
     [['Filter_Resonance'], clamp(p.res / 24, 0, 1)],
@@ -175,7 +175,7 @@ function utilityXml(p: Record<string, number>, id: number, on: boolean): string 
   ]);
 }
 
-/** One LOOPVX device as Live XML, or null when Live has no device for it here. `id` must be unique in its chain. */
+/** One SAMPLEVX device as Live XML, or null when Live has no device for it here. `id` must be unique in its chain. */
 export function liveDeviceXml(device: Device, id: number, bpm: number): string | null {
   const p = deviceParams(device);
   const on = device.on !== false;
@@ -228,7 +228,7 @@ export interface SimplerFile {
 
 const SIMPLER_FILTER_TYPE = { lowpass: 0, highpass: 1, bandpass: 2 } as const;
 
-/** The LOOPVX sampler as Live's Simpler with its sample: root note, tune, level, one-shot or note length, envelope and filter. */
+/** The SAMPLEVX sampler as Live's Simpler with its sample: root note, tune, level, one-shot or note length, envelope and filter. */
 export function simplerXml(file: SimplerFile, synth: SynthSettings, id = 0): string {
   const cents = Math.round(synth.tune ?? 0);
   const semis = clamp(Math.round(cents / 100), -48, 48);

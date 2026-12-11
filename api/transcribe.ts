@@ -1,5 +1,5 @@
 // Vercel Function: turns sung or rapped vocals into text (lyrics) with Gemini's audio understanding.
-// The audio comes as a small mono WAV (see src/lib/transcribe.ts), multipart field "file"; callers must be signed-in LOOPVX users.
+// The audio comes as a small mono WAV (see src/lib/transcribe.ts), multipart field "file"; callers must be signed-in SAMPLEVX users.
 import { DEFAULT_MODEL, FALLBACK_MODEL, extractJson, googleMessage } from './arrange';
 import { authorize, deniedStatus, text } from './_lib/auth';
 

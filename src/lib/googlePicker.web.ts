@@ -105,7 +105,7 @@ export async function pickWithGooglePicker(accessToken: string, appId: string): 
       .setAppId(appId)
       .enableFeature(picker.Feature.MULTISELECT_ENABLED)
       .addView(view)
-      .setTitle('LOOPVX')
+      .setTitle('SAMPLEVX')
       .setCallback((data) => {
         if (data.action === picker.Action.CANCEL) finish([]);
         if (data.action === picker.Action.PICKED) {

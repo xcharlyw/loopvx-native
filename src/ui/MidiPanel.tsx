@@ -35,7 +35,7 @@ export function MidiPanel() {
           <Txt style={s.note}>
             {native
               ? 'Diese App-Version hat kein MIDI-Modul. Es ist im iPhone-Build enthalten (nicht in Expo Go).'
-              : 'Dieser Browser kann kein Web MIDI. Es geht in Chrome, Edge oder Opera am PC und auf Android. Safari und jeder Browser auf dem iPhone können es nicht (Apple erlaubt es dort nicht): am iPhone geht MIDI nur in der installierten LOOPVX-App.'}
+              : 'Dieser Browser kann kein Web MIDI. Es geht in Chrome, Edge oder Opera am PC und auf Android. Safari und jeder Browser auf dem iPhone können es nicht (Apple erlaubt es dort nicht): am iPhone geht MIDI nur in der installierten SAMPLEVX-App.'}
           </Txt>
         </Section>
       ) : (

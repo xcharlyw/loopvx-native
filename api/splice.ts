@@ -1,6 +1,6 @@
-// Vercel Function: LOOPVX's connection to Splice (search the catalog, download sounds into the library).
+// Vercel Function: SAMPLEVX's connection to Splice (search the catalog, download sounds into the library).
 // One POST endpoint with an `action`; see api/_lib/splice.ts for what happens behind each one. The caller must be
-// signed in to LOOPVX (and on ALLOWED_EMAILS); the user's Splice tokens come with each request from their device.
+// signed in to SAMPLEVX (and on ALLOWED_EMAILS); the user's Splice tokens come with each request from their device.
 import { authorize, deniedStatus, text } from './_lib/auth';
 import { SpliceError, allowedDownloadHost, callTool, exchangeCode, extractDownloadUrl, refreshTokens, startLogin } from './_lib/splice';
 

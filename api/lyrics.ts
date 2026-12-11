@@ -1,5 +1,5 @@
 // Vercel Function: endless lyric / hook ideas for AI vocals with Gemini.
-// The key (GEMINI_API_KEY) stays on the server; callers must be signed-in LOOPVX users (see _lib/auth.ts).
+// The key (GEMINI_API_KEY) stays on the server; callers must be signed-in SAMPLEVX users (see _lib/auth.ts).
 import { DEFAULT_MODEL, FALLBACK_MODEL, extractJson, googleMessage } from './arrange';
 import { authorize, deniedStatus, text } from './_lib/auth';
 import { rhymeScheme, rhymeScore } from './_lib/rhyme';

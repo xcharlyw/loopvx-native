@@ -6,7 +6,7 @@ import { withInstrumentKind } from '../audio/presets';
 import { C, RULER_H, font, layout, mono } from '../constants/theme';
 import { engine } from '../audio/engine';
 import { clipFades, cursorGrid, dbToGain, projectEndBars, snapBars } from '../audio/timing';
-import { loadSampleIntoSampler, loopSelection, placeSample, setCursor } from '../lib/actions';
+import { createMidiClipOnTrack, loadSampleIntoSampler, loopSelection, placeSample, setCursor } from '../lib/actions';
 import { applyGroupEdit, clipsInRange, groupEdit } from '../lib/clipgroup';
 import { addMarker } from '../lib/markers';
 import { insertionY, reorderTarget } from '../lib/trackReorder';
@@ -28,6 +28,7 @@ import { useDrag, web, type DragPhase, type DragPoint } from './drag';
 import { cancelSampleDrag, endSampleDrag, overDropTarget, startSampleDrag, useDropTarget } from './dnd';
 import { addDeviceFrom, loadSound } from '../lib/browserActions';
 import { Waveform } from './Waveform';
+import { openBrowserAt } from './commands';
 
 const ADD_ROW_H = 44;
 const MARKER_H = 20;
@@ -90,6 +91,20 @@ function addTrackAndSelect(make: (p: Project) => Track) {
     { reschedule: false },
   );
   if (id) setState({ selectedTrackId: id, selectedClipId: null });
+}
+
+/** "MIDI-Clip einfügen" from the empty hint: a MIDI track (the selected one, the first one, else a new one) gets a 4-bar clip at the playhead. */
+function insertMidiClipAnywhere() {
+  const { project, selectedTrackId } = getState();
+  const midi = (t: Track | undefined) => (t && trackKind(t) === 'midi' ? t : undefined);
+  const target = midi(project.tracks.find((t) => t.id === selectedTrackId)) ?? project.tracks.find((t) => trackKind(t) === 'midi');
+  if (target) {
+    createMidiClipOnTrack(target.id);
+    return;
+  }
+  addTrackAndSelect((p) => (FEATURES.synths ? createMidiTrack(p.sceneCount) : withInstrumentKind(createMidiTrack(p.sceneCount), 'sample')));
+  const id = getState().selectedTrackId;
+  if (id) createMidiClipOnTrack(id);
 }
 
 /** The empty project's hint sits in the middle of the visible lanes (the timeline itself is far wider than the screen). */
@@ -624,11 +639,18 @@ export function ArrangeView() {
               ))}
               {collabLive && <CollabCursors cursors={cursors} tracks={project.tracks} heights={blockHeights} rowH={rowH} zoom={zoom} />}
               {isEmpty && (
-                <View pointerEvents="none" style={[s.emptyHint, { left: Math.max(12, (viewportW - headerW - EMPTY_HINT_W) / 2), top: Math.max(project.tracks.length * rowH + ADD_ROW_H + 16, 0.45 * (bodyH + RULER_H) - RULER_H - 42) }]}>
+                <View pointerEvents="box-none" style={[s.emptyHint, { left: Math.max(12, (viewportW - headerW - EMPTY_HINT_W) / 2), top: Math.max(project.tracks.length * rowH + ADD_ROW_H + 16, 0.45 * (bodyH + RULER_H) - RULER_H - 42) }]}>
                   <Txt style={s.emptyText}>
-                    Öffne die <Txt style={[s.emptyText, font(700)]}>Library</Txt>, verbinde deinen Drive-Ordner und tippe auf ein Sample.
-                    {'\n'}Es landet automatisch auf der passenden Spur: Kick, Top, Synth oder Vocals.
+                    Starte mit den eingebauten <Txt style={[s.emptyText, font(700)]}>Drums</Txt> oder einem MIDI-Clip, oder tippe in der <Txt style={[s.emptyText, font(700)]}>Library</Txt> auf ein Sample.
                   </Txt>
+                  <View style={s.emptyCtas}>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Drums öffnen" onPress={() => openBrowserAt('drums')} style={[s.emptyBtn, s.emptyBtnPrimary]}>
+                      <Txt style={[font(700), { color: C.bg }]}>Drums öffnen</Txt>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" accessibilityLabel="MIDI-Clip einfügen" onPress={insertMidiClipAnywhere} style={s.emptyBtn}>
+                      <Txt style={font(700)}>MIDI-Clip einfügen</Txt>
+                    </Pressable>
+                  </View>
                 </View>
               )}
             </View>
@@ -954,5 +976,8 @@ const s = StyleSheet.create({
   playheadClip: { position: 'absolute', top: 0, bottom: 0, right: 0, overflow: 'hidden', zIndex: 2 },
   playhead: { position: 'absolute', top: 0, bottom: 0, width: 2, backgroundColor: C.accent },
   emptyHint: { position: 'absolute', width: EMPTY_HINT_W },
+  emptyCtas: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 12 },
+  emptyBtn: { borderWidth: 1, borderColor: C.line, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },
+  emptyBtnPrimary: { backgroundColor: C.accent, borderColor: C.accent },
   emptyText: { color: C.dim, textAlign: 'center', lineHeight: 21 },
 });

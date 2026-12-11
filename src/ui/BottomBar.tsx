@@ -161,7 +161,7 @@ function DeskNavItem({ item, wide }: { item: { tab: Tab; label: string; caption:
       style={(st) => [s.dNavItem, create && s.dNavCreate, item.on && !create && s.dOn, create && item.on && s.dNavCreateOn, (st as { hovered?: boolean }).hovered && !item.on && !create && s.dHover, st.pressed && s.dPressed]}
     >
       <View>
-        {item.icon(color, create ? 22 : 19)}
+        {item.icon(color, create ? 26 : 19)}
         {item.badge > 0 && (
           <View style={s.navBadge}>
             <Txt style={s.navBadgeText}>{item.badge > 9 ? '9+' : item.badge}</Txt>
@@ -293,7 +293,11 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
     // The open page's own tab again goes back to Studio (Create closes its sheet).
     if (tab === activeTab && tab !== 'arrange') applyTab('arrange');
     else applyTab(tab);
+    // Studio also closes the wide screen's browser column; a tab press replaces whatever else was open.
+    if (tab === 'arrange' && !small && getState().browserOpen) setState({ browserOpen: false });
   };
+  // Exactly one button is lit: an open panel wins, then the browser column (Library), else Studio.
+  const litTab: Tab = activeTab !== 'arrange' ? activeTab : !small && browserOpen ? 'library' : 'arrange';
   const tabIcon = (tab: Tab) => (c: string, z: number) => {
     switch (tab) {
       case 'arrange':
@@ -313,10 +317,15 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
     label: TAB_LABEL[tab],
     caption: TAB_CAPTION[tab],
     // On a wide screen the Library is the browser column, not a panel: it is lit while the column is open.
-    on: tab === 'library' && !small ? browserOpen || activeTab === 'library' : activeTab === tab,
+    on: litTab === tab,
     badge: tab === 'community' ? unread : 0,
     icon: tabIcon(tab),
-    press: () => (tab === 'library' && !small ? toggleBrowser() : choose(tab)),
+    press: () => {
+      if (tab !== 'library' || small) return choose(tab);
+      // Wide screen: the Library is the browser column; from another panel it opens at once (one tap), a second tap closes it.
+      if (activeTab !== 'arrange') setState({ panel: 'none', browserOpen: true });
+      else toggleBrowser();
+    },
   }));
   // Swipe across the bar like on iOS' tab bar: the item under the finger lights up, lifting the finger opens it.
   const pillRef = useRef<View>(null);
@@ -391,34 +400,38 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   return (
     <HintCtx.Provider value={setHint}>
       <View style={[s.desk, { paddingBottom: 7 + insets.bottom }]}>
+        <View style={s.dSide}>
+          <Seg>{mixer}</Seg>
+          <Seg>
+            {arrBtn}
+            {FEATURES.session && sesBtn}
+          </Seg>
+          <Seg>
+            {undoBtn}
+            {redoBtn}
+          </Seg>
+          {arrange && <Seg>{modes}</Seg>}
+          {clipTools.length > 0 && <Seg>{clipTools}</Seg>}
+          {trackTools.length > 0 && <Seg>{trackTools}</Seg>}
+        </View>
         <View style={s.dNav} accessibilityRole="tablist">
           {navItems.map((it) => (
             <DeskNavItem key={it.tab} item={it} wide={wide} />
           ))}
         </View>
-        <Seg>{mixer}</Seg>
-        <Seg>
-          {arrBtn}
-          {FEATURES.session && sesBtn}
-        </Seg>
-        <Seg>
-          {undoBtn}
-          {redoBtn}
-        </Seg>
-        {arrange && <Seg>{modes}</Seg>}
-        {clipTools.length > 0 && <Seg>{clipTools}</Seg>}
-        {trackTools.length > 0 && <Seg>{trackTools}</Seg>}
-        <View style={s.status}>
-          <Txt numberOfLines={1} style={[s.statusText, hint !== null && { color: C.text }]}>
-            {hint ?? selection}
-          </Txt>
+        <View style={[s.dSide, s.dSideEnd]}>
+          <View style={s.status}>
+            <Txt numberOfLines={1} style={[s.statusText, hint !== null && { color: C.text }]}>
+              {hint ?? selection}
+            </Txt>
+          </View>
+          {arrange && (
+            <Seg>
+              {zoomOut}
+              {zoomIn}
+            </Seg>
+          )}
         </View>
-        {arrange && (
-          <Seg>
-            {zoomOut}
-            {zoomIn}
-          </Seg>
-        )}
       </View>
     </HintCtx.Provider>
   );
@@ -462,9 +475,11 @@ const s = StyleSheet.create({
     backgroundColor: '#141417',
     zIndex: 5,
   },
+  dSide: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8, overflow: 'hidden' },
+  dSideEnd: { justifyContent: 'flex-end' },
   dNav: { flexDirection: 'row', alignItems: 'center', gap: 4, padding: 1, borderRadius: 8, backgroundColor: '#0a0a0c', borderWidth: 1, borderColor: C.line },
   dNavItem: { minWidth: 44, height: 44, paddingHorizontal: 10, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', borderRadius: 6, backgroundColor: '#232328' },
-  dNavCreate: { minWidth: 56, height: 44, backgroundColor: C.accent },
+  dNavCreate: { minWidth: 64, height: 52, marginTop: -8, borderRadius: 10, backgroundColor: C.accent },
   dNavCreateOn: { borderWidth: 2, borderColor: '#fff' },
   seg: { flexDirection: 'row', gap: 1, padding: 1, borderRadius: 6, backgroundColor: '#0a0a0c', borderWidth: 1, borderColor: C.line },
   dTool: { minWidth: 40, height: 34, paddingHorizontal: 10, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', borderRadius: 4, backgroundColor: '#232328' },

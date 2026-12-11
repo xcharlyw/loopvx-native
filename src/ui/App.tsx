@@ -46,7 +46,7 @@ import { PluginPanel } from './PluginPanel';
 import { MidiPanel } from './MidiPanel';
 import { bootMidi, setRemoteRunner } from '../lib/midiControl';
 import type { Panel } from '../lib/store';
-import { NATIVE_TABS, PAGE_TABS, TAB_BAR_EXTRA, type Tab } from '../lib/nativeTabs';
+import { NATIVE_TABS, PAGE_TABS, TABS, TAB_BAR_EXTRA, type Tab } from '../lib/nativeTabs';
 import { BarInsetContext, useAppDims, useSmall } from './hooks';
 import { browserWidth, clampScale, fullHeight, placementFor } from './sheetLayout';
 import { useDrag, web } from './drag';
@@ -152,6 +152,8 @@ export function Shell({ page }: { page?: Tab } = {}) {
   });
   const layout = placementFor(panel, sheetSize, { width: width - browserW, height }, menuBar, sheetScale);
   const docked = open && layout.docked;
+  // A tab panel's sheet and backdrop stop above the in-app tab bar, so the next tab opens with one tap instead of the backdrop eating it.
+  const barClear = !NATIVE_TABS && (TABS as string[]).includes(panel) ? bottomH : 0;
   // The handle on a docked sheet's top edge: drag up or down to make it as tall as you need (kept as a fraction of its full height).
   const dragStart = useRef(0);
   const fullH = fullHeight(panel, { height }, menuBar);
@@ -226,7 +228,7 @@ export function Shell({ page }: { page?: Tab } = {}) {
       )}
 
       {open && (
-        <View style={[s.overlay, docked ? { left: layout.detail ? browserW : 0, right: 0, bottom: bottomH, height: layout.height } : { top: menuBar ? MENU_BAR_H : 0, left: 0, right: 0, bottom: 0 }]} pointerEvents="box-none">
+        <View style={[s.overlay, docked ? { left: layout.detail ? browserW : 0, right: 0, bottom: bottomH, height: layout.height } : { top: menuBar ? MENU_BAR_H : 0, left: 0, right: 0, bottom: barClear }]} pointerEvents="box-none">
           <View style={docked ? s.dockRow : layout.center ? s.centerRow : s.modalRow} pointerEvents="box-none">
             {!docked && !layout.modeless && <Pressable style={layout.center ? s.backdropFill : s.backdrop} onPress={close} />}
             {(docked && !layout.detail) || layout.modeless ? <View style={{ flex: 1 }} pointerEvents="none" /> : null}

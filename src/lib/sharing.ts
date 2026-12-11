@@ -249,6 +249,12 @@ export function shareAudioError(name: string, error: unknown): string {
   return `„${name}“ konnte gerade nicht gelesen werden. Bitte später erneut versuchen.`;
 }
 
+/** The profiles table lacks the genre / bio columns (supabase/profiles-genre-bio.sql was never run). */
+export function isMissingProfileColumn(message: string | null | undefined): boolean {
+  const raw = typeof message === 'string' ? message : '';
+  return /profiles\.(genre|bio)\b.*does not exist|column .*\b(genre|bio)\b.*(does not exist|schema cache)|could not find the '(genre|bio)' column/i.test(raw);
+}
+
 /** Turn database / storage error text into a message for the user. `status` is the HTTP status when the caller has it. */
 export function socialErrorMessage(message: string | null | undefined, status?: number): string {
   // A gateway error (Supabase down, a proxy page) can come back without a message.
@@ -260,6 +266,9 @@ export function socialErrorMessage(message: string | null | undefined, status?: 
     if (status === 404 || status === 410) return 'Existiert nicht mehr';
     if (status === 401) return 'Bitte zuerst anmelden';
     return 'Community gerade nicht erreichbar, bitte später nochmal versuchen';
+  }
+  if (isMissingProfileColumn(raw)) {
+    return 'Profil-Felder Genre/Bio fehlen in der Datenbank: supabase/profiles-genre-bio.sql im Supabase SQL-Editor ausführen';
   }
   if (raw.includes('not_friends')) return 'Ihr müsst euch gegenseitig folgen, um das zu tun';
   if (raw.includes('room_full')) return `Ein Collab-Raum hat maximal ${MAX_ROOM_MEMBERS} Leute`;

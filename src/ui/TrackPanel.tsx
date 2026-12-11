@@ -65,7 +65,7 @@ export function TrackPanel() {
   };
 
   const remove = async () => {
-    await deleteSelectedTrack(confirmDestructive);
+    await deleteSelectedTrack(confirmDestructive, trackId);
     if (!getState().project.tracks.some((t) => t.id === trackId)) setState({ panel: 'none' });
   };
 

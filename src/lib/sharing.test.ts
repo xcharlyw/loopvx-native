@@ -28,6 +28,7 @@ import {
   roomTitle,
   rowToCommunitySample,
   socialErrorMessage,
+  isMissingProfileColumn,
   sortRooms,
 } from './sharing';
 
@@ -254,5 +255,16 @@ describe('reactions, comments, samples tab (issue #156)', () => {
     expect(inSamplesTab(c)).toBe(false);
     expect(inSamplesTab({ ...c, visibility: 'friends' })).toBe(true);
     expect(inSamplesTab({ ...c, visibility: 'public' })).toBe(true);
+  });
+});
+
+describe('missing profile columns (issue #182)', () => {
+  it('recognises the Postgres / PostgREST wording and words it for the user', () => {
+    expect(isMissingProfileColumn('column profiles.genre does not exist')).toBe(true);
+    expect(isMissingProfileColumn('column profiles.bio does not exist')).toBe(true);
+    expect(isMissingProfileColumn("Could not find the 'genre' column of 'profiles' in the schema cache")).toBe(true);
+    expect(isMissingProfileColumn('duplicate key value violates unique constraint "profiles_handle_key"')).toBe(false);
+    expect(isMissingProfileColumn(undefined)).toBe(false);
+    expect(socialErrorMessage('column profiles.genre does not exist')).toContain('profiles-genre-bio.sql');
   });
 });

@@ -3,7 +3,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { Message, Profile, Room } from '../types';
-import { friendIds, profileName, socialErrorMessage } from './sharing';
+import { friendIds, isMissingProfileColumn, profileName, socialErrorMessage } from './sharing';
 import { getState as getAppState, setState as setAppState, toast } from './store';
 import { PUSH_ENDPOINT } from '../config';
 import { getSession, supabase } from './supabase';
@@ -105,7 +105,21 @@ interface ProfileRow {
   bio?: string | null;
 }
 
-const PROFILE_COLUMNS = 'user_id, handle, display_name, avatar_url, genre, bio';
+const FULL_COLUMNS = 'user_id, handle, display_name, avatar_url, genre, bio';
+const BASIC_COLUMNS = 'user_id, handle, display_name, avatar_url';
+/** Falls to false once the database says genre / bio do not exist (migration not run): profiles still load without them. */
+let hasGenreBio = true;
+const profileColumns = () => (hasGenreBio ? FULL_COLUMNS : BASIC_COLUMNS);
+
+/** Run a profiles query; when it fails only because genre / bio are missing, retry once without them. */
+async function withProfileColumns<T extends { error: { message: string } | null }>(run: (columns: string) => PromiseLike<T>): Promise<T> {
+  const first = await run(profileColumns());
+  if (hasGenreBio && first.error && isMissingProfileColumn(first.error.message)) {
+    hasGenreBio = false;
+    return run(profileColumns());
+  }
+  return first;
+}
 
 const toProfile = (r: ProfileRow): Profile => ({
   userId: r.user_id,
@@ -127,9 +141,9 @@ function cacheProfiles(list: Profile[]) {
 export async function loadProfiles(ids: string[]): Promise<void> {
   const missing = [...new Set(ids)].filter((id) => !state.profiles.has(id));
   if (!missing.length) return;
-  const { data, error } = await client().from('profiles').select(PROFILE_COLUMNS).in('user_id', missing);
+  const { data, error } = await withProfileColumns((c) => client().from('profiles').select(c).in('user_id', missing));
   if (error) fail(error);
-  cacheProfiles(((data ?? []) as ProfileRow[]).map(toProfile));
+  cacheProfiles(((data ?? []) as unknown as ProfileRow[]).map(toProfile));
 }
 
 export function nameOf(id: string): string {
@@ -137,13 +151,20 @@ export function nameOf(id: string): string {
 }
 
 export async function saveProfile(handle: string, displayName: string, genre = '', bio = ''): Promise<void> {
-  const { data, error } = await client()
-    .from('profiles')
-    .upsert({ user_id: me(), handle, display_name: displayName.trim(), genre: genre.trim().slice(0, 40) || null, bio: bio.trim().slice(0, 200) || null })
-    .select(PROFILE_COLUMNS)
-    .single();
+  const { data, error } = await withProfileColumns((c) =>
+    client()
+      .from('profiles')
+      .upsert({
+        user_id: me(),
+        handle,
+        display_name: displayName.trim(),
+        ...(hasGenreBio ? { genre: genre.trim().slice(0, 40) || null, bio: bio.trim().slice(0, 200) || null } : {}),
+      })
+      .select(c)
+      .single(),
+  );
   if (error) fail(error);
-  const profile = toProfile(data as ProfileRow);
+  const profile = toProfile(data as unknown as ProfileRow);
   cacheProfiles([profile]);
   set({ profile });
 }
@@ -151,14 +172,11 @@ export async function saveProfile(handle: string, displayName: string, genre = '
 export async function searchProfiles(query: string): Promise<Profile[]> {
   const q = query.trim().replace(/^@/, '').replace(/[%_,()]/g, ' ').trim();
   if (q.length < 2) return [];
-  const { data, error } = await client()
-    .from('profiles')
-    .select(PROFILE_COLUMNS)
-    .or(`handle.ilike.${q}%,display_name.ilike.%${q}%`)
-    .neq('user_id', me())
-    .limit(20);
+  const { data, error } = await withProfileColumns((c) =>
+    client().from('profiles').select(c).or(`handle.ilike.${q}%,display_name.ilike.%${q}%`).neq('user_id', me()).limit(20),
+  );
   if (error) fail(error);
-  const list = ((data ?? []) as ProfileRow[]).map(toProfile);
+  const list = ((data ?? []) as unknown as ProfileRow[]).map(toProfile);
   cacheProfiles(list);
   return list;
 }
@@ -377,12 +395,12 @@ export async function initSocial(): Promise<void> {
   const id = session.user.id;
   set({ me: id });
   try {
-    const { data, error } = await client().from('profiles').select(PROFILE_COLUMNS).eq('user_id', id).maybeSingle();
+    const { data, error } = await withProfileColumns((c) => client().from('profiles').select(c).eq('user_id', id).maybeSingle());
     if (error) {
       set({ loadError: socialErrorMessage(error.message) });
       fail(error);
     }
-    const profile = data ? toProfile(data as ProfileRow) : null;
+    const profile = data ? toProfile(data as unknown as ProfileRow) : null;
     if (profile) cacheProfiles([profile]);
     set({ profile, loadError: null });
     if (profile) await Promise.all([loadFollows(), loadRooms()]);
@@ -431,18 +449,18 @@ export async function setAvatar(image: { data: Blob | ArrayBuffer; type: string 
   const up = await client().storage.from('avatars').upload(path, image.data, { upsert: true, contentType: image.type });
   if (up.error) fail(up.error);
   const url = `${client().storage.from('avatars').getPublicUrl(path).data.publicUrl}?v=${Date.now()}`;
-  const { data, error } = await client().from('profiles').update({ avatar_url: url }).eq('user_id', id).select(PROFILE_COLUMNS).single();
+  const { data, error } = await withProfileColumns((c) => client().from('profiles').update({ avatar_url: url }).eq('user_id', id).select(c).single());
   if (error) fail(error);
-  const profile = toProfile(data as ProfileRow);
+  const profile = toProfile(data as unknown as ProfileRow);
   cacheProfiles([profile]);
   set({ profile });
 }
 
 export async function removeAvatar(): Promise<void> {
   const id = me();
-  const { data, error } = await client().from('profiles').update({ avatar_url: null }).eq('user_id', id).select(PROFILE_COLUMNS).single();
+  const { data, error } = await withProfileColumns((c) => client().from('profiles').update({ avatar_url: null }).eq('user_id', id).select(c).single());
   if (error) fail(error);
-  const profile = toProfile(data as ProfileRow);
+  const profile = toProfile(data as unknown as ProfileRow);
   cacheProfiles([profile]);
   set({ profile });
 }

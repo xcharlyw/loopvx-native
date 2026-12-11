@@ -123,6 +123,13 @@ export function soundGroups(words: string[], drums: boolean): SoundGroup[] {
     .filter((g) => g.items.length > 0);
 }
 
+/** How many instrument presets a search finds in Drums and in Sounds, so the Samples list can point there (issue #182: "Hat Closed"). */
+export function presetHitCounts(words: string[]): { drums: number; sounds: number } {
+  if (!words.length) return { drums: 0, sounds: 0 };
+  const count = (drums: boolean) => soundGroups(words, drums).reduce((n, g) => n + g.items.length, 0);
+  return { drums: count(true), sounds: FEATURES.synths ? count(false) : 0 };
+}
+
 export interface FxEntry {
   type: DeviceType;
   label: string;

@@ -37,7 +37,7 @@ import { CATEGORY_COLORS, createTrack, thawProject, addClip, mapTrack, trackKind
 import { deleteSample, pickFile, previewSource, storeSampleAudio } from './samples';
 import { pinAudio, sampleData } from './sync';
 import { KICK_PARTS, KICK_PART_LABEL, KICK_PART_TYPE, kickLayerOf, withKickLayer } from '../audio/kickbuilder';
-import { errorText, getState, openProject, selectedClipIds, setClipSelection, recordHistory, removeSamples, setSamples, setState, toast, updateProject, upsertSample } from './store';
+import { errorText, getState, openProject, selectedClipIds, setClipSelection, recordHistory, removeSamples, setSamples, setState, toast, undo, updateProject, upsertSample } from './store';
 
 export async function togglePlay() {
   const { project, view, cursor } = getState();
@@ -296,21 +296,31 @@ export function duplicateSelection() {
   else duplicateSelectedTrack();
 }
 
-/** Remove the selected track (after asking) and select its neighbour. */
-export async function deleteSelectedTrack(confirm: (title: string, message?: string) => Promise<boolean>) {
+/**
+ * Remove a track (default: the selected one) and select its neighbour. An empty track goes at once; one with clips
+ * asks first. Both ways answer with a toast, so a dismissed or blocked browser dialog is never a silent no-op.
+ */
+export async function deleteSelectedTrack(confirm: (title: string, message?: string) => Promise<boolean>, trackId?: string) {
   const { project, selectedTrackId } = getState();
-  const index = project.tracks.findIndex((t) => t.id === selectedTrackId);
+  const id = trackId ?? selectedTrackId;
+  const index = project.tracks.findIndex((t) => t.id === id);
   const track = project.tracks[index];
   if (!track) {
     toast('Keine Spur ausgewählt. Tippe zuerst auf eine Spur, dann auf „Löschen“.', 'error');
     return;
   }
   const clips = track.clips.length + track.slots.filter(Boolean).length;
-  const message = clips ? `Die Spur enthält ${clips === 1 ? '1 Clip' : `${clips} Clips`}, die mit gelöscht werden.` : undefined;
-  if (!(await confirm(`Spur „${track.name}“ löschen?`, message))) return;
+  if (clips) {
+    const message = `Die Spur enthält ${clips === 1 ? '1 Clip' : `${clips} Clips`}, die mit gelöscht werden.`;
+    if (!(await confirm(`Spur „${track.name}“ löschen?`, message))) {
+      toast('Spur nicht gelöscht', 'error');
+      return;
+    }
+  }
   updateProject((p) => removeTrack(p, track.id));
   const rest = getState().project.tracks;
   setState({ selectedTrackId: rest[Math.min(index, rest.length - 1)]?.id ?? null, selectedClipId: null });
+  toast(`Spur „${track.name}“ gelöscht`, 'info', { label: 'Rückgängig', run: undo });
 }
 
 let clipboard: ClipboardItem[] = [];

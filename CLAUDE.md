@@ -1455,3 +1455,7 @@ Now a schranz name **with a kick word** (and no builder / drive word) is type Ki
 `typeHint` reads as Kick when nobody set the category or type by hand; `isFinishedKick` uses it, and `candidates` (arranger.ts) / `kitCandidates` (kit.ts) take kicks
 through `isFinishedKick` instead of `category === 'kick'`. Tested (kickKind, kit, category tests fail on the old code). Other reasons a kick can still be missing: the kit
 check drops a kick loop with empty bars, longer than 16 bars or more than 10 BPM away (the build report lists them under "Aussortiert").
+
+## Profile genre/bio migration and fallback (issue #182)
+
+`profiles.genre` / `profiles.bio` need `supabase/profiles-genre-bio.sql` (idempotent; also in `community.sql`) run once in the Supabase SQL editor. Until then Community broke with "column profiles.genre does not exist". `social.ts` `withProfileColumns` retries a profiles query without genre/bio when the database says they are missing (`isMissingProfileColumn`, tested), and `saveProfile` then omits them; `socialErrorMessage` names the SQL file. `deleteSelectedTrack(confirm, trackId?)`: an empty track goes at once, one with clips asks first; both answer with a toast (Undo button). The Samples list shows "n Treffer in Drums/Sounds ansehen" when the search matches built-in presets (`presetHitCounts`). Not run against the real Supabase or in a browser.

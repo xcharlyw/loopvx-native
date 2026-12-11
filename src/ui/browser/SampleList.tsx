@@ -1,7 +1,7 @@
 import { useMemo, useState, type MutableRefObject } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { C, font, mono } from '../../constants/theme';
-import { sampleMatches, shortKey } from '../../lib/browser';
+import { presetHitCounts, sampleMatches, shortKey } from '../../lib/browser';
 import { KEY_NOTES, keyPicked, type KeyPick } from '../../lib/keyFilter';
 import { allFolders, childFolders, isStemSample, moveSamples, normPath, parentOf, prettyPath, samplesIn } from '../../lib/folders';
 import { SAMPLE_TYPES, TYPE_CATEGORY, TYPE_LABEL } from '../../audio/category';
@@ -203,6 +203,8 @@ export function SampleList({ words, sel, setSel, nav, scope = 'library', path, s
 
       {browsing && <FolderRows path={path} setPath={setPath} selected={sel?.startsWith('f:') ? sel.slice(2) : null} />}
 
+      {words.length > 0 && <PresetHint words={words} />}
+
       {list.length === 0 && !browsing && (
         <View>
           <Txt style={browserStyles.empty}>Keine Samples gefunden.</Txt>
@@ -355,3 +357,23 @@ const s = StyleSheet.create({
   cell: { flexBasis: '31%', flexGrow: 1 },
   mono: { ...mono(), fontSize: 11 },
 });
+
+/** The search also matches built-in drum voices and sounds, which live in their own tabs: say so and jump there. */
+function PresetHint({ words }: { words: string[] }) {
+  const hits = presetHitCounts(words);
+  if (!hits.drums && !hits.sounds) return null;
+  return (
+    <View style={{ paddingHorizontal: 10, paddingVertical: 6, gap: 6 }}>
+      {hits.drums > 0 && (
+        <Btn small accessibilityLabel="Treffer in Drums zeigen" onPress={() => openBrowserAt('drums')} style={{ alignSelf: 'flex-start' }}>
+          {`${hits.drums} Treffer in Drums ansehen`}
+        </Btn>
+      )}
+      {hits.sounds > 0 && (
+        <Btn small accessibilityLabel="Treffer in Sounds zeigen" onPress={() => openBrowserAt('sounds')} style={{ alignSelf: 'flex-start' }}>
+          {`${hits.sounds} Treffer in Sounds ansehen`}
+        </Btn>
+      )}
+    </View>
+  );
+}

@@ -41,7 +41,7 @@ function Rings() {
 
 const POINTS = ['Anmeldung nur für dein SAMPLEVX-Konto, ohne Zugriff auf dein ganzes Drive', 'Danach „Google Drive verbinden“: nur der Ordner LOOPVX', 'Projekte und Samples sind dann auf Handy und PC gleich'];
 
-/** The app opens once the Google account is signed in. Drive is a second step and only sees the SAMPLEVX folder. */
+/** The app opens once the Google account is signed in. Drive is a second step and only sees the LOOPVX folder. */
 export function SignInGate({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();

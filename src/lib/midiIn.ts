@@ -1,7 +1,7 @@
 import type { Clip, Note, Project, Track, TrackFx } from '../types';
 import { mapTrack, quantizeNotes } from './project';
 
-/** What a MIDI message from a controller means to LOOPVX. Channels are 0-based. */
+/** What a MIDI message from a controller means to SAMPLEVX. Channels are 0-based. */
 export type MidiMessage =
   | { type: 'noteOn'; channel: number; note: number; velocity: number }
   | { type: 'noteOff'; channel: number; note: number }

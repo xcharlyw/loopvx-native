@@ -78,8 +78,8 @@ jobs:
           git config user.name "iOS release"
           git config user.email "ios-release@users.noreply.github.com"
           if [ -n "$(git status --porcelain)" ]; then git add -A && git commit -m "CI only, not pushed"; fi
-          npx eas-cli@latest build --platform ios --profile production --local --non-interactive --output "$RUNNER_TEMP/LOOPVX.ipa"
-          ls -la "$RUNNER_TEMP/LOOPVX.ipa"
+          npx eas-cli@latest build --platform ios --profile production --local --non-interactive --output "$RUNNER_TEMP/SAMPLEVX.ipa"
+          ls -la "$RUNNER_TEMP/SAMPLEVX.ipa"
 
       - name: Send to TestFlight
         if: ${{ inputs.submit }}
@@ -92,7 +92,7 @@ jobs:
             eas.submit.production = { ios: { ascAppId: process.env.ASC_APP_ID, ascApiKeyPath: process.env.EXPO_ASC_API_KEY_PATH, ascApiKeyId: process.env.EXPO_ASC_KEY_ID, ascApiKeyIssuerId: process.env.EXPO_ASC_ISSUER_ID } };
             fs.writeFileSync('eas.json', JSON.stringify(eas, null, 2));
           "
-          npx eas-cli@latest submit --platform ios --profile production --path "$RUNNER_TEMP/LOOPVX.ipa" --non-interactive --wait
+          npx eas-cli@latest submit --platform ios --profile production --path "$RUNNER_TEMP/SAMPLEVX.ipa" --non-interactive --wait
 
       - name: Errors of the Xcode build
         if: failure()

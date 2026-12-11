@@ -1,4 +1,4 @@
-// SESSION NOTES: a production checklist saved with the project (Karl: "a note taking feature in LOOPVX, and an extra Max for Live plugin").
+// SESSION NOTES: a production checklist saved with the project (Karl: "a note taking feature in SAMPLEVX, and an extra Max for Live plugin").
 // Five categories with eight rows each (a fixed number 1-8 and a free text), plus project info (project, BPM, key, genre, date).
 // The Max for Live device LOOPVX Session Notes (ableton/src/session-notes.js) has the same shape. Pure and tested.
 import type { Project } from '../types';

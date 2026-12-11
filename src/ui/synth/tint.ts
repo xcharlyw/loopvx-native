@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import { C } from '../../constants/theme';
 
 // The plugin skin of the instruments, after Serum 2 (Karl's favourite synth): blue-grey panels with lighter header strips, metal knobs with a
-// light-blue value arc, recessed dark displays, and the wavetables in green (here the LOOPVX lime). A `Panel` provides its colour through
+// light-blue value arc, recessed dark displays, and the wavetables in green (here the SAMPLEVX lime). A `Panel` provides its colour through
 // `Tint`; the knobs, scopes and switches inside it pick it up, so a panel needs no colour props on every control.
 
 export const SERUM = {
@@ -20,7 +20,7 @@ export const SERUM = {
   label: '#8e99a4',
   dim: '#5d6871',
   blue: '#5cb8f0',
-  /** the wavetable display (Serum's green, LOOPVX lime) */
+  /** the wavetable display (Serum's green, SAMPLEVX lime) */
   green: C.accent,
 } as const;
 

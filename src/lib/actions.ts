@@ -553,7 +553,7 @@ export async function renderMixdown(): Promise<{ data: Uint8Array; name: string 
   toast('Export läuft …');
   try {
     const data = await renderWav(project, exportRegion(project));
-    return { data, name: `${fileSafe(project.name, 'loopvx')} ${project.bpm}bpm.wav` };
+    return { data, name: `${fileSafe(project.name, 'samplevx')} ${project.bpm}bpm.wav` };
   } catch (e) {
     toast(errorText(e), 'error');
     return null;
@@ -608,7 +608,7 @@ export async function exportStems() {
       bar.advance(1);
     }
     await bar.step('ZIP schreiben');
-    await saveParts(zip.finish(), `${fileSafe(project.name, 'loopvx')} ${project.bpm}bpm Stems.zip`, 'application/zip', 'public.zip-archive');
+    await saveParts(zip.finish(), `${fileSafe(project.name, 'samplevx')} ${project.bpm}bpm Stems.zip`, 'application/zip', 'public.zip-archive');
     bar.finish('Fertig: ZIP gespeichert');
   } catch (e) {
     bar.fail();
@@ -619,8 +619,8 @@ export async function exportStems() {
 /**
  * A Live project folder for Ableton Live 12 as one ZIP: the Live set (.als) with every track (volume, pan, sends), the clips
  * at their place, the MIDI notes (sequencer and arpeggiator applied), tempo and locators; the audio of every audio track as one
- * dry WAV without LOOPVX effects (Live's own plugins take over) in Samples/Imported; every MIDI track also as audio (what its
- * LOOPVX instrument sounds like, dry) so the set sounds like the song before an instrument is chosen; the samples of the
+ * dry WAV without SAMPLEVX effects (Live's own plugins take over) in Samples/Imported; every MIDI track also as audio (what its
+ * SAMPLEVX instrument sounds like, dry) so the set sounds like the song before an instrument is chosen; the samples of the
  * samplers in Samples/Sampler; a reference mixdown with the effects; and a text file with instrument and effects of each track
  * and the closest Live device. A track that cannot be rendered is left out and named in the info file, it does not stop the rest.
  * The ZIP is written in chunks without compression so a long project does not need its size twice in memory.
@@ -639,8 +639,8 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
   }
   const bars = projectEndBars(project);
   const region = { from: 0, to: bars };
-  const folder = `${fileSafe(project.name, 'loopvx')} Project`;
-  const setName = `${fileSafe(project.name, 'loopvx')}.als`;
+  const folder = `${fileSafe(project.name, 'samplevx')} Project`;
+  const setName = `${fileSafe(project.name, 'samplevx')}.als`;
   const problems: string[] = [];
   // the work in steps: one per track, the reference mixdown (about as much as half the tracks), writing the files
   const wetCount = tracks.filter(hasEffects).length;
@@ -726,7 +726,7 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
             alsTracks.push({ ...base, midi: midiClips, devices: simpler + chain.xml });
             devicesLanded = true;
           } else alsTracks.push({ ...base, midi: midiClips });
-          // what the LOOPVX instrument sounds like, dry: an audio track right behind the MIDI track (switched off when the Simpler plays)
+          // what the SAMPLEVX instrument sounds like, dry: an audio track right behind the MIDI track (switched off when the Simpler plays)
           try {
             addAudio(trackFileName(i, `${track.name} Audio`, 'wav'), await renderDry(track), `${track.name} (Audio)`, [{ start: 0, length: bars }], simpler ? { muted: true } : { devices: chain.xml });
             if (!simpler) devicesLanded = true;
@@ -750,7 +750,7 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
           addAudio(file, await renderDry(track), track.name, pieces, { devices: chain.xml });
           listed.push({ track, file });
           placed.set(track.id, { written: chain.translated, skipped: chain.skipped });
-          // with LOOPVX effects on the track: the wet version too, switched off in the set (the dry one is the one to put plugins on)
+          // with SAMPLEVX effects on the track: the wet version too, switched off in the set (the dry one is the one to put plugins on)
           if (hasEffects(track)) {
             await bar.step(`Spur ${i + 1} von ${tracks.length}: ${track.name} (wet)`);
             try {
@@ -787,7 +787,7 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
       toast(`In Google Drive gespeichert: ${where}${issues}. Mit Google Drive für Desktop liegt es auf dem Mac: in der LOOPVX Bridge (Seite „Projekte“) öffnen.`, problems.length ? 'error' : undefined);
       return;
     }
-    await saveParts(zip.finish(), `${fileSafe(project.name, 'loopvx')} ${project.bpm}bpm Ableton.zip`, 'application/zip', 'public.zip-archive');
+    await saveParts(zip.finish(), `${fileSafe(project.name, 'samplevx')} ${project.bpm}bpm Ableton.zip`, 'application/zip', 'public.zip-archive');
     bar.finish(problems.length ? `Fertig${issues}` : 'Fertig: ZIP gespeichert');
     toast(problems.length ? `Ableton-Paket fertig, aber ${problems.length} Problem${problems.length > 1 ? 'e' : ''}: siehe „Projekt-Info.txt“.` : 'Ableton-Paket fertig: ZIP entpacken, die .als in Live 12 öffnen (siehe „LIES MICH.txt“).', problems.length ? 'error' : undefined);
   } catch (e) {
@@ -827,7 +827,7 @@ export async function exportProjectFile(project: Project) {
   }
   if (missing.length) toast(`Ohne Audio gesichert: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ' …' : ''}`, 'error');
   try {
-    await saveFile(packProject(project, packed), `${fileSafe(project.name, 'loopvx')}.loopvx`, 'application/zip', 'public.zip-archive');
+    await saveFile(packProject(project, packed), `${fileSafe(project.name, 'samplevx')}.loopvx`, 'application/zip', 'public.zip-archive');
   } catch (e) {
     toast(errorText(e), 'error');
   }
@@ -934,7 +934,7 @@ export async function exportMidiClip(clip: Clip, name: string) {
   try {
     const { project } = getState();
     const file = writeMidiFile(clip.notes ?? [], { bpm: project.bpm, lengthBars: clip.length, name });
-    await saveFile(file, `${fileSafe(project.name, 'loopvx')} ${fileSafe(name, 'MIDI')}.mid`, 'audio/midi', 'public.midi-audio');
+    await saveFile(file, `${fileSafe(project.name, 'samplevx')} ${fileSafe(name, 'MIDI')}.mid`, 'audio/midi', 'public.midi-audio');
   } catch (e) {
     toast(errorText(e), 'error');
   }

@@ -23,7 +23,7 @@ export async function dropInboxItem(id: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
-/** Makes the arrangement a LOOPVX project (saved and opened), removes it from the inbox and says what it found and what it missed. */
+/** Makes the arrangement a SAMPLEVX project (saved and opened), removes it from the inbox and says what it found and what it missed. */
 export async function importInboxItem(item: InboxItem): Promise<string> {
   const { project, missing, matched } = projectFromAbleton({ ...item.data, name: item.data.name || item.name }, getState().samples);
   await db.putProject(project);

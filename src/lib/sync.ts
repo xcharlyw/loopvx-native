@@ -338,7 +338,7 @@ function remoteSampleFiles(): Promise<Map<string, string>> {
   return remoteIds;
 }
 
-/** Download a sample's audio from Drive (the LOOPVX copy, else the file it was imported from) and keep it in the device cache. */
+/** Download a sample's audio from Drive (the SAMPLEVX copy, else the file it was imported from) and keep it in the device cache. */
 export async function fetchSampleAudio(sample: Sample): Promise<Sample | undefined> {
   if (!(await driveLinked())) return undefined;
   const fileId = (await remoteSampleFiles()).get(sample.id) ?? sample.driveId;
@@ -417,7 +417,7 @@ async function trimAudioCache(driveSizes: ReadonlyMap<string, number>) {
 
 /**
  * "Fehlende Samples laden": sync first (this device uploads what Drive lacks and fetches what it lacks), then load every sample
- * of the open project or the library that still has no audio here, from the LOOPVX copy or the original Drive file.
+ * of the open project or the library that still has no audio here, from the SAMPLEVX copy or the original Drive file.
  */
 export async function loadMissingSamples(): Promise<{ loaded: string[]; missing: string[] }> {
   if (!(await driveLinked())) throw new Error('Nicht mit Google Drive verbunden. Melde dich mit Google an, dann werden die Samples über Drive geholt.');
@@ -466,7 +466,7 @@ export async function runLoadMissing(): Promise<void> {
     else if (!missing.length) toast(`${loaded.length} Sample(s) aus Google Drive geladen.`);
     else
       toast(
-        `${loaded.length ? `${loaded.length} geladen. ` : ''}Noch nicht in Drive: ${list(missing)}. Öffne LOOPVX auf dem Gerät, auf dem sie liegen, und tippe dort auch „Fehlende Samples laden“: dann werden sie hochgeladen.`,
+        `${loaded.length ? `${loaded.length} geladen. ` : ''}Noch nicht in Drive: ${list(missing)}. Öffne SAMPLEVX auf dem Gerät, auf dem sie liegen, und tippe dort auch „Fehlende Samples laden“: dann werden sie hochgeladen.`,
         'error',
       );
   } catch (e) {

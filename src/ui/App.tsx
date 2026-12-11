@@ -379,7 +379,7 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
         /* nothing to connect */
       } else if (s && !(await driveLinked())) setState({ panel: 'settings' });
       else if (s) hintOldDriveScopes();
-      // "?open=songtext" (the Ableton Bridge's "Stil trainieren in der LOOPVX-App") opens that tool once
+      // "?open=songtext" (the Ableton Bridge's "Stil trainieren in der SAMPLEVX-App") opens that tool once
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         const target = targetFromSearch(window.location.search);
         if (target) {

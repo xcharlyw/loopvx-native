@@ -71,7 +71,7 @@ describe('ableton export', () => {
     expect(info).toContain('Takt 17: Drop');
     expect(info).toContain('-6.0 dB');
     expect(info).toContain('Pan L 50 %');
-    expect(info).toContain('Wet-Version (mit den LOOPVX-Effekten, in Live stummgeschaltet): 01 Bass wet.wav');
+    expect(info).toContain('Wet-Version (mit den SAMPLEVX-Effekten, in Live stummgeschaltet): 01 Bass wet.wav');
   });
 
   it('puts the project\'s session notes into Projekt-Info.txt only when there are some', () => {

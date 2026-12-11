@@ -50,6 +50,6 @@ export function roomFromSearch(search: string): string | null {
 
 export const PUSH_HINT: Record<Exclude<PushStatus, 'on' | 'off'>, string> = {
   unsupported: 'Dieser Browser kann keine Benachrichtigungen empfangen.',
-  install: 'Am iPhone gehen Benachrichtigungen nur in der App am Home-Bildschirm: in Safari auf Teilen → „Zum Home-Bildschirm“, dann LOOPVX von dort öffnen.',
-  denied: 'Benachrichtigungen sind für LOOPVX blockiert. Erlaube sie in den Einstellungen des Browsers bzw. des iPhones (Mitteilungen → LOOPVX).',
+  install: 'Am iPhone gehen Benachrichtigungen nur in der App am Home-Bildschirm: in Safari auf Teilen → „Zum Home-Bildschirm“, dann SAMPLEVX von dort öffnen.',
+  denied: 'Benachrichtigungen sind für SAMPLEVX blockiert. Erlaube sie in den Einstellungen des Browsers bzw. des iPhones (Mitteilungen → SAMPLEVX).',
 };

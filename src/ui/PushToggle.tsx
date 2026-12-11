@@ -43,9 +43,9 @@ export function PushToggle({ compact }: { compact?: boolean }) {
     <Section title="🔔 Benachrichtigungen">
       <Txt style={[s.note, { marginBottom: status === 'on' || status === 'off' ? 10 : 0 }]}>
         {status === 'on'
-          ? 'An: du wirst benachrichtigt, wenn dir jemand schreibt oder einen Video-Call startet, auch wenn LOOPVX zu ist.'
+          ? 'An: du wirst benachrichtigt, wenn dir jemand schreibt oder einen Video-Call startet, auch wenn SAMPLEVX zu ist.'
           : status === 'off'
-            ? 'Lass dich benachrichtigen, wenn dir jemand schreibt oder dich anruft, auch wenn LOOPVX zu ist.'
+            ? 'Lass dich benachrichtigen, wenn dir jemand schreibt oder dich anruft, auch wenn SAMPLEVX zu ist.'
             : PUSH_HINT[status]}
       </Txt>
       {(status === 'on' || status === 'off') && (

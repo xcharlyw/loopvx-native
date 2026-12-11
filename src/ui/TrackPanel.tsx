@@ -258,7 +258,7 @@ export function TrackPanel() {
 
 /**
  * External instrument: the track's notes (after arpeggiator / sequencer) go to a hardware synth on the MIDI output, in time
- * with the song. The synth's sound comes out of the synth itself, not out of LOOPVX.
+ * with the song. The synth's sound comes out of the synth itself, not out of SAMPLEVX.
  */
 function MidiOutSection({ track }: { track: Track }) {
   const midi = useStore((st) => st.midi);
@@ -299,7 +299,7 @@ function MidiOutSection({ track }: { track: Track }) {
             </Chip>
           </View>
           {!midi.supported ? (
-            <Txt style={[s.note, { color: C.danger }]}>Hier kann LOOPVX kein MIDI senden: Browser auf dem iPhone dürfen das nicht. Es geht in Chrome am PC oder auf Android und in der installierten iPhone-App.</Txt>
+            <Txt style={[s.note, { color: C.danger }]}>Hier kann SAMPLEVX kein MIDI senden: Browser auf dem iPhone dürfen das nicht. Es geht in Chrome am PC oder auf Android und in der installierten iPhone-App.</Txt>
           ) : !midi.enabled ? (
             <View style={[s.buttons, { marginTop: 10 }]}>
               <Btn small kind="primary" accessibilityLabel="MIDI einschalten" onPress={() => void enableMidi()}>

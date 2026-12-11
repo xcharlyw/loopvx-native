@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 
 // Branding lives here so the app can be renamed in one place (also update app.json).
-export const APP_NAME = 'LOOPVX';
+export const APP_NAME = 'SAMPLEVX';
 
 export const BEATS_PER_BAR = 4;
 

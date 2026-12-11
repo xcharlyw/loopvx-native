@@ -6,12 +6,12 @@ import { TRANSLATED } from './als/devices';
 import { groupMembers, groupOf, trackKind } from './project';
 import { notesText } from './sessionNotes';
 
-// Export for Ableton Live: the project's audio without LOOPVX effects, the MIDI of every MIDI track as one .mid from bar 1,
+// Export for Ableton Live: the project's audio without SAMPLEVX effects, the MIDI of every MIDI track as one .mid from bar 1,
 // a reference mixdown and a text file with everything that does not travel (tempo, key, markers, faders, the instrument and
 // effect settings with the Live device that comes closest). In the set the sampler is a Simpler and EQ, Compressor,
 // Saturator, Echo, Reverb, Filter and Utility are Live's own devices with their knobs (`als/devices.ts`). Pure parts only.
 
-/** The Live device that comes closest to each LOOPVX device. */
+/** The Live device that comes closest to each SAMPLEVX device. */
 export const LIVE_DEVICE: Record<DeviceType, string> = {
   eq: 'EQ Eight',
   comp: 'Compressor',
@@ -122,7 +122,7 @@ export async function samplerAudioForLive(bytes: Uint8Array, decode: (bytes: Uin
 }
 
 /**
- * Whether a track has LOOPVX effects that deserve a "wet" version next to the dry one: a device that is on, the DJ filter, drive,
+ * Whether a track has SAMPLEVX effects that deserve a "wet" version next to the dry one: a device that is on, the DJ filter, drive,
  * a reverb or delay send, the pump or automation. A pan alone is not a plugin.
  */
 export function hasEffects(track: Track): boolean {
@@ -266,9 +266,9 @@ export function projectInfoText(project: Project, samples: Pick<Sample, 'id' | '
   for (const { track, file } of files) {
     const midi = trackKind(track) === 'midi';
     lines.push('', `${file}  (${midi ? 'MIDI' : 'Audio'})`);
-    lines.push(`  Name in LOOPVX: ${track.name}`, `  Lautstärke: ${dbText(track.volume)}${track.fx?.pan ? `, Pan ${track.fx.pan < 0 ? 'L' : 'R'} ${Math.round(Math.abs(track.fx.pan) * 100)} %` : ''}`);
+    lines.push(`  Name in SAMPLEVX: ${track.name}`, `  Lautstärke: ${dbText(track.volume)}${track.fx?.pan ? `, Pan ${track.fx.pan < 0 ? 'L' : 'R'} ${Math.round(Math.abs(track.fx.pan) * 100)} %` : ''}`);
     if (midi) lines.push(`  Instrument: ${instrumentText(track, samples, simplerTracks.has(track.id), track.synth?.sampleId ? facts.samplerNames?.get(track.synth.sampleId) : undefined)}`);
-    if (hasEffects(track)) lines.push(`  Wet-Version (mit den LOOPVX-Effekten, in Live stummgeschaltet): ${file.replace(/\.(wav|mid)$/, midi ? ' Audio wet.wav' : ' wet.wav')}`);
+    if (hasEffects(track)) lines.push(`  Wet-Version (mit den SAMPLEVX-Effekten, in Live stummgeschaltet): ${file.replace(/\.(wav|mid)$/, midi ? ' Audio wet.wav' : ' wet.wav')}`);
     if (midi && (track.seq?.on || track.arp?.on)) lines.push(`  ${track.seq?.on ? 'Sequencer' : 'Arpeggiator'} ist schon in die Noten eingerechnet: in Live keinen eigenen Arpeggiator davorsetzen.`);
     for (const hint of trackEffectHints(track, facts.tracks?.get(track.id))) lines.push(`  - ${hint}`);
     const group = groupOf(project, track);
@@ -302,14 +302,14 @@ export function readmeText(project: Project, bars: number, folder: string): stri
   return `${project.name} für Ableton Live 12
 
 So geht es:
-1. ZIP entpacken. Im Ordner „${folder}“ liegt „${project.name.replace(/[^\w\s+.-]/g, ' ').replace(/\s+/g, ' ').trim() || 'loopvx'}.als“: mit Doppelklick in Live 12 öffnen. Den Ordner nicht umbenennen oder verschieben, die Audiodateien liegen in „Samples/Imported“.
-2. Im Set sind schon da: Tempo ${project.bpm} BPM, alle Spuren mit Name, Lautstärke und Pan, die Clips an ihrer Stelle (${Math.ceil(bars)} Takte), die MIDI-Noten, die Marker und die zwei Sends (A Reverb, B Delay) mit dem Hall- und Delay-Anteil aus LOOPVX.
-   - Effekte: EQ, Compressor, Saturator, Echo, Reverb, Filter und Utility aus LOOPVX sind im Set schon Live-Geräte (EQ Eight, Compressor, Saturator, Echo, Reverb, Auto Filter, Utility) mit den Reglern aus LOOPVX, auch auf dem Master. Was Live so nicht hat (Transient Shaper, Kickstart, ShaperBox, Chorus, Limiter), steht in „Projekt-Info.txt“ mit dem Gerät, das du selbst einsetzen kannst.
-   - Audiospuren: die Audiodatei ohne LOOPVX-Effekte („dry“), die Effekte als Live-Geräte dahinter. Hatte eine Spur Effekte, steht dahinter zusätzlich eine stummgeschaltete Spur „… (wet)“ mit dem Klang inklusive Effekten, Hall- und Delay-Anteil (ohne Lautstärke und Pan): zum Vergleichen oder falls du den LOOPVX-Klang behalten willst.
-   - Sampler-Spuren: die MIDI-Spur spielt einen Simpler mit dem Sample aus „Samples/Sampler“ (Grundton, Tune, Lautstärke, One-Shot, Hüllkurve und Filter aus LOOPVX), die Effekte dahinter. Die Audiospur „… (Audio)“ dahinter ist zum Vergleichen da und ausgeschaltet.
-   - Andere MIDI-Spuren (Synth, Drums): mit Noten (Sequencer und Arpeggiator sind schon eingerechnet), aber ohne Instrument, denn den LOOPVX-Synth gibt es in Live nicht. Damit du es hörst, steht direkt dahinter eine Audiospur „… (Audio)“ mit dem LOOPVX-Klang dieser Spur und den Effekten als Live-Geräte. Willst du stattdessen ein Ableton-Instrument (Wavetable, Operator, Serum 2 …): Instrument auf die MIDI-Spur ziehen und die Audiospur „(Audio)“ ausschalten.
-3. „Referenz Mixdown.wav“ ist der fertige Mix aus LOOPVX mit allen Effekten, zum Vergleichen (nicht im Set).
-4. „Projekt-Info.txt“ listet pro Spur Instrument und Effekte aus LOOPVX: was im Set schon übersetzt ist und was nicht. Automation, DJ-Filter, Drive und Pump werden nicht übertragen (sie stecken in der Wet-Version).
+1. ZIP entpacken. Im Ordner „${folder}“ liegt „${project.name.replace(/[^\w\s+.-]/g, ' ').replace(/\s+/g, ' ').trim() || 'samplevx'}.als“: mit Doppelklick in Live 12 öffnen. Den Ordner nicht umbenennen oder verschieben, die Audiodateien liegen in „Samples/Imported“.
+2. Im Set sind schon da: Tempo ${project.bpm} BPM, alle Spuren mit Name, Lautstärke und Pan, die Clips an ihrer Stelle (${Math.ceil(bars)} Takte), die MIDI-Noten, die Marker und die zwei Sends (A Reverb, B Delay) mit dem Hall- und Delay-Anteil aus SAMPLEVX.
+   - Effekte: EQ, Compressor, Saturator, Echo, Reverb, Filter und Utility aus SAMPLEVX sind im Set schon Live-Geräte (EQ Eight, Compressor, Saturator, Echo, Reverb, Auto Filter, Utility) mit den Reglern aus SAMPLEVX, auch auf dem Master. Was Live so nicht hat (Transient Shaper, Kickstart, ShaperBox, Chorus, Limiter), steht in „Projekt-Info.txt“ mit dem Gerät, das du selbst einsetzen kannst.
+   - Audiospuren: die Audiodatei ohne SAMPLEVX-Effekte („dry“), die Effekte als Live-Geräte dahinter. Hatte eine Spur Effekte, steht dahinter zusätzlich eine stummgeschaltete Spur „… (wet)“ mit dem Klang inklusive Effekten, Hall- und Delay-Anteil (ohne Lautstärke und Pan): zum Vergleichen oder falls du den SAMPLEVX-Klang behalten willst.
+   - Sampler-Spuren: die MIDI-Spur spielt einen Simpler mit dem Sample aus „Samples/Sampler“ (Grundton, Tune, Lautstärke, One-Shot, Hüllkurve und Filter aus SAMPLEVX), die Effekte dahinter. Die Audiospur „… (Audio)“ dahinter ist zum Vergleichen da und ausgeschaltet.
+   - Andere MIDI-Spuren (Synth, Drums): mit Noten (Sequencer und Arpeggiator sind schon eingerechnet), aber ohne Instrument, denn den SAMPLEVX-Synth gibt es in Live nicht. Damit du es hörst, steht direkt dahinter eine Audiospur „… (Audio)“ mit dem SAMPLEVX-Klang dieser Spur und den Effekten als Live-Geräte. Willst du stattdessen ein Ableton-Instrument (Wavetable, Operator, Serum 2 …): Instrument auf die MIDI-Spur ziehen und die Audiospur „(Audio)“ ausschalten.
+3. „Referenz Mixdown.wav“ ist der fertige Mix aus SAMPLEVX mit allen Effekten, zum Vergleichen (nicht im Set).
+4. „Projekt-Info.txt“ listet pro Spur Instrument und Effekte aus SAMPLEVX: was im Set schon übersetzt ist und was nicht. Automation, DJ-Filter, Drive und Pump werden nicht übertragen (sie stecken in der Wet-Version).
 
 Falls Live das Set nicht öffnet oder Dateien als fehlend meldet: die Audiodateien liegen in „Samples/Imported“ und die MIDI-Dateien in „MIDI“. Ziehe sie bei Takt 1 in ein neues Set auf ${project.bpm} BPM (die Audiodateien sind schon auf dieses Tempo gedehnt).
 `;

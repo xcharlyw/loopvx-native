@@ -46,13 +46,13 @@ export function unpackProject(bytes: Uint8Array): { project: Project; samples: P
   try {
     files = unzipSync(bytes);
   } catch {
-    throw new Error('Das ist keine LOOPVX-Projektdatei.');
+    throw new Error('Das ist keine SAMPLEVX-Projektdatei.');
   }
   const index = files['loopvx.json'];
-  if (!index) throw new Error('Das ist keine LOOPVX-Projektdatei.');
+  if (!index) throw new Error('Das ist keine SAMPLEVX-Projektdatei.');
   const parsed = JSON.parse(strFromU8(index)) as { format?: string; version?: number; project?: Project; samples?: Sample[] };
-  if (parsed.format !== FORMAT || !parsed.project) throw new Error('Das ist keine LOOPVX-Projektdatei.');
-  if ((parsed.version ?? 0) > VERSION) throw new Error('Die Datei stammt aus einer neueren LOOPVX-Version.');
+  if (parsed.format !== FORMAT || !parsed.project) throw new Error('Das ist keine SAMPLEVX-Projektdatei.');
+  if ((parsed.version ?? 0) > VERSION) throw new Error('Die Datei stammt aus einer neueren SAMPLEVX-Version.');
   const samples = (parsed.samples ?? []).flatMap((sample, i) => {
     const data = files[`samples/${i}.${extOf(sample.name)}`];
     if (data) return [{ sample, data }];

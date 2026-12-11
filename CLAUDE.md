@@ -1,4 +1,11 @@
-# LOOPVX native – notes for Claude
+# SAMPLEVX native – notes for Claude
+
+**Renamed LOOPVX → SAMPLEVX (2026-12-11)**, repo `xcharlyw/samplevx-native`. Older notes below still say LOOPVX.
+Keep these under the old name, existing data depends on them: the `.loopvx` / `loopvx.json` backup format, `loopvx:*`
+storage keys, IndexedDB `loopvx-audio`, the Drive folder `LOOPVX` and its `loopvx` app property, header
+`x-loopvx-plugin`, realtime channel names, `modules/loopvx-midi`, the DSP worklet `loopvx-synth`, and the Vercel
+project / URL `loopvx-native`. The Ableton Bridge and Session Notes (`ableton/`, `plugins/`) are not renamed yet.
+SoulVX is a separate product: never rename it.
 
 Owner: Karl (hard techno DJ "Carl Haze", Austria). He talks German; **all UI copy is German**.
 Code, comments and commits in English. He tests on an iPhone (Chrome/Safari, i.e. WebKit) and a PC.

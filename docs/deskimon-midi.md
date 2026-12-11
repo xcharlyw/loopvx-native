@@ -1,12 +1,12 @@
-# LOOPVX-Fernsteuerung per MIDI (Deskimon)
+# SAMPLEVX-Fernsteuerung per MIDI (Deskimon)
 
-Jedes MIDI-Gerät (z. B. ein Deskimon per Bluetooth-MIDI oder USB) steuert LOOPVX, wenn unter **Optionen → MIDI** die **Fernsteuerung** an ist.
+Jedes MIDI-Gerät (z. B. ein Deskimon per Bluetooth-MIDI oder USB) steuert SAMPLEVX, wenn unter **Optionen → MIDI** die **Fernsteuerung** an ist.
 
 ## Verbinden
 
 - **iPhone-App**: Optionen → MIDI → MIDI einschalten → „Bluetooth-Gerät verbinden …“ → „Deskimon“. Dann „Fernsteuerung an“.
 - **PC (Chrome)**: den Deskimon zuerst im Betriebssystem koppeln (Mac: Audio-MIDI-Setup → Bluetooth; Windows braucht ein
-  Zusatzprogramm wie MIDIberry/loopMIDI für BLE-MIDI) oder per USB-MIDI anschließen, dann in LOOPVX MIDI einschalten.
+  Zusatzprogramm wie MIDIberry/loopMIDI für BLE-MIDI) oder per USB-MIDI anschließen, dann in SAMPLEVX MIDI einschalten.
 
 ## Das Protokoll (für eigene Ideen)
 

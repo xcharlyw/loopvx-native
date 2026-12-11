@@ -3,7 +3,7 @@ import type { Clip, Note, Project, Sample, Track } from '../types';
 import { createMidiTrack, createProject, createTrack, uid } from './project';
 
 // An arrangement sent from Ableton Live by the LOOPVX Bridge ("An LOOPVX senden", ableton/src/loopvx-live.js `sendset`) turned into a
-// LOOPVX project: tempo, key, locators as markers, every track with its clips. MIDI clips carry their notes; audio clips find their
+// SAMPLEVX project: tempo, key, locators as markers, every track with its clips. MIDI clips carry their notes; audio clips find their
 // sample in the library by file name (the Bridge sends the clip's file path), the ones not found are listed so the user can import them.
 
 export interface AbletonClip {
@@ -62,7 +62,7 @@ export function clipNotes(c: AbletonClip, bpb: number): Note[] {
   return out.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
 }
 
-/** The LOOPVX project of a set from Live, the audio files the library did not have, and how many audio clips found their sample. */
+/** The SAMPLEVX project of a set from Live, the audio files the library did not have, and how many audio clips found their sample. */
 export function projectFromAbleton(set: AbletonSet, samples: Sample[]): { project: Project; missing: string[]; matched: number } {
   const bpb = set.bpb && set.bpb > 0 ? set.bpb : 4;
   const tracksIn = (set.tracks ?? []).filter((t) => (t.clips ?? []).length > 0);

@@ -1,5 +1,5 @@
 // Talks to Splice's remote MCP server (https://mcp.splice.com/mcp, Streamable HTTP, OAuth 2.1 with PKCE) on behalf
-// of the signed-in LOOPVX user. The browser cannot do this itself (the endpoints do not allow its origin), so the
+// of the signed-in SAMPLEVX user. The browser cannot do this itself (the endpoints do not allow its origin), so the
 // Vercel function in api/splice.ts uses these helpers. Nothing here is secret: the OAuth client is a public client
 // registered on the fly, and the user's Splice tokens live on their own device, never on the server.
 
@@ -82,7 +82,7 @@ export async function registerClient(redirectUri: string, fetchFn: typeof fetch 
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      client_name: 'LOOPVX',
+      client_name: 'SAMPLEVX',
       redirect_uris: [redirectUri],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],

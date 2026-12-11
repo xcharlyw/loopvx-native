@@ -1,4 +1,4 @@
-// LOOPVX service worker: only Web Push for the community chats (no offline cache: samples live in IndexedDB).
+// SAMPLEVX service worker: only Web Push for the community chats (no offline cache: samples live in IndexedDB).
 // The payload comes from api/push.ts: { title, body, tag, url, call }.
 
 self.addEventListener('install', () => self.skipWaiting());
@@ -9,13 +9,13 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch {
-    data = { title: 'LOOPVX', body: event.data ? event.data.text() : '' };
+    data = { title: 'SAMPLEVX', body: event.data ? event.data.text() : '' };
   }
   const url = data.url || '/';
   // Always show it: Safari revokes a subscription whose pushes show nothing. The tag replaces an older
   // notification of the same room, so a busy chat does not pile up.
   event.waitUntil(
-    self.registration.showNotification(data.title || 'LOOPVX', {
+    self.registration.showNotification(data.title || 'SAMPLEVX', {
       body: data.body || '',
       tag: data.tag,
       renotify: true,

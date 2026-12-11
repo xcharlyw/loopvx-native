@@ -3,7 +3,7 @@
 export interface MissingSample {
   id: string;
   name: string;
-  /** Where to fetch the audio from: the LOOPVX sync copy, the original Drive file of an imported sample, or nowhere yet. */
+  /** Where to fetch the audio from: the SAMPLEVX sync copy, the original Drive file of an imported sample, or nowhere yet. */
   from: 'sync' | 'original' | 'none';
   fileId?: string;
 }

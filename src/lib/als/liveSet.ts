@@ -2,7 +2,7 @@ import { gzipSync, strToU8 } from 'fflate';
 import type { Note } from '../../types';
 import { ALS_AUDIO_CLIP, ALS_AUDIO_TRACK, ALS_BASE_POINTEE, ALS_MIDI_CLIP, ALS_MIDI_TRACK, ALS_RETURNS, ALS_SKELETON } from './templates';
 
-// An Ableton Live 12 set (.als = gzipped XML) from a LOOPVX project: tracks with volume, pan and sends, arrangement clips
+// An Ableton Live 12 set (.als = gzipped XML) from a SAMPLEVX project: tracks with volume, pan and sends, arrangement clips
 // (audio as pieces of one dry WAV per track, MIDI with its notes), tempo and locators. Built by filling templates that were
 // taken from a real Live 12.3.7 set (`templates.ts`), so the structure is Live's own. Positions and lengths in bars (4/4),
 // Live counts beats. Devices (`als/devices.ts`) come in as finished XML per track and for the master.

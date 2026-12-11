@@ -6,7 +6,7 @@ import { findFxSample, isKeyWord, type FxHit } from './arranger';
 import { getState, setSamples } from './store';
 
 // When the AI asks for a sound that is not in the library yet ("Screech Synth in Fmin"), Splice can supply it.
-// Searching the whole Drive needed drive.readonly and is gone: drive.file only sees the LOOPVX folder, which is already the library.
+// Searching the whole Drive needed drive.readonly and is gone: drive.file only sees the SAMPLEVX folder, which is already the library.
 
 const plain = (v: string) => v.toLowerCase().replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[^a-z0-9äöüß]+/g, ' ').trim();
 

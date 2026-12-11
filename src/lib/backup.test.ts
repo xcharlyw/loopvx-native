@@ -26,8 +26,8 @@ describe('project backup files', () => {
     expect([...usedSampleIds(p)].sort()).toEqual(['a', 'b']);
   });
 
-  it('rejects files that are not LOOPVX projects', () => {
-    expect(() => unpackProject(new Uint8Array([1, 2, 3]))).toThrow('keine LOOPVX-Projektdatei');
+  it('rejects files that are not SAMPLEVX projects', () => {
+    expect(() => unpackProject(new Uint8Array([1, 2, 3]))).toThrow('keine SAMPLEVX-Projektdatei');
   });
 });
 

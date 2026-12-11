@@ -57,7 +57,7 @@ export function serverErrorText(status: number, body: string, fallback: string):
   if (isHtml(body)) {
     const { title, text } = htmlSummary(body);
     const page = title || text.slice(0, 80);
-    return `${fallback}: Statt des LOOPVX-Servers hat das Netzwerk eine Webseite geschickt${page ? ` („${page}“)` : ''}. Wahrscheinlich blockiert ein Firmen-Proxy oder Webfilter die Verbindung; versuch es über ein anderes Netz (z. B. Handy-Hotspot).`;
+    return `${fallback}: Statt des SAMPLEVX-Servers hat das Netzwerk eine Webseite geschickt${page ? ` („${page}“)` : ''}. Wahrscheinlich blockiert ein Firmen-Proxy oder Webfilter die Verbindung; versuch es über ein anderes Netz (z. B. Handy-Hotspot).`;
   }
   try {
     const error = (JSON.parse(body) as { error?: string | { message?: string }; message?: string }) ?? {};

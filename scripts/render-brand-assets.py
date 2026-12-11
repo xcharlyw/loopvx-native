@@ -1,5 +1,5 @@
 """
-Renders the LOOPVX app icons from the original web app's public/icon.svg geometry (512 grid):
+Renders the SAMPLEVX app icons from the original web app's public/icon.svg geometry (512 grid):
 dark tile, lime ring (r 168, stroke 28, gap at the top, round caps) and "VX". Run from the repo root:
 
     python3 scripts/render-brand-assets.py

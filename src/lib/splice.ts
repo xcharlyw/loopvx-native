@@ -8,7 +8,7 @@ import { getState, setSamples } from './store';
 import { storeSampleAudio } from './samples';
 import { serverErrorText } from './driveError';
 
-// Splice in LOOPVX: log in once (OAuth with PKCE, through the Vercel function), then search the catalog and download
+// Splice in SAMPLEVX: log in once (OAuth with PKCE, through the Vercel function), then search the catalog and download
 // sounds into the library. The user's Splice tokens are kept on this device only.
 
 const TOKENS_KEY = 'loopvx:splice';

@@ -470,8 +470,8 @@ export function PianoRollPanel() {
         <Txt style={s.range}>{`${noteName(low)}–${noteName(high)}`}</Txt>
       </View>
 
-      <View style={s.roll}>
-        <View style={{ width: KEYS_W }}>
+      <View style={[s.roll, { height: height + 2, minHeight: height + 2, flexShrink: 0 }]}>
+        <View style={{ width: KEYS_W, height, flexShrink: 0 }}>
           {Array.from({ length: ROWS }, (_, row) => {
             const pitch = pitchAtRow(row);
             const black = BLACK.has(pitch % 12);
@@ -482,11 +482,12 @@ export function PianoRollPanel() {
             );
           })}
         </View>
-        <View ref={viewRef} style={{ flex: 1 }} onLayout={(e) => (viewW.current = e.nativeEvent.layout.width)}>
+        <View ref={viewRef} style={{ flex: 1, height, minHeight: height }} onLayout={(e) => (viewW.current = e.nativeEvent.layout.width)}>
         <ScrollView
           ref={scrollRef}
           horizontal
-          style={{ flex: 1 }}
+          style={{ flex: 1, height, minHeight: height }}
+          contentContainerStyle={{ height }}
           scrollEnabled={!dragging}
           scrollEventThrottle={16}
           onScroll={(e) => {

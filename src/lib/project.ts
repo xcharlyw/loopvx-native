@@ -59,7 +59,7 @@ export function setTrackKind(project: Project, trackId: string, kind: TrackKind)
   return mapTrack(project, trackId, (t) => ({ ...t, kind, ...(kind === 'audio' && { synth: undefined }) }));
 }
 
-export function createTrack(category: SampleCategory, sceneCount: number, name = CATEGORY_LABELS[category], kind: TrackKind = 'audio'): Track {
+export function createTrack(category: SampleCategory, sceneCount: number, name = category === 'other' ? 'Audio' : CATEGORY_LABELS[category], kind: TrackKind = 'audio'): Track {
   return {
     id: uid(),
     name,

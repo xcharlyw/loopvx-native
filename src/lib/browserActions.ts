@@ -25,6 +25,15 @@ function newMidiTrack(name: string): string {
   return track.id;
 }
 
+/** A name nobody chose: "MIDI", "MIDI 2", "Audio", "Sonstiges". Loading an instrument renames such a track after the instrument. */
+const isDefaultName = (name: string) => /^(MIDI|Audio|Sonstiges)( \d+)?$/i.test(name.trim());
+
+/** Names track `id` after what was loaded into it, only while it still has a default name. */
+function nameAfter(id: string, name: string) {
+  const t = getState().project.tracks.find((x) => x.id === id);
+  if (t && isDefaultName(t.name)) updateProject((p) => mapTrack(p, id, (x) => ({ ...x, name })), { reschedule: false, merge: true });
+}
+
 /** Loads an instrument sound onto `trackId` (a MIDI track), else the selected MIDI track, else a new MIDI track; plays it once. */
 export function loadSound(presetId: string, trackId?: string) {
   const preset = presetById(presetId);
@@ -34,6 +43,7 @@ export function loadSound(presetId: string, trackId?: string) {
   if (given && trackKind(given) !== 'midi') return toast('Sounds gehören auf MIDI-Spuren: zieh ihn auf eine MIDI-Spur oder ins Leere.');
   const id = given?.id ?? midiTarget(project, selectedTrackId) ?? newMidiTrack(preset.name);
   updateProject((p) => mapTrack(p, id, (t) => applyPreset(t, preset)));
+  nameAfter(id, preset.name);
   setState({ selectedTrackId: id });
   void engine.previewNote(preset.synth, preset.note);
   toast(`${preset.name} → ${getState().project.tracks.find((t) => t.id === id)?.name ?? 'MIDI'}`);
@@ -48,6 +58,7 @@ export function loadShot(sampleId: string, trackId?: string) {
   if (given && trackKind(given) !== 'midi') return toast('Sounds gehören auf MIDI-Spuren: zieh ihn auf eine MIDI-Spur oder ins Leere.');
   const id = given?.id ?? midiTarget(project, selectedTrackId) ?? newMidiTrack(shotTrackName(sample));
   updateProject((p) => mapTrack(p, id, (t) => shotInstrument(t, sample)));
+  nameAfter(id, shotTrackName(sample));
   setState({ selectedTrackId: id });
   const synth = getState().project.tracks.find((t) => t.id === id)?.synth;
   if (synth) void engine.previewNote(synth, synth.sampleRoot ?? 60);

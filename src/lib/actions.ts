@@ -301,7 +301,10 @@ export async function deleteSelectedTrack(confirm: (title: string, message?: str
   const { project, selectedTrackId } = getState();
   const index = project.tracks.findIndex((t) => t.id === selectedTrackId);
   const track = project.tracks[index];
-  if (!track) return;
+  if (!track) {
+    toast('Keine Spur ausgewählt. Tippe zuerst auf eine Spur, dann auf „Löschen“.', 'error');
+    return;
+  }
   const clips = track.clips.length + track.slots.filter(Boolean).length;
   const message = clips ? `Die Spur enthält ${clips === 1 ? '1 Clip' : `${clips} Clips`}, die mit gelöscht werden.` : undefined;
   if (!(await confirm(`Spur „${track.name}“ löschen?`, message))) return;
@@ -524,12 +527,27 @@ export async function sceneToArrangement(scene: number) {
   toast(`Szene ${scene + 1} ins Arrangement übernommen`);
 }
 
-/** What gets exported: the loop when it is on, otherwise the whole arrangement. */
-export function exportRegion(project = getState().project): { from: number; to: number } {
-  return project.loop.enabled ? { from: project.loop.start, to: project.loop.end } : { from: 0, to: projectEndBars(project) };
+import { fileSafe, regionOf, sizeText, type ExportRange } from './exportRange';
+
+let exportRange: ExportRange = 'content';
+/** What the export covers: the clip content (default) or the loop region. Kept while the app runs. */
+export const getExportRange = () => exportRange;
+export function setExportRange(range: ExportRange) {
+  exportRange = range;
 }
 
-const fileSafe = (name: string, fallback: string) => name.replace(/[^\w\s+.-]/g, ' ').replace(/\s+/g, ' ').trim() || fallback;
+export function exportRegion(project = getState().project, range: ExportRange = exportRange) {
+  return regionOf(project, range);
+}
+
+export { sizeText };
+export type { ExportRange };
+
+/** The file name the mixdown gets, shown before rendering. */
+export function mixdownName(project = getState().project): string {
+  return `${fileSafe(project.name, 'samplevx')} ${project.bpm}bpm.wav`;
+}
+
 
 async function renderWav(project: Project, region: { from: number; to: number }): Promise<Uint8Array> {
   const buffer = await engine.render(project, region);
@@ -540,7 +558,13 @@ async function renderWav(project: Project, region: { from: number; to: number })
 
 export async function exportWav() {
   const mix = await renderMixdown();
-  if (mix) await saveFile(mix.data, mix.name, 'audio/wav', 'com.microsoft.waveform-audio').catch((e) => toast(errorText(e), 'error'));
+  if (!mix) return;
+  try {
+    await saveFile(mix.data, mix.name, 'audio/wav', 'com.microsoft.waveform-audio');
+    toast(`Export fertig: ${mix.name} (${sizeText(mix.data.byteLength)})`);
+  } catch (e) {
+    toast(errorText(e), 'error');
+  }
 }
 
 /** The mixdown of the export region as a WAV, or null (nothing to render, or the render failed: already told). */
@@ -550,10 +574,10 @@ export async function renderMixdown(): Promise<{ data: Uint8Array; name: string 
     toast('Nichts zu exportieren – lege zuerst Clips ins Arrangement.');
     return null;
   }
-  toast('Export läuft …');
+  toast(`Export läuft: ${mixdownName(project)} …`);
   try {
     const data = await renderWav(project, exportRegion(project));
-    return { data, name: `${fileSafe(project.name, 'samplevx')} ${project.bpm}bpm.wav` };
+    return { data, name: mixdownName(project) };
   } catch (e) {
     toast(errorText(e), 'error');
     return null;
@@ -589,6 +613,8 @@ export async function shareMixdown(mix: { data: Uint8Array; name: string }) {
   }
 }
 
+export const stemsName = (project = getState().project) => `${fileSafe(project.name, 'samplevx')} ${project.bpm}bpm Stems.zip`;
+
 /** One WAV per track (post-fader, mute and solo ignored), zipped: drag them straight into Ableton. */
 export async function exportStems() {
   const project = withoutReferences(thawProject(getState().project));
@@ -608,8 +634,10 @@ export async function exportStems() {
       bar.advance(1);
     }
     await bar.step('ZIP schreiben');
-    await saveParts(zip.finish(), `${fileSafe(project.name, 'samplevx')} ${project.bpm}bpm Stems.zip`, 'application/zip', 'public.zip-archive');
-    bar.finish('Fertig: ZIP gespeichert');
+    const zipName = stemsName(project);
+    await saveParts(zip.finish(), zipName, 'application/zip', 'public.zip-archive');
+    bar.finish(`Fertig: ${zipName}`);
+    toast(`Export fertig: ${zipName} (${tracks.length} Spuren)`);
   } catch (e) {
     bar.fail();
     toast(errorText(e), 'error');
@@ -784,7 +812,7 @@ export async function exportForAbleton(target: 'zip' | 'drive' = 'zip') {
     if (target === 'drive') {
       const where = await saveExportToDrive(driveFiles, (done, total, name) => bar.step(`In Google Drive: ${done + 1} von ${total}: ${name}`));
       bar.finish(`Fertig${issues || ': in Google Drive'}`);
-      toast(`In Google Drive gespeichert: ${where}${issues}. Mit Google Drive für Desktop liegt es auf dem Mac: in der LOOPVX Bridge (Seite „Projekte“) öffnen.`, problems.length ? 'error' : undefined);
+      toast(`In Google Drive gespeichert: ${where}${issues}. Mit Google Drive für Desktop liegt es auf dem Mac: in der SAMPLEVX Bridge (Seite „Projekte“) öffnen.`, problems.length ? 'error' : undefined);
       return;
     }
     await saveParts(zip.finish(), `${fileSafe(project.name, 'samplevx')} ${project.bpm}bpm Ableton.zip`, 'application/zip', 'public.zip-archive');

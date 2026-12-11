@@ -17,6 +17,7 @@ import type { Sample, SampleType } from '../../types';
 import { confirmDestructive } from '../confirm';
 import { Check } from '../icons';
 import { Btn, Txt } from '../kit';
+import { openBrowserAt } from '../commands';
 import { FolderBar, FolderPicker, FolderRows } from '../LibraryFolders';
 import { BrowserRow, RowAction, browserStyles } from './Row';
 import { useNav, type NavList } from './nav';
@@ -208,7 +209,7 @@ export function SampleList({ words, sel, setSel, nav, scope = 'library', path, s
           {!!clearSearch && words.length > 0 && <Btn small accessibilityLabel="Suche löschen" onPress={clearSearch} style={{ marginHorizontal: 10, alignSelf: 'flex-start' }}>Suche löschen</Btn>}
         </View>
       )}
-      {list.length === 0 && browsing && !samples.length && <Txt style={browserStyles.empty}>Noch keine Samples. Lade welche vom Gerät hoch (Orte › Aufnahmen) oder wähle Dateien (auf dem iPhone auch aus der Drive-App) oder Splice.</Txt>}
+      {list.length === 0 && browsing && !samples.length && <Txt style={browserStyles.empty}>Noch keine Samples. Starte mit den eingebauten <Txt style={font(700)} onPress={() => openBrowserAt('drums')}>Drums</Txt> oder lade Samples vom Gerät hoch (Orte › Aufnahmen).</Txt>}
 
       {list.map((x) => {
         const id = `s:${x.id}`;

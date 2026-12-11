@@ -83,6 +83,12 @@ export const TimelineIcon = (p: P) => (
     <Path d="M4 6h10M4 12h16M4 18h7" />
   </Icon>
 );
+export const PackIcon = (p: P) => (
+  <Icon {...p}>
+    <Path d="M3 8l9-5 9 5v8l-9 5-9-5z" />
+    <Path d="M3 8l9 5 9-5M12 13v8" />
+  </Icon>
+);
 export const Plus = (p: P) => (
   <Icon {...p}>
     <Path d="M12 5v14M5 12h14" />

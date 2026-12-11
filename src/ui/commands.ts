@@ -94,7 +94,7 @@ function searchBrowser() {
   setTimeout(focusBrowserSearch, 60);
 }
 
-function addTrack(midi: boolean) {
+export function addTrack(midi: boolean) {
   updateProject((p) => {
     const track = midi ? createMidiTrack(p.sceneCount) : createTrack('other', p.sceneCount);
     // Like Live: the new track goes right after the selected one.
@@ -122,7 +122,7 @@ function quantize() {
   toast('Auf 1/16 quantisiert');
 }
 
-async function newProject() {
+export async function newProject() {
   const current = getState().project;
   const count = (await db.getProjects()).length;
   const p = createProject(`Projekt ${count + 1}`, current.bpm, current.key);

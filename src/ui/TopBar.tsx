@@ -142,6 +142,7 @@ export function TopBar() {
           <Pill style={sm.pill} accessibilityLabel="Exportieren" onPress={() => setState({ panel: 'export' })}>
             <Export size={16} />
           </Pill>
+          <AccountButton />
           <View style={s.break} />
         </>
       )}
@@ -205,7 +206,7 @@ export function TopBar() {
 }
 
 /** Issue #142: a round button with the account's initial at the right end opens Einstellungen (account, Drive sync). */
-function AccountButton() {
+export function AccountButton() {
   const session = useSession();
   const email = session?.user.email ?? '';
   const initial = email ? email[0].toUpperCase() : '';
@@ -214,6 +215,7 @@ function AccountButton() {
       accessibilityRole="button"
       accessibilityLabel={email ? `Einstellungen (${email})` : 'Einstellungen'}
       onPress={() => setState({ panel: 'settings' })}
+      hitSlop={6}
       style={({ pressed }) => [s.account, pressed && { opacity: 0.7 }]}>
       {initial ? <Txt style={s.accountText}>{initial}</Txt> : <Users size={16} />}
     </Pressable>

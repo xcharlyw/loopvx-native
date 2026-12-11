@@ -200,7 +200,7 @@ const s = StyleSheet.create({
   },
   groupLine: { width: 1, alignSelf: 'stretch', backgroundColor: C.line },
   iconBtn: { minWidth: 36, height: 34, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center' },
-  disabled: { opacity: 0.4 },
+  disabled: { opacity: 0.55 },
   btn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -239,8 +239,8 @@ const s = StyleSheet.create({
   },
   h3: { fontSize: 13, color: C.muted, ...font(600), marginBottom: 8 },
   ms: {
-    width: 24,
-    height: 22,
+    width: 32,
+    height: 32,
     borderRadius: 6,
     backgroundColor: C.panel,
     borderWidth: 1,

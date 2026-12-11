@@ -65,14 +65,14 @@ export function PluginPanel() {
     <Sheet title="Ableton-Plugins">
       <Section title="SAMPLEVX in Ableton Live">
         <Txt style={s.note}>
-          <Txt style={s.strong}>LOOPVX Bridge</Txt>: ein Max-for-Live-Gerät für Live 12 Suite (Mac) mit sechs Seiten und einem eigenen Fenster, wie Splice Bridge. <Txt style={s.strong}>Vocals</Txt> erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur, auf der die Bridge liegt.{' '}
+          <Txt style={s.strong}>SAMPLEVX Bridge</Txt>: ein Max-for-Live-Gerät für Live 12 Suite (Mac) mit sechs Seiten und einem eigenen Fenster, wie Splice Bridge. <Txt style={s.strong}>Vocals</Txt> erzeugt Vocals mit ElevenLabs und legt sie als Audio-Clip auf die Spur, auf der die Bridge liegt.{' '}
           <Txt style={s.strong}>Arranger</Txt> lässt Gemini den Aufbau planen und kopiert deine Session-Loops ins Arrangement, mit Locators. <Txt style={s.strong}>Vorlagen</Txt> speichert bis zu 20 deiner fertigen Projekte (Spuren, Abschnitte, wann welche Spur spielt) und baut neue danach, auch offline; „Track bauen“ hier in der App kann sie auch nutzen. <Txt style={s.strong}>Projekte</Txt> öffnet deine SAMPLEVX-Projekte in Live und schickt ein Arrangement aus Live hierher (Projekte → Aus Ableton). Tempo und Tonart kommen aus deinem Live-Set.
         </Txt>
         <View style={s.row}>
           <Btn kind="primary" small accessibilityLabel="Installer für den Mac" onPress={() => void Linking.openURL(MAC_INSTALLER)}>
             Installer für den Mac (.dmg)
           </Btn>
-          <Btn small accessibilityLabel="LOOPVX Bridge herunterladen" onPress={download}>
+          <Btn small accessibilityLabel="SAMPLEVX Bridge herunterladen" onPress={download}>
             ZIP
           </Btn>
           <Btn small accessibilityLabel="Session Notes als VST3 und AU" onPress={() => void Linking.openURL(VST_RELEASE)}>
@@ -103,7 +103,7 @@ export function PluginPanel() {
                 Kopieren
               </Btn>
             </View>
-            <Txt style={s.note}>In Ableton ins Feld „Plugin-Schlüssel“ der LOOPVX Bridge einfügen und „Speichern“ drücken. Er gilt für jede Bridge auf diesem Mac.</Txt>
+            <Txt style={s.note}>In Ableton ins Feld „Plugin-Schlüssel“ der SAMPLEVX Bridge einfügen und „Speichern“ drücken. Er gilt für jede Bridge auf diesem Mac.</Txt>
           </View>
         )}
         {keys === null ? (

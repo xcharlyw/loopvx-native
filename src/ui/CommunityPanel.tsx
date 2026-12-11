@@ -134,7 +134,9 @@ export function CommunityPanel() {
             </Chip>
           ))}
           <View style={{ flex: 1 }} />
-          <Txt style={s.meta}>@{profile.handle}</Txt>
+          <Txt style={s.meta} accessibilityRole="button" accessibilityLabel="Profil öffnen" onPress={() => setState({ communityTab: 'people' })}>
+            @{profile.handle}
+          </Txt>
         </View>
         {tab === 'chats' && <ChatsTab />}
         {tab === 'samples' && <SamplesTab me={me} />}
@@ -152,6 +154,8 @@ function ProfileForm({ session, initial, onDone }: { session?: Session; initial?
   const suggested = session ? displayName(session.user) : '';
   const [name, setName] = useState(initial?.displayName ?? suggested);
   const [handle, setHandle] = useState(initial?.handle ?? normalizeHandle(suggested));
+  const [genre, setGenre] = useState(initial?.genre ?? '');
+  const [bio, setBio] = useState(initial?.bio ?? '');
   const { busy, run } = useRunner();
   const valid = isValidHandle(handle) && name.trim().length > 0;
 
@@ -168,6 +172,8 @@ function ProfileForm({ session, initial, onDone }: { session?: Session; initial?
         autoCapitalize="none"
         accessibilityLabel="Benutzername"
       />
+      <TextInput style={s.input} value={genre} maxLength={40} onChangeText={setGenre} placeholder="Genre, z. B. Hard Techno" placeholderTextColor={C.dim} accessibilityLabel="Genre" />
+      <TextInput style={[s.input, { minHeight: 72 }]} value={bio} maxLength={200} multiline onChangeText={setBio} placeholder="Bio (max. 200 Zeichen)" placeholderTextColor={C.dim} accessibilityLabel="Bio" />
       {!isValidHandle(handle) && <Txt style={[s.note, { fontSize: 12, marginBottom: 8 }]}>3–20 Zeichen: a–z, 0–9 und _</Txt>}
       <View style={s.row}>
         {onDone && (
@@ -175,7 +181,7 @@ function ProfileForm({ session, initial, onDone }: { session?: Session; initial?
             Abbrechen
           </Btn>
         )}
-        <Btn kind="primary" disabled={!valid || busy === 'save'} onPress={() => void run('save', () => saveProfile(handle, name).then(() => initSocial()).then(() => onDone?.()))}>
+        <Btn kind="primary" disabled={!valid || busy === 'save'} onPress={() => void run('save', () => saveProfile(handle, name, genre, bio).then(() => initSocial()).then(() => onDone?.()))}>
           Speichern
         </Btn>
       </View>
@@ -197,7 +203,6 @@ function ChatsTab() {
 
   return (
     <>
-      <PushToggle compact />
       {creating ? (
         <NewCollab onDone={() => setCreating(false)} />
       ) : (
@@ -213,6 +218,7 @@ function ChatsTab() {
           Noch keine Chats. Folgt euch gegenseitig unter „Freunde“, dann könnt ihr schreiben, Samples schicken und Collab-Räume mit Video-Call starten.
         </Txt>
       )}
+      <PushToggle compact />
       {sortRooms(rooms).map((r) => (
         <Pressable key={r.id} style={s.item} onPress={() => void openRoom(r.id).catch((e) => toast(errorText(e), 'error'))}>
           {r.kind === 'dm' ? (
@@ -619,9 +625,14 @@ function PeopleTab() {
             <Avatar profile={profile} size={56} />
           </Pressable>
           <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-            <Txt numberOfLines={1}>
-              <Txt style={font(700)}>{profile.displayName}</Txt> <Txt style={s.meta}>@{profile.handle}</Txt>
+            <Txt>
+              <Txt style={font(700)}>{profile.displayName}</Txt>{' '}
+              <Txt style={s.meta} accessibilityRole="button" accessibilityLabel="Profil bearbeiten" onPress={() => setEditing(true)}>
+                @{profile.handle}
+              </Txt>
             </Txt>
+            {!!profile.genre && <Txt style={s.meta}>{profile.genre}</Txt>}
+            {!!profile.bio && <Txt style={s.note}>{profile.bio}</Txt>}
             <View style={s.row}>
               <Btn small disabled={avatarBusy} onPress={() => void changeAvatar()}>
                 {avatarBusy ? 'Lädt …' : profile.avatarUrl ? 'Bild ändern' : 'Profilbild'}
@@ -632,7 +643,7 @@ function PeopleTab() {
                 </Btn>
               )}
               <Btn small onPress={() => setEditing(true)}>
-                Name
+                Profil
               </Btn>
             </View>
           </View>
@@ -666,13 +677,13 @@ function PersonRow({ profile: p, relation }: { profile: Profile; relation: Relat
     <View style={s.item}>
       <Avatar profile={p} size={36} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Txt numberOfLines={1} style={font(600)}>
-          {p.displayName}
-        </Txt>
-        <Txt numberOfLines={1} style={s.meta}>
+        <Txt style={font(600)}>{p.displayName}</Txt>
+        <Txt style={s.meta}>
           @{p.handle}
           {RELATION_LABELS[relation] ? ` · ${RELATION_LABELS[relation]}` : ''}
+          {p.genre ? ` · ${p.genre}` : ''}
         </Txt>
+        {!!p.bio && <Txt style={s.note}>{p.bio}</Txt>}
       </View>
       {relation === 'friend' && (
         <Btn small kind="primary" disabled={!!busy} onPress={() => void run('dm', () => openDm(p.userId).then(() => setState({ communityTab: 'chats' })))}>

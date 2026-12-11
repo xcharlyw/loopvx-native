@@ -40,7 +40,7 @@ let chosenFollow: number | null = null;
 // Build with the synth sound and melody style the references' synth stems suggest (default on).
 let chosenUseStyle = true;
 const MAX_REFS = 3;
-/** The Ableton template (LOOPVX Bridge) the tune follows, null = none; kept while the app runs. */
+/** The Ableton template (SAMPLEVX Bridge) the tune follows, null = none; kept while the app runs. */
 let chosenTemplate: AbletonTemplate | null = null;
 /** A voice picked in this builder. Unset means the tune sings; the voice remembered by AI Vocals is not used. */
 let chosenVoice: { id: string; name: string } | null = null;
@@ -280,7 +280,7 @@ export function TrackBuilder({ prompt, sources, busy, setBusy, onReport, onStep,
       {templates && templates.length > 0 && (
         <>
           <Txt style={s.head}>Aufbau aus deiner Ableton-Vorlage</Txt>
-          <Txt style={s.note}>Deine Aufbau-Vorlagen aus der LOOPVX Bridge in Ableton: der Track bekommt dieselben Abschnitte (auf die gewählte Länge gestreckt), und in jedem Abschnitt spielt nur, was in der Vorlage dort spielte. Geht vor den Referenz-Tunes.</Txt>
+          <Txt style={s.note}>Deine Aufbau-Vorlagen aus der SAMPLEVX Bridge in Ableton: der Track bekommt dieselben Abschnitte (auf die gewählte Länge gestreckt), und in jedem Abschnitt spielt nur, was in der Vorlage dort spielte. Geht vor den Referenz-Tunes.</Txt>
           <View style={s.row}>
             <Chip variant={template === null ? 'on' : 'ghost'} onPress={() => setTemplate(null)} accessibilityLabel="Keine Ableton-Vorlage">
               Keine

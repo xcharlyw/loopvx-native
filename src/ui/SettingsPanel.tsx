@@ -21,7 +21,7 @@ const MORE: { panel: Panel; label: string; note: string }[] = [
   { panel: 'eleven', label: 'ElevenLabs-Account', note: 'Eigener API-Key für AI Vocals und Stimmen' },
   { panel: 'midi', label: 'MIDI', note: 'Controller, externe Geräte, Fernsteuerung' },
   { panel: 'record', label: 'Aufnahme', note: 'Einzähler, Latenz, Quantisierung' },
-  { panel: 'plugins', label: 'Ableton-Plugins', note: 'LOOPVX Bridge, Plugin-Schlüssel' },
+  { panel: 'plugins', label: 'Ableton-Plugins', note: 'SAMPLEVX Bridge, Plugin-Schlüssel' },
 ];
 
 export function SettingsPanel() {

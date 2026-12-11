@@ -402,6 +402,10 @@ export interface Profile {
   displayName: string;
   /** Public URL of the profile picture (bucket `avatars`), with a version query so a new picture is not cached. */
   avatarUrl?: string;
+  /** Optional profile line, e.g. "Hard Techno" (max 40). */
+  genre?: string;
+  /** Optional short bio (max 200). */
+  bio?: string;
 }
 
 /** Chat room: a direct message between two friends or a collab room. */

@@ -42,7 +42,7 @@ export function ProjectsPanel() {
     await reload();
   };
 
-  // Arrangements the LOOPVX Bridge sent from Ableton (only when signed in; quietly empty otherwise).
+  // Arrangements the SAMPLEVX Bridge sent from Ableton (only when signed in; quietly empty otherwise).
   const [inbox, setInbox] = useState<InboxItem[]>([]);
   useEffect(() => {
     loadInbox().then(setInbox, () => setInbox([]));
@@ -89,7 +89,7 @@ export function ProjectsPanel() {
 
       {inbox.length > 0 && (
         <Section title="Aus Ableton">
-          <Txt style={[s.note, { marginBottom: 4 }]}>Von der LOOPVX Bridge geschickt („An LOOPVX senden“): Spuren, Clips, MIDI-Noten, Tempo und Locators. Audio-Clips bekommen das Sample aus deiner Library mit demselben Dateinamen.</Txt>
+          <Txt style={[s.note, { marginBottom: 4 }]}>Von der SAMPLEVX Bridge geschickt („An LOOPVX senden“): Spuren, Clips, MIDI-Noten, Tempo und Locators. Audio-Clips bekommen das Sample aus deiner Library mit demselben Dateinamen.</Txt>
           {inbox.map((it) => (
             <View key={it.id} style={s.item}>
               <View style={{ flex: 1 }}>

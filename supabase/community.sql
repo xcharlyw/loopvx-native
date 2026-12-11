@@ -26,6 +26,10 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
+-- Profile genre and bio (issue #175); idempotent.
+alter table public.profiles add column if not exists genre text check (genre is null or char_length(genre) <= 40);
+alter table public.profiles add column if not exists bio text check (bio is null or char_length(bio) <= 200);
+
 alter table public.profiles enable row level security;
 drop policy if exists "members read profiles" on public.profiles;
 create policy "members read profiles" on public.profiles for select to authenticated using (true);

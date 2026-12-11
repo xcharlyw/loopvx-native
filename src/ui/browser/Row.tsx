@@ -109,9 +109,9 @@ const s = StyleSheet.create({
   title: { ...font(500), fontSize: 12.5 },
   sub: { ...font(400), fontSize: 10.5, color: C.muted, marginTop: 1 },
   col: { ...mono(), fontSize: 10.5, color: C.muted, textAlign: 'right' },
-  add: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  add: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   addOn: { backgroundColor: C.accent, borderColor: C.accent },
   group: { ...font(700), fontSize: 9.5, letterSpacing: 1.4, color: C.dim, paddingHorizontal: 10, paddingTop: 12, paddingBottom: 4 },
-  action: { height: 24, paddingHorizontal: 7, borderRadius: 5, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  action: { height: 32, paddingHorizontal: 7, borderRadius: 5, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   actionText: { ...font(600), fontSize: 10.5, color: C.text },
 });

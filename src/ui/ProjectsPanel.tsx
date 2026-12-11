@@ -35,11 +35,18 @@ export function ProjectsPanel() {
     await openProject(p);
   };
 
+  // In-app confirmation (not window.confirm: browsers and embedded views may suppress it and the tap then did nothing).
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const remove = async (p: Project) => {
-    if (!(await confirmDestructive(`„${p.name}“ löschen?`))) return;
-    await db.deleteProject(p.id);
-    if (p.id === getState().project.id) await openProject(createProject());
-    await reload();
+    setPendingDelete(null);
+    try {
+      await db.deleteProject(p.id);
+      if (p.id === getState().project.id) await openProject(createProject());
+      await reload();
+      toast(`Projekt „${p.name}“ gelöscht.`);
+    } catch (e) {
+      toast(`„${p.name}“ konnte nicht gelöscht werden: ${errorText(e)}`, 'error');
+    }
   };
 
   // Arrangements the LOOPVX Bridge sent from Ableton (only when signed in; quietly empty otherwise).
@@ -112,7 +119,8 @@ export function ProjectsPanel() {
       <Section title="Alle Projekte">
         <Txt style={[s.note, { marginBottom: 4 }]}>Doppel-Symbol: Kopie des Projekts anlegen. Pfeil-Symbol: Projekt samt Samples als .loopvx-Datei sichern (Backup, auch ohne Google Drive).</Txt>
         {projects.map((p) => (
-          <View key={p.id} style={s.item}>
+          <View key={p.id}>
+          <View style={s.item}>
             <Pressable style={{ flex: 1, minWidth: 0 }} onPress={() => void openProject(p)}>
               <Txt numberOfLines={1} style={font(p.id === current.id ? 700 : 500)}>
                 {p.name}
@@ -127,9 +135,21 @@ export function ProjectsPanel() {
             <IconBtn onPress={() => void exportProjectFile(p.id === current.id ? current : p)} accessibilityLabel="Als Datei sichern">
               <Export size={16} />
             </IconBtn>
-            <IconBtn onPress={() => void remove(p)} accessibilityLabel="Löschen">
+            <IconBtn onPress={() => setPendingDelete(pendingDelete === p.id ? null : p.id)} accessibilityLabel={`Projekt „${p.name}“ löschen`}>
               <Trash size={16} />
             </IconBtn>
+          </View>
+          {pendingDelete === p.id && (
+            <View style={s.row}>
+              <Txt style={[s.note, { flex: 1 }]}>{`„${p.name}“ wirklich löschen?${p.id === current.id ? ' Es ist gerade offen, danach startet ein neues leeres Projekt.' : ''} Das lässt sich nicht rückgängig machen.`}</Txt>
+              <Btn small onPress={() => setPendingDelete(null)}>
+                Abbrechen
+              </Btn>
+              <Btn small kind="primary" accessibilityLabel={`„${p.name}“ endgültig löschen`} onPress={() => void remove(p)}>
+                Löschen
+              </Btn>
+            </View>
+          )}
           </View>
         ))}
       </Section>

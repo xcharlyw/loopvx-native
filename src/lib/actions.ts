@@ -301,7 +301,10 @@ export async function deleteSelectedTrack(confirm: (title: string, message?: str
   const { project, selectedTrackId } = getState();
   const index = project.tracks.findIndex((t) => t.id === selectedTrackId);
   const track = project.tracks[index];
-  if (!track) return;
+  if (!track) {
+    toast('Keine Spur ausgewählt. Tippe zuerst auf eine Spur, dann auf „Löschen“.', 'error');
+    return;
+  }
   const clips = track.clips.length + track.slots.filter(Boolean).length;
   const message = clips ? `Die Spur enthält ${clips === 1 ? '1 Clip' : `${clips} Clips`}, die mit gelöscht werden.` : undefined;
   if (!(await confirm(`Spur „${track.name}“ löschen?`, message))) return;

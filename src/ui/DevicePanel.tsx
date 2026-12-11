@@ -345,11 +345,13 @@ function DeviceCard({ compact, track, device, folded: isFolded, onToggle, index,
   const presets: (UserDevicePreset | (typeof DEVICE_PRESETS)[DeviceType][number])[] = [...own, ...DEVICE_PRESETS[device.type]];
   const mine = userPresetOf(own, device);
   const current = mine ?? presetOf(device);
+  const at = current ? presets.indexOf(current) : -1;
   const pick = (i: number) => {
     const next = presets[(i + presets.length) % presets.length];
+    // Own settings match no preset: loading one replaces them, so say so (they come back with Rückgängig).
+    if (at < 0) toast(`Preset „${next.name}“ geladen, deine Einstellungen wurden ersetzt. Mit Rückgängig (↩) holst du sie zurück.`);
     onChange({ params: 'user' in next ? deviceParams({ type: device.type, params: next.params }) : presetParams(device.type, next) });
   };
-  const at = current ? presets.indexOf(current) : -1;
   const set = (key: string, v: number) => onChange({ params: { [key]: v } });
   const dim = !device.on;
   // In the chain all knobs wrap in one block (Live's devices keep one height); the stacked card groups them under titles.

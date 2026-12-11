@@ -36,9 +36,11 @@ export interface RowProps {
   /** Extra buttons, shown on the selected row only. */
   actions?: ReactNode;
   dim?: boolean;
+  /** A small ▶ on every row that plays it (the audition), so listening never depends on the preview switch. */
+  onPlay?: () => void;
 }
 
-export function BrowserRow({ id, title, sub, color, glyph, cols, selected, indent = 0, onSelect, onActivate, addLabel, drag, actions, dim }: RowProps) {
+export function BrowserRow({ id, title, sub, color, glyph, cols, selected, indent = 0, onSelect, onActivate, addLabel, drag, actions, dim, onPlay }: RowProps) {
   const ref = useSampleDragSource(drag ?? null);
   const press = () => {
     if (sampleDragJustEnded()) return;
@@ -71,6 +73,11 @@ export function BrowserRow({ id, title, sub, color, glyph, cols, selected, inden
         ))}
       </Pressable>
       {selected && actions}
+      {onPlay && (
+        <Pressable accessibilityLabel={`${title} anhören`} onPress={onPlay} hitSlop={4} style={s.play}>
+          <Txt style={s.playText}>▶</Txt>
+        </Pressable>
+      )}
       {onActivate && (
         <Pressable accessibilityLabel={addLabel ?? `${title} laden`} onPress={onActivate} hitSlop={4} style={[s.add, selected && s.addOn]}>
           <Plus size={12} color={selected ? C.accentInk : C.muted} />
@@ -99,6 +106,8 @@ export const browserStyles = StyleSheet.create({
 });
 
 const s = StyleSheet.create({
+  play: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center', marginRight: 2 },
+  playText: { fontSize: 11, color: C.muted },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: ROW_H, borderBottomWidth: 1, borderBottomColor: C.lineSoft, paddingRight: 6, gap: 4 },
   rowOn: { backgroundColor: 'rgba(198,255,61,0.08)' },
   bar: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 2, backgroundColor: C.accent },

@@ -48,11 +48,13 @@ interface Props {
   setPath: (p: string) => void;
   /** A tap auditions (Live's preview switch). */
   autoPreview: boolean;
+  /** Empties the search field (offered when nothing matches). */
+  clearSearch?: () => void;
   audition: (x: Sample, restart?: boolean) => void;
   insert: (x: Sample) => void;
 }
 
-export function SampleList({ words, sel, setSel, nav, scope = 'library', path, setPath, autoPreview, audition, insert }: Props) {
+export function SampleList({ words, sel, setSel, nav, scope = 'library', path, setPath, autoPreview, clearSearch, audition, insert }: Props) {
   const all = useStore((st) => st.samples);
   const samples = useMemo(() => all.filter((x) => isStemSample(x) === (scope === 'stems')), [all, scope]);
   const extra = useStore((st) => st.folders);
@@ -200,7 +202,12 @@ export function SampleList({ words, sel, setSel, nav, scope = 'library', path, s
 
       {browsing && <FolderRows path={path} setPath={setPath} selected={sel?.startsWith('f:') ? sel.slice(2) : null} />}
 
-      {list.length === 0 && !browsing && <Txt style={browserStyles.empty}>Keine Samples gefunden.</Txt>}
+      {list.length === 0 && !browsing && (
+        <View>
+          <Txt style={browserStyles.empty}>Keine Samples gefunden.</Txt>
+          {!!clearSearch && words.length > 0 && <Btn small accessibilityLabel="Suche löschen" onPress={clearSearch} style={{ marginHorizontal: 10, alignSelf: 'flex-start' }}>Suche löschen</Btn>}
+        </View>
+      )}
       {list.length === 0 && browsing && !samples.length && <Txt style={browserStyles.empty}>Noch keine Samples. Lade welche vom Gerät hoch (Orte › Aufnahmen) oder wähle Dateien (auf dem iPhone auch aus der Drive-App) oder Splice.</Txt>}
 
       {list.map((x) => {
@@ -211,6 +218,7 @@ export function SampleList({ words, sel, setSel, nav, scope = 'library', path, s
           <View key={x.id}>
             <BrowserRow
               id={id}
+              onPlay={() => audition(x)}
               title={`${x.favorite ? '★ ' : ''}${baseName(x.name)}`}
               sub={[type ? TYPE_LABEL[type] : 'Sonstiges', sampleFormOf(x, bpm) === 'loop' ? 'Loop' : 'Shot', !browsing && x.folder ? prettyPath(normPath(x.folder)) : undefined].filter(Boolean).join(' · ')}
               color={typeColor(type)}

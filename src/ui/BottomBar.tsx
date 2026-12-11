@@ -217,7 +217,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
       },
     }),
     t({ label: 'Automations-Modus', caption: 'Automation', cmd: 'autoMode', on: autoMode, icon: (c, z) => <AutoIcon size={z} color={c} />, onPress: () => setState({ autoMode: !autoMode }) }),
-    t({ label: 'Zeichenmodus', caption: 'Zeichnen', cmd: 'drawMode', on: drawMode, icon: (c, z) => <DrawIcon size={z} color={c} />, onPress: () => setState({ drawMode: !drawMode }) }),
+    t({ label: 'Automation zeichnen', caption: 'Kurve', cmd: 'drawMode', on: drawMode, icon: (c, z) => <DrawIcon size={z} color={c} />, onPress: () => setState({ drawMode: !drawMode }) }),
   ];
   // Phone, arrangement: the everyday tools (the selection / automation / draw modes live in the menu and on the desktop bar).
   const loopOn = useStore((st) => st.project.loop.enabled);

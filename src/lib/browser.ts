@@ -47,11 +47,41 @@ export const SEARCHABLE: ReadonlySet<BrowserCat> = new Set(['samples', 'sounds',
 /** The words of a search, lower case. */
 export const searchWords = (query: string): string[] => query.toLowerCase().split(/\s+/).filter(Boolean);
 
-/** Live's search: every word has to appear somewhere in the item's texts (in any order, as part of a word). */
+/** English and German names of the same thing: a search word finds every word of its group ("hat zu" finds "closed hihat"). */
+const SYNONYM_GROUPS: string[][] = [
+  ['closed', 'zu', 'geschlossen', 'ch'],
+  ['open', 'offen', 'oh'],
+  ['hat', 'hats', 'hihat', 'hi-hat', 'hh', 'hihats'],
+  ['kick', 'kicks', 'bassdrum', 'bd'],
+  ['clap', 'claps', 'klatsch'],
+  ['snare', 'snares', 'caja'],
+  ['rumble', 'rumpeln', 'grollen'],
+  ['loop', 'loops', 'schleife'],
+  ['shot', 'shots', 'oneshot'],
+  ['vocal', 'vocals', 'gesang', 'stimme', 'vox'],
+  ['bass', 'tief'],
+  ['lead', 'melodie', 'melody'],
+  ['fx', 'effekt', 'effekte', 'effect', 'effects', 'sfx'],
+  ['riser', 'uplifter', 'build'],
+  ['ride', 'rides', 'becken'],
+  ['perc', 'percussion', 'percussions'],
+];
+
+/** All spellings a search word stands for (itself first). */
+export function wordAlternatives(word: string): string[] {
+  const w = word.toLowerCase();
+  const out = new Set<string>([w]);
+  for (const g of SYNONYM_GROUPS) if (g.includes(w)) g.forEach((x) => out.add(x));
+  return [...out];
+}
+
+/** Live's search: every word (or one of its English / German synonyms) has to appear somewhere in the item's texts, in any order, as part of a word. */
 export function matchesAll(texts: (string | undefined)[], words: string[]): boolean {
   if (!words.length) return true;
   const hay = texts.filter(Boolean).join(' ').toLowerCase();
-  return words.every((w) => hay.includes(w));
+  // Synonyms only count as whole words, or "zu" would sit inside "Zuckerl" and "hit" inside "white".
+  const tokens = new Set(hay.split(/[^a-z0-9äöüß#+-]+/).filter(Boolean));
+  return words.every((w) => hay.includes(w) || wordAlternatives(w).some((a) => tokens.has(a)));
 }
 
 /** What a sample can be found by: name, folder, category and type ("closed hihat"), key, tempo ("150", "150 bpm"), loop or shot, "favorit". */
